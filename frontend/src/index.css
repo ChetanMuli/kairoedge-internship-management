@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: 'Instrument Sans', 'Segoe UI', system-ui, sans-serif;
+    background-color: #F4F8FD;
+    color: #07152E;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+}
+
+@layer components {
+  .kairo-card {
+    @apply bg-white rounded-2xl border border-blue-600/10 shadow-kairo;
+  }
+
+  .kairo-btn-primary {
+    background: linear-gradient(135deg, #00B4D8, #0062E6);
+    @apply text-white font-semibold rounded-xl px-4 py-2.5 shadow-kairo-btn transition-all duration-200 hover:brightness-105 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2;
+  }
+
+  .kairo-btn-secondary {
+    @apply bg-white text-[#07152E] font-medium rounded-xl px-4 py-2.5 border border-blue-600/15 hover:bg-[#F4F8FD] hover:border-blue-600/30 transition-all duration-150 inline-flex items-center justify-center gap-2;
+  }
+
+  .kairo-input {
+    @apply w-full bg-white text-[#07152E] border border-blue-600/15 rounded-xl px-3.5 py-2.5 text-sm outline-none transition-all focus:border-[#0070F3] focus:ring-4 focus:ring-blue-500/15 placeholder:text-slate-400;
+  }
+
+  .kairo-label {
+    @apply block text-xs font-semibold uppercase tracking-wider text-[#475D7D] mb-1.5;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 98, 230, 0.18);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 98, 230, 0.35);
+}

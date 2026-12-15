@@ -1,0 +1,2156 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  Archive,
+  Award,
+  CheckCircle2,
+  Download,
+  Edit3,
+  Eye,
+  FileSpreadsheet,
+  FileText,
+  FolderKanban,
+  Layers,
+  Megaphone,
+  Plus,
+  Power,
+  Search,
+  Send,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import api, { downloadFile } from '../../api/client';
+import StudentDetailModal from '../../components/shared/StudentDetailModal';
+import BatchWorkspaceModal from '../../components/shared/BatchWorkspaceModal';
+import StartPresentyModal from '../../components/shared/StartPresentyModal';
+import {
+  EmptyState,
+  LoadingSpinner,
+  Modal,
+  PastelMetricTile,
+  StatusBadge,
+} from '../../components/ui/Components';
+
+const DURATIONS = ['120 Hours', '45 Days', '3 Months', '6 Months'];
+const PERMISSION_LABELS = [
+  ['can_create_batch', 'Create Batches'],
+  ['can_assign_letters', 'Assign Letters'],
+  ['can_manage_tasks', 'Manage Tasks'],
+  ['can_manage_attendance', 'Manage Attendance'],
+  ['can_manage_demos', 'Manage Demos'],
+  ['can_export_reports', 'Export Reports'],
+];
+
+export function AdminOverview({ onNavigate }) {
+  const [dash, setDash] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    try {
+      const res = await api.get('/admin/dashboard');
+      setDash(res.data);
+    } catch {
+      toast.error('Failed to load dashboard overview');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  if (loading || !dash) return <LoadingSpinner />;
+
+  const { cards, domainStats, attendanceTrend, topBatches, pendingList } = dash;
+  const maxBatchStudents = Math.max(...topBatches.map((b) => Number(b.student_count || 0)), 1);
+
+  return (
+    <div className="space-y-6">
+      {/* Row 1: Dabang-Style Summary Card + Smooth Attendance Trend */}
+      <div className="grid lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7 kairo-card p-6">
+          <div className="flex items-center justify-between mb-5">
+            <div>
+              <h2 className="text-lg font-display font-bold text-[#07152E]">Internship Overview</h2>
+              <p className="text-xs text-[#475D7D]">Real-time enrollment &amp; program summary</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => downloadFile('/reports/students?format=xlsx', 'KairoEdge_Students.xlsx')}
+              className="kairo-btn-secondary text-xs py-2 px-3"
+            >
+              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Export
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+            <PastelMetricTile
+              icon={Users}
+              value={cards.totalStudents}
+              label="Total Students"
+              sublabel={`${cards.approvedStudents} approved`}
+              tone="blue"
+              onClick={() => onNavigate?.('students')}
+            />
+            <PastelMetricTile
+              icon={UserCheck}
+              value={cards.activeStudents}
+              label="Active Interns"
+              sublabel={`${cards.activeBatches} live batches`}
+              tone="cyan"
+              onClick={() => onNavigate?.('batches')}
+            />
+            <PastelMetricTile
+              icon={Award}
+              value={cards.completedStudents}
+              label="Completed"
+              sublabel={`${cards.totalLetters} letters issued`}
+              tone="emerald"
+              onClick={() => onNavigate?.('letters')}
+            />
+            <PastelMetricTile
+              icon={CheckCircle2}
+              value={cards.pendingApprovals}
+              label="Pending Approvals"
+              sublabel="Needs review"
+              tone="amber"
+              onClick={() => onNavigate?.('students')}
+            />
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 kairo-card p-6 flex flex-col">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h3 className="text-base font-display font-bold text-[#07152E]">Attendance Insights</h3>
+              <p className="text-xs text-[#475D7D]">
+                Today&apos;s Attendance: <strong className="text-[#0062E6]">{cards.todayAttendancePct}%</strong>
+              </p>
+            </div>
+          </div>
+          <div className="flex-1 min-h-[180px]">
+            <ResponsiveContainer width="100%" height={190}>
+              <AreaChart data={attendanceTrend}>
+                <defs>
+                  <linearGradient id="kairoArea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#0062E6" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="#0EC5F3" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#475D7D' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#475D7D' }} allowDecimals={false} />
+                <Tooltip />
+                <Area
+                  type="monotone"
+                  dataKey="present"
+                  name="Present"
+                  stroke="#0062E6"
+                  strokeWidth={2.5}
+                  fill="url(#kairoArea)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: Domain Bar Chart + Pending Approvals Queue */}
+      <div className="grid lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7 kairo-card p-6">
+          <h3 className="text-base font-display font-bold text-[#07152E] mb-1">
+            Interns by Domain
+          </h3>
+          <p className="text-xs text-[#475D7D] mb-4">Distribution across active engineering &amp; business tracks</p>
+          <ResponsiveContainer width="100%" height={240}>
+            <BarChart data={domainStats}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+              <XAxis
+                dataKey="name"
+                tick={{ fontSize: 10, fill: '#475D7D' }}
+                tickFormatter={(v) => (v.length > 14 ? `${v.slice(0, 12)}…` : v)}
+              />
+              <YAxis tick={{ fontSize: 11, fill: '#475D7D' }} allowDecimals={false} />
+              <Tooltip />
+              <Bar dataKey="student_count" name="Students" fill="#0062E6" radius={[8, 8, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="lg:col-span-5 kairo-card p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-base font-display font-bold text-[#07152E]">Pending Approvals</h3>
+              <p className="text-xs text-[#475D7D]">Recent student applications awaiting batch allocation</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('students')}
+              className="text-xs font-bold text-[#0062E6] hover:underline"
+            >
+              View All
+            </button>
+          </div>
+
+          {pendingList.length === 0 ? (
+            <EmptyState icon={CheckCircle2} title="All caught up!" description="No pending student approvals." />
+          ) : (
+            <div className="space-y-2.5">
+              {pendingList.map((p) => (
+                <div
+                  key={p.id}
+                  className="p-3 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#07152E] truncate">{p.name}</p>
+                    <p className="text-xs text-[#475D7D] truncate">
+                      {p.preferred_domain_name} • {p.internship_type} ({p.duration_months}M)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.('students')}
+                    className="kairo-btn-primary text-xs px-3 py-1.5 shrink-0"
+                  >
+                    Review
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Row 3: Top Active Batches (Dabang Top Products Style) */}
+      <div className="kairo-card p-6">
+        <h3 className="text-base font-display font-bold text-[#07152E] mb-4">Active Batches Overview</h3>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                <th className="py-3 pr-4">#</th>
+                <th className="py-3 pr-4">Batch</th>
+                <th className="py-3 pr-4">Domain</th>
+                <th className="py-3 pr-4">Mentor</th>
+                <th className="py-3 pr-4">Capacity Fill</th>
+                <th className="py-3">Interns</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {topBatches.map((b, idx) => {
+                const pct = Math.round((Number(b.student_count || 0) / maxBatchStudents) * 100);
+                return (
+                  <tr key={b.id} className="hover:bg-[#F4F8FD]/60">
+                    <td className="py-3 pr-4 font-mono text-xs text-[#475D7D]">0{idx + 1}</td>
+                    <td className="py-3 pr-4 font-bold text-[#07152E]">{b.name}</td>
+                    <td className="py-3 pr-4 text-xs text-[#475D7D]">{b.domain_name}</td>
+                    <td className="py-3 pr-4 text-xs text-[#07152E]">{b.teacher_name || 'Unassigned'}</td>
+                    <td className="py-3 pr-4 w-48">
+                      <div className="h-2 rounded-full bg-[#E8F2FC] overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${pct}%`,
+                            background: 'linear-gradient(90deg, #00B4D8, #0062E6)',
+                          }}
+                        />
+                      </div>
+                    </td>
+                    <td className="py-3">
+                      <span className="px-2.5 py-1 rounded-lg bg-[#EFF6FF] text-[#0062E6] text-xs font-bold">
+                        {b.student_count}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AdminStudentsView({ globalSearch }) {
+  const [students, setStudents] = useState([]);
+  const [domains, setDomains] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filters, setFilters] = useState({
+    domain_id: '',
+    internship_type: '',
+    duration_label: '',
+    status: '',
+    college: '',
+  });
+
+  const [detailStudentId, setDetailStudentId] = useState(null);
+  const [approveModal, setApproveModal] = useState(null);
+  const [approveForm, setApproveForm] = useState({
+    domain_id: '',
+    batch_id: '',
+    start_date: '',
+    status: 'approved',
+    auto_assign_offer: true,
+  });
+  const [editModal, setEditModal] = useState(null);
+  const [editForm, setEditForm] = useState({});
+  const [rejectModal, setRejectModal] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  const loadAll = async () => {
+    try {
+      const [sRes, dRes, bRes] = await Promise.all([
+        api.get('/admin/students', { params: { ...filters, search: globalSearch || undefined } }),
+        api.get('/admin/domains'),
+        api.get('/admin/batches'),
+      ]);
+      setStudents(sRes.data.students || []);
+      setDomains(dRes.data.domains || []);
+      setBatches(bRes.data.batches || []);
+    } catch {
+      toast.error('Failed to load students');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, [filters, globalSearch]);
+
+  const openApprove = (s) => {
+    setApproveModal(s);
+    setApproveForm({
+      domain_id: String(s.preferred_domain_id || s.domain_id || ''),
+      batch_id: String(s.batch_id || s.requested_batch_id || ''),
+      start_date: s.start_date || new Date().toISOString().slice(0, 10),
+      status: 'approved',
+      auto_assign_offer: true,
+    });
+  };
+
+  const handleApprove = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post(`/admin/students/${approveModal.id}/approve`, approveForm);
+      toast.success(`${approveModal.name} approved!`);
+      setApproveModal(null);
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Approval failed');
+    }
+  };
+
+  const handleReject = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post(`/admin/students/${rejectModal.id}/reject`, { reason: rejectReason });
+      toast.success('Application rejected');
+      setRejectModal(null);
+      setRejectReason('');
+      loadAll();
+    } catch {
+      toast.error('Failed to reject');
+    }
+  };
+
+  const handleEditSave = async (e) => {
+    e.preventDefault();
+    try {
+      await api.put(`/admin/students/${editModal.id}`, editForm);
+      toast.success('Student record updated');
+      setEditModal(null);
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Update failed');
+    }
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div className="space-y-5">
+      <div className="kairo-card p-4 flex flex-wrap items-center gap-3">
+        <input
+          type="text"
+          placeholder="Filter by college..."
+          className="kairo-input w-48"
+          value={filters.college}
+          onChange={(e) => setFilters({ ...filters, college: e.target.value })}
+        />
+        <select
+          className="kairo-input w-auto"
+          value={filters.domain_id}
+          onChange={(e) => setFilters({ ...filters, domain_id: e.target.value })}
+        >
+          <option value="">All Domains</option>
+          {domains.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+        <select
+          className="kairo-input w-auto"
+          value={filters.internship_type}
+          onChange={(e) => setFilters({ ...filters, internship_type: e.target.value })}
+        >
+          <option value="">All Types</option>
+          <option value="OJT">OJT</option>
+          <option value="College Internship">College Internship</option>
+        </select>
+        <select
+          className="kairo-input w-auto"
+          value={filters.duration_label}
+          onChange={(e) => setFilters({ ...filters, duration_label: e.target.value })}
+        >
+          <option value="">All Durations</option>
+          {DURATIONS.map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </select>
+        <select
+          className="kairo-input w-auto"
+          value={filters.status}
+          onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+        >
+          <option value="">All Statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="active">Active</option>
+          <option value="completed">Completed</option>
+          <option value="rejected">Rejected</option>
+        </select>
+      </div>
+
+      <div className="kairo-card p-5 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+              <th className="py-3 pr-4">Student</th>
+              <th className="py-3 pr-4">College / Course</th>
+              <th className="py-3 pr-4">Program</th>
+              <th className="py-3 pr-4">Domain / Batch</th>
+              <th className="py-3 pr-4">Att %</th>
+              <th className="py-3 pr-4">Status</th>
+              <th className="py-3">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {students.map((s) => (
+              <tr
+                key={s.id}
+                onClick={() => setDetailStudentId(s.id)}
+                className="hover:bg-[#F4F8FD] cursor-pointer"
+              >
+                <td className="py-3 pr-4">
+                  <p className="font-bold text-[#0062E6] hover:underline">{s.name}</p>
+                  <p className="text-xs text-[#475D7D]">{s.email} • {s.mobile}</p>
+                </td>
+                <td className="py-3 pr-4 text-xs">
+                  <p className="font-medium text-[#07152E]">{s.college}</p>
+                  <p className="text-[#475D7D]">{s.course} • {s.year}</p>
+                </td>
+                <td className="py-3 pr-4 text-xs">
+                  <p className="font-semibold text-[#07152E]">{s.internship_type}</p>
+                  <p className="text-[#475D7D]">{s.duration_label || `${s.duration_months} Months`}</p>
+                </td>
+                <td className="py-3 pr-4 text-xs">
+                  <p className="font-semibold text-[#0062E6]">{s.domain_name || s.preferred_domain_name}</p>
+                  <p className="text-[#475D7D]">
+                    {s.batch_name || (s.requested_batch_name ? `Req: ${s.requested_batch_name}` : 'Unassigned')}
+                  </p>
+                </td>
+                <td className="py-3 pr-4 font-bold text-[#07152E]">{s.attendance_percent}%</td>
+                <td className="py-3 pr-4">
+                  <StatusBadge status={s.status} />
+                </td>
+                <td className="py-3" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setDetailStudentId(s.id)}
+                      className="p-1.5 rounded-lg bg-[#EFF6FF] text-[#0062E6] hover:bg-[#DBEAFE]"
+                      title="View Full Profile & Documents"
+                    >
+                      <Eye className="w-4 h-4" />
+                    </button>
+                    {s.status === 'pending' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openApprove(s)}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRejectModal(s)}
+                          className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100"
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditModal(s);
+                        setEditForm({
+                          name: s.name,
+                          mobile: s.mobile,
+                          status: s.status,
+                          college: s.college,
+                          domain_id: s.domain_id || s.preferred_domain_id || '',
+                          batch_id: s.batch_id || '',
+                          start_date: s.start_date || '',
+                          end_date: s.end_date || '',
+                          duration_label: s.duration_label || `${s.duration_months} Months`,
+                        });
+                      }}
+                      className="p-1.5 rounded-lg bg-[#F4F8FD] text-[#0062E6] hover:bg-[#E8F2FC]"
+                      title="Edit Student"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Approve Modal */}
+      <Modal
+        open={Boolean(approveModal)}
+        onClose={() => setApproveModal(null)}
+        title={`Approve & Allocate Batch: ${approveModal?.name || ''}`}
+      >
+        <form onSubmit={handleApprove} className="space-y-4">
+          <div>
+            <label className="kairo-label">Assigned Domain</label>
+            <select
+              className="kairo-input"
+              value={approveForm.domain_id}
+              onChange={(e) => setApproveForm({ ...approveForm, domain_id: e.target.value })}
+            >
+              {domains.filter((d) => d.active).map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="kairo-label">Allocate Batch</label>
+            <select
+              className="kairo-input"
+              value={approveForm.batch_id}
+              onChange={(e) => setApproveForm({ ...approveForm, batch_id: e.target.value })}
+            >
+              <option value="">— Allocate Later —</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.domain_name} • {b.type})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="kairo-label">Start Date</label>
+              <input
+                type="date"
+                className="kairo-input"
+                value={approveForm.start_date}
+                onChange={(e) => setApproveForm({ ...approveForm, start_date: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">Initial Status</label>
+              <select
+                className="kairo-input"
+                value={approveForm.status}
+                onChange={(e) => setApproveForm({ ...approveForm, status: e.target.value })}
+              >
+                <option value="approved">Approved</option>
+                <option value="active">Active</option>
+              </select>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-bold text-[#07152E]">
+            <input
+              type="checkbox"
+              checked={Boolean(approveForm.auto_assign_offer)}
+              onChange={(e) => setApproveForm({ ...approveForm, auto_assign_offer: e.target.checked })}
+            />
+            Auto-create &amp; assign Offer Letter upon approval
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setApproveModal(null)} className="kairo-btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="kairo-btn-primary">
+              Approve Student
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Reject Modal */}
+      <Modal
+        open={Boolean(rejectModal)}
+        onClose={() => setRejectModal(null)}
+        title={`Reject Application: ${rejectModal?.name || ''}`}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleReject} className="space-y-4">
+          <div>
+            <label className="kairo-label">Reason (Optional)</label>
+            <textarea
+              rows={3}
+              className="kairo-input"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setRejectModal(null)} className="kairo-btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold">
+              Confirm Reject
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Student Modal */}
+      <Modal
+        open={Boolean(editModal)}
+        onClose={() => setEditModal(null)}
+        title={`Edit Student: ${editModal?.name || ''}`}
+      >
+        <form onSubmit={handleEditSave} className="grid sm:grid-cols-2 gap-3.5">
+          <div>
+            <label className="kairo-label">Full Name</label>
+            <input
+              type="text"
+              className="kairo-input"
+              value={editForm.name || ''}
+              onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="kairo-label">Status</label>
+            <select
+              className="kairo-input"
+              value={editForm.status || 'approved'}
+              onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+            >
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="active">Active</option>
+              <option value="completed">Completed</option>
+              <option value="disabled">Disabled</option>
+            </select>
+          </div>
+          <div>
+            <label className="kairo-label">Domain</label>
+            <select
+              className="kairo-input"
+              value={editForm.domain_id || ''}
+              onChange={(e) => setEditForm({ ...editForm, domain_id: e.target.value })}
+            >
+              {domains.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="kairo-label">Batch</label>
+            <select
+              className="kairo-input"
+              value={editForm.batch_id || ''}
+              onChange={(e) => setEditForm({ ...editForm, batch_id: e.target.value })}
+            >
+              <option value="">Unassigned</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="kairo-label">Start Date</label>
+            <input
+              type="date"
+              className="kairo-input"
+              value={editForm.start_date || ''}
+              onChange={(e) => setEditForm({ ...editForm, start_date: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="kairo-label">End Date</label>
+            <input
+              type="date"
+              className="kairo-input"
+              value={editForm.end_date || ''}
+              onChange={(e) => setEditForm({ ...editForm, end_date: e.target.value })}
+            />
+          </div>
+          <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setEditModal(null)} className="kairo-btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="kairo-btn-primary">
+              Save Changes
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <StudentDetailModal
+        studentId={detailStudentId}
+        mode="admin"
+        onClose={() => setDetailStudentId(null)}
+        onUpdated={loadAll}
+      />
+    </div>
+  );
+}
+
+export function AdminBatchesView() {
+  const [batches, setBatches] = useState([]);
+  const [domains, setDomains] = useState([]);
+  const [teachers, setTeachers] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveForm, setMoveForm] = useState({ student_id: '', batch_id: '' });
+  const [openBatchId, setOpenBatchId] = useState(null);
+  const [presentyBatch, setPresentyBatch] = useState(null);
+
+  const [form, setForm] = useState({
+    name: '',
+    domain_id: '',
+    type: 'OJT',
+    duration_label: '6 Months',
+    start_date: new Date().toISOString().slice(0, 10),
+    end_date: '',
+    teacher_id: '',
+    registration_open: true,
+    description: '',
+    status: 'active',
+  });
+
+  const loadAll = async () => {
+    try {
+      const [bRes, dRes, tRes, sRes] = await Promise.all([
+        api.get('/admin/batches'),
+        api.get('/admin/domains'),
+        api.get('/admin/teachers'),
+        api.get('/admin/students'),
+      ]);
+      setBatches(bRes.data.batches || []);
+      const dList = dRes.data.domains || [];
+      setDomains(dList);
+      setTeachers(tRes.data.teachers || []);
+      setStudents(sRes.data.students || []);
+      if (dList.length && !form.domain_id) {
+        setForm((p) => ({ ...p, domain_id: String(dList[0].id) }));
+      }
+    } catch {
+      toast.error('Failed to load batches');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    try {
+      if (editing) {
+        await api.put(`/admin/batches/${editing.id}`, form);
+        toast.success('Batch updated!');
+      } else {
+        await api.post('/admin/batches', form);
+        toast.success('Batch created!');
+      }
+      setModalOpen(false);
+      setEditing(null);
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to save batch');
+    }
+  };
+
+  const handleMove = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/admin/batches/move-student', moveForm);
+      toast.success('Student moved to batch!');
+      setMoveOpen(false);
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Move failed');
+    }
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h2 className="text-lg font-display font-bold text-[#07152E]">Batch Management</h2>
+          <p className="text-xs text-[#475D7D]">
+            Open any batch to view its students &amp; teaching calendar, or click Start Presenty directly
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setMoveOpen(true)} className="kairo-btn-secondary text-xs sm:text-sm">
+            Move Student
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditing(null);
+              setForm({
+                name: '',
+                domain_id: domains[0] ? String(domains[0].id) : '',
+                type: 'OJT',
+                duration_label: '6 Months',
+                start_date: new Date().toISOString().slice(0, 10),
+                end_date: '',
+                teacher_id: '',
+                registration_open: true,
+                description: '',
+                status: 'active',
+              });
+              setModalOpen(true);
+            }}
+            className="kairo-btn-primary text-xs sm:text-sm"
+          >
+            <Plus className="w-4 h-4" /> Create Batch
+          </button>
+        </div>
+      </div>
+
+      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {batches.map((b) => (
+          <div key={b.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOpenBatchId(b.id)}
+                  className="font-display font-bold text-base text-[#0062E6] hover:underline text-left"
+                >
+                  {b.name}
+                </button>
+                <div className="flex items-center gap-1.5">
+                  {b.live_session_id && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" /> LIVE
+                    </span>
+                  )}
+                  <StatusBadge status={b.status} />
+                </div>
+              </div>
+              <p className="text-xs font-semibold text-[#07152E] mt-1">{b.domain_name}</p>
+              <div className="mt-3 space-y-1 text-xs text-[#475D7D]">
+                <p>Type: <strong className="text-[#07152E]">{b.type} ({b.duration_label || `${b.duration_months} Months`})</strong></p>
+                <p>Dates: <strong className="text-[#07152E]">{b.start_date} → {b.end_date}</strong></p>
+                <p>Mentor: <strong className="text-[#07152E]">{b.teacher_name || 'Unassigned'}</strong></p>
+                <p>
+                  Students: <strong className="text-[#07152E]">{b.student_count}</strong> •{' '}
+                  <span
+                    className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${
+                      b.registration_open ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    Reg: {b.registration_open ? 'Open' : 'Closed'}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-blue-600/10">
+              <button
+                type="button"
+                onClick={() => setPresentyBatch(b)}
+                className="kairo-btn-primary text-xs py-1.5 px-3 flex-1"
+              >
+                <Power className="w-3.5 h-3.5" /> Start Presenty
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenBatchId(b.id)}
+                className="kairo-btn-secondary text-xs py-1.5 px-3"
+              >
+                <Eye className="w-3.5 h-3.5 text-[#0062E6]" /> Open
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(b);
+                  setForm({
+                    name: b.name,
+                    domain_id: String(b.domain_id),
+                    type: b.type,
+                    duration_label: b.duration_label || `${b.duration_months} Months`,
+                    start_date: b.start_date,
+                    end_date: b.end_date || '',
+                    teacher_id: b.teacher_id ? String(b.teacher_id) : '',
+                    registration_open: Boolean(b.registration_open),
+                    description: b.description || '',
+                    status: b.status,
+                  });
+                  setModalOpen(true);
+                }}
+                className="kairo-btn-secondary text-xs py-1.5 px-3"
+              >
+                Edit
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? `Edit Batch: ${editing.name}` : 'Create New Batch'}
+      >
+        <form onSubmit={handleSave} className="space-y-4">
+          <div>
+            <label className="kairo-label">Batch Name / Code *</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. FSD-2026-B3"
+              className="kairo-input"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="kairo-label">Domain *</label>
+              <select
+                className="kairo-input"
+                value={form.domain_id}
+                onChange={(e) => setForm({ ...form, domain_id: e.target.value })}
+              >
+                {domains.filter((d) => d.active).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="kairo-label">Assign Mentor</label>
+              <select
+                className="kairo-input"
+                value={form.teacher_id}
+                onChange={(e) => setForm({ ...form, teacher_id: e.target.value })}
+              >
+                <option value="">— Select Teacher —</option>
+                {teachers.filter((t) => t.status === 'active').map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="kairo-label">Type *</label>
+              <select
+                className="kairo-input"
+                value={form.type}
+                onChange={(e) => setForm({ ...form, type: e.target.value })}
+              >
+                <option value="OJT">OJT</option>
+                <option value="College Internship">College Internship</option>
+              </select>
+            </div>
+            <div>
+              <label className="kairo-label">Duration *</label>
+              <select
+                className="kairo-input"
+                value={form.duration_label}
+                onChange={(e) => setForm({ ...form, duration_label: e.target.value })}
+              >
+                {DURATIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div>
+              <label className="kairo-label">Start Date *</label>
+              <input
+                type="date"
+                required
+                className="kairo-input"
+                value={form.start_date}
+                onChange={(e) => setForm({ ...form, start_date: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">End Date (Auto or Custom)</label>
+              <input
+                type="date"
+                className="kairo-input"
+                value={form.end_date}
+                onChange={(e) => setForm({ ...form, end_date: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">Status</label>
+              <select
+                className="kairo-input"
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value })}
+              >
+                <option value="upcoming">Upcoming</option>
+                <option value="active">Active</option>
+                <option value="completed">Completed</option>
+                <option value="archived">Archived</option>
+              </select>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-bold text-[#07152E]">
+            <input
+              type="checkbox"
+              checked={Boolean(form.registration_open)}
+              onChange={(e) => setForm({ ...form, registration_open: e.target.checked })}
+            />
+            Open this batch in Student Registration dropdown
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="kairo-btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="kairo-btn-primary">
+              {editing ? 'Update Batch' : 'Create Batch'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <BatchWorkspaceModal
+        batchId={openBatchId}
+        mode="admin"
+        onClose={() => setOpenBatchId(null)}
+        onUpdated={loadAll}
+      />
+
+      <StartPresentyModal
+        batch={presentyBatch}
+        onClose={() => setPresentyBatch(null)}
+        onStarted={loadAll}
+      />
+
+      <Modal open={moveOpen} onClose={() => setMoveOpen(false)} title="Move Student to Another Batch">
+        <form onSubmit={handleMove} className="space-y-4">
+          <div>
+            <label className="kairo-label">Select Student *</label>
+            <select
+              required
+              className="kairo-input"
+              value={moveForm.student_id}
+              onChange={(e) => setMoveForm({ ...moveForm, student_id: e.target.value })}
+            >
+              <option value="">— Select Student —</option>
+              {students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.batch_name || 'Unassigned'})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="kairo-label">Target Batch *</label>
+            <select
+              required
+              className="kairo-input"
+              value={moveForm.batch_id}
+              onChange={(e) => setMoveForm({ ...moveForm, batch_id: e.target.value })}
+            >
+              <option value="">— Select Batch —</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.domain_name})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setMoveOpen(false)} className="kairo-btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="kairo-btn-primary">
+              Move Student
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+export function AdminDomainsAndMentorsView() {
+  const [domains, setDomains] = useState([]);
+  const [teachers, setTeachers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [domForm, setDomForm] = useState({ name: '', description: '' });
+  const [tForm, setTForm] = useState({
+    name: '',
+    email: '',
+    mobile: '',
+    password: '',
+    designation: 'Technical Mentor',
+    department: 'Engineering & Training',
+    permissions: {
+      can_create_batch: true,
+      can_assign_letters: true,
+      can_manage_tasks: true,
+      can_manage_attendance: true,
+      can_manage_demos: true,
+      can_export_reports: true,
+    },
+  });
+  const [permModal, setPermModal] = useState(null);
+  const [permEdit, setPermEdit] = useState({});
+
+  const loadAll = async () => {
+    try {
+      const [dRes, tRes] = await Promise.all([
+        api.get('/admin/domains'),
+        api.get('/admin/teachers'),
+      ]);
+      setDomains(dRes.data.domains || []);
+      setTeachers(tRes.data.teachers || []);
+    } catch {
+      toast.error('Failed to load master data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const addDomain = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/admin/domains', domForm);
+      toast.success('Domain added');
+      setDomForm({ name: '', description: '' });
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to add domain');
+    }
+  };
+
+  const toggleDomain = async (d) => {
+    try {
+      await api.put(`/admin/domains/${d.id}`, { active: !d.active });
+      toast.success(`Domain ${d.active ? 'disabled' : 'enabled'}`);
+      loadAll();
+    } catch {
+      toast.error('Failed to update domain');
+    }
+  };
+
+  const addTeacher = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/admin/teachers', tForm);
+      toast.success('Teacher account created with permissions');
+      setTForm({
+        name: '',
+        email: '',
+        mobile: '',
+        password: '',
+        designation: 'Technical Mentor',
+        department: 'Engineering & Training',
+        permissions: {
+          can_create_batch: true,
+          can_assign_letters: true,
+          can_manage_tasks: true,
+          can_manage_attendance: true,
+          can_manage_demos: true,
+          can_export_reports: true,
+        },
+      });
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to add teacher');
+    }
+  };
+
+  const savePermissions = async (e) => {
+    e.preventDefault();
+    try {
+      await api.put(`/admin/teachers/${permModal.id}/permissions`, {
+        permissions: permEdit,
+      });
+      toast.success('Teacher permissions updated!');
+      setPermModal(null);
+      loadAll();
+    } catch {
+      toast.error('Failed to update permissions');
+    }
+  };
+
+  const toggleTeacher = async (t) => {
+    const next = t.status === 'active' ? 'disabled' : 'active';
+    try {
+      await api.put(`/admin/teachers/${t.id}/status`, { status: next });
+      toast.success(`Mentor ${next}`);
+      loadAll();
+    } catch {
+      toast.error('Failed to update mentor');
+    }
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div className="space-y-6">
+      {/* Domains Master */}
+      <div className="kairo-card p-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 className="text-lg font-display font-bold text-[#07152E]">Internship Domains Master</h2>
+            <p className="text-xs text-[#475D7D]">Add or toggle active tracks available during registration</p>
+          </div>
+          <form onSubmit={addDomain} className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              required
+              placeholder="New domain name..."
+              className="kairo-input w-56"
+              value={domForm.name}
+              onChange={(e) => setDomForm({ ...domForm, name: e.target.value })}
+            />
+            <button type="submit" className="kairo-btn-primary text-xs">
+              <Plus className="w-4 h-4" /> Add Domain
+            </button>
+          </form>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {domains.map((d) => (
+            <div
+              key={d.id}
+              className="p-4 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <p className="font-bold text-sm text-[#07152E] truncate">{d.name}</p>
+                <p className="text-xs text-[#475D7D]">
+                  {d.student_count} students • {d.batch_count} batches
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleDomain(d)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 ${
+                  d.active
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {d.active ? 'Active' : 'Disabled'}
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Teachers & Granular Permissions */}
+      <div className="kairo-card p-6 space-y-5">
+        <div>
+          <h3 className="text-lg font-display font-bold text-[#07152E]">Teachers / Mentors &amp; Permissions</h3>
+          <p className="text-xs text-[#475D7D]">
+            Create teacher accounts and configure exactly what actions they can perform (creating batches, assigning letters, etc.)
+          </p>
+        </div>
+
+        <form onSubmit={addTeacher} className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 space-y-3">
+          <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <input
+              type="text"
+              required
+              placeholder="Full Name"
+              className="kairo-input"
+              value={tForm.name}
+              onChange={(e) => setTForm({ ...tForm, name: e.target.value })}
+            />
+            <input
+              type="email"
+              required
+              placeholder="Email"
+              className="kairo-input"
+              value={tForm.email}
+              onChange={(e) => setTForm({ ...tForm, email: e.target.value })}
+            />
+            <input
+              type="tel"
+              required
+              maxLength={10}
+              placeholder="10-digit Mobile"
+              className="kairo-input"
+              value={tForm.mobile}
+              onChange={(e) => setTForm({ ...tForm, mobile: e.target.value.replace(/\D/g, '') })}
+            />
+            <input
+              type="text"
+              placeholder="Designation"
+              className="kairo-input"
+              value={tForm.designation}
+              onChange={(e) => setTForm({ ...tForm, designation: e.target.value })}
+            />
+            <input
+              type="text"
+              placeholder="Department"
+              className="kairo-input"
+              value={tForm.department}
+              onChange={(e) => setTForm({ ...tForm, department: e.target.value })}
+            />
+            <input
+              type="password"
+              required
+              minLength={8}
+              placeholder="Password (min 8)"
+              className="kairo-input"
+              value={tForm.password}
+              onChange={(e) => setTForm({ ...tForm, password: e.target.value })}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-blue-600/10">
+            <div className="flex flex-wrap gap-3">
+              {PERMISSION_LABELS.map(([key, label]) => (
+                <label key={key} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#07152E] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(tForm.permissions[key])}
+                    onChange={(e) =>
+                      setTForm({
+                        ...tForm,
+                        permissions: { ...tForm.permissions, [key]: e.target.checked },
+                      })
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <button type="submit" className="kairo-btn-primary text-xs">
+              <UserPlus className="w-4 h-4" /> Create Teacher
+            </button>
+          </div>
+        </form>
+
+        <div className="grid md:grid-cols-2 gap-3">
+          {teachers.map((t) => (
+            <div
+              key={t.id}
+              className="p-4 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex flex-col justify-between gap-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-bold text-sm text-[#07152E]">{t.name}</p>
+                  <p className="text-xs text-[#475D7D]">
+                    {t.designation || 'Mentor'} • {t.email} • {t.batch_count} batches
+                  </p>
+                </div>
+                <StatusBadge status={t.status} />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {PERMISSION_LABELS.map(([key, label]) => (
+                  <span
+                    key={key}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      t.permissions?.[key]
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-400 line-through'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2 pt-2 border-t border-blue-600/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPermModal(t);
+                    setPermEdit(t.permissions || {});
+                  }}
+                  className="kairo-btn-secondary text-xs py-1.5 px-3"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0062E6]" /> Edit Permissions
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleTeacher(t)}
+                  className="kairo-btn-secondary text-xs py-1.5 px-3"
+                >
+                  {t.status === 'active' ? 'Disable' : 'Enable'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <Modal
+        open={Boolean(permModal)}
+        onClose={() => setPermModal(null)}
+        title={`Configure Permissions: ${permModal?.name || ''}`}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={savePermissions} className="space-y-3">
+          {PERMISSION_LABELS.map(([key, label]) => (
+            <label
+              key={key}
+              className="flex items-center justify-between p-3 rounded-xl bg-[#F4F8FD] border border-blue-600/10 text-sm font-semibold text-[#07152E] cursor-pointer"
+            >
+              <span>{label}</span>
+              <input
+                type="checkbox"
+                checked={Boolean(permEdit[key])}
+                onChange={(e) => setPermEdit({ ...permEdit, [key]: e.target.checked })}
+              />
+            </label>
+          ))}
+          <div className="flex justify-end gap-2 pt-3">
+            <button type="button" onClick={() => setPermModal(null)} className="kairo-btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="kairo-btn-primary">
+              Save Permissions
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+export function AdminLettersView() {
+  const [students, setStudents] = useState([]);
+  const [register, setRegister] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [domains, setDomains] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkType, setBulkType] = useState('offer');
+  const [filterBatch, setFilterBatch] = useState('');
+  const [filterDomain, setFilterDomain] = useState('');
+  const [regFilterType, setRegFilterType] = useState('');
+  const [singleAssignModal, setSingleAssignModal] = useState(null);
+  const [singleLetterType, setSingleLetterType] = useState('offer');
+
+  const loadAll = async () => {
+    try {
+      const [sRes, rRes, bRes, dRes] = await Promise.all([
+        api.get('/admin/students', {
+          params: { batch_id: filterBatch || undefined, domain_id: filterDomain || undefined },
+        }),
+        api.get('/letters/register', { params: { type: regFilterType || undefined } }),
+        api.get('/admin/batches'),
+        api.get('/admin/domains'),
+      ]);
+      setStudents(sRes.data.students || []);
+      setRegister(rRes.data.letters || []);
+      setBatches(bRes.data.batches || []);
+      setDomains(dRes.data.domains || []);
+    } catch {
+      toast.error('Failed to load letter engine');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, [filterBatch, filterDomain, regFilterType]);
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleBulkAssign = async (singleStudentId = null, singleType = null) => {
+    try {
+      const targetType = singleType || bulkType;
+      const res = await api.post('/letters/assign', {
+        student_id: singleStudentId || undefined,
+        student_ids: singleStudentId ? undefined : selectedIds,
+        batch_id: singleStudentId ? undefined : filterBatch || undefined,
+        domain_id: singleStudentId ? undefined : filterDomain || undefined,
+        type: targetType,
+      });
+      toast.success(res.data.message);
+      if (res.data.skipped?.length) {
+        toast(`${res.data.skipped.length} student(s) skipped: ${res.data.skipped[0].reason}`, {
+          icon: 'ℹ️',
+        });
+      }
+      if (!singleStudentId) setSelectedIds([]);
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not assign letters');
+    }
+  };
+
+  const toggleStudentAccess = async (letter) => {
+    try {
+      await api.put(`/letters/${letter.id}/assignment`, {
+        assigned_to_student: !letter.assigned_to_student,
+      });
+      toast.success(letter.assigned_to_student ? 'Hidden from student' : 'Assigned to student');
+      loadAll();
+    } catch {
+      toast.error('Failed to update access');
+    }
+  };
+
+  const handleBulkZip = async () => {
+    try {
+      await downloadFile(
+        '/letters/bulk-zip',
+        `KairoEdge_${bulkType}_Bulk.zip`,
+        'POST',
+        {
+          student_ids: selectedIds,
+          batch_id: filterBatch || undefined,
+          domain_id: filterDomain || undefined,
+          type: bulkType,
+        }
+      );
+      toast.success('Bulk ZIP generated & downloaded!');
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Bulk ZIP generation failed');
+    }
+  };
+
+  const handleSingleDownload = async (student, type, format) => {
+    try {
+      await downloadFile(
+        `/letters/${student.id}/${type}?format=${format}`,
+        `${student.name.replace(/\s+/g, '_')}_${type}.${format}`
+      );
+      toast.success(`Generated ${type.toUpperCase()} (${format.toUpperCase()})`);
+      loadAll();
+    } catch (err) {
+      // blob error decoding
+      if (err.response?.data instanceof Blob) {
+        const text = await err.response.data.text();
+        try {
+          const parsed = JSON.parse(text);
+          toast.error(parsed.error || 'Could not generate letter');
+          return;
+        } catch {
+          // ignore
+        }
+      }
+      toast.error(err.response?.data?.error || 'Could not generate letter');
+    }
+  };
+
+  const handleQuickApproveOrComplete = async (student, targetStatus) => {
+    try {
+      await api.put(`/admin/students/${student.id}`, { status: targetStatus });
+      toast.success(`${student.name} marked ${targetStatus}`);
+      await loadAll();
+      setSingleAssignModal((prev) => (prev ? { ...prev, status: targetStatus } : null));
+    } catch {
+      toast.error('Could not update student status');
+    }
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div className="space-y-6">
+      {/* Batch / Filter Letter Engine */}
+      <div className="kairo-card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-display font-bold text-[#07152E]">
+              Letter Assignment &amp; Bulk Generator
+            </h2>
+            <p className="text-xs text-[#475D7D]">
+              Assign letters individually, to selected students, or to an entire batch on official KairoEdge letterhead
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="kairo-input w-auto"
+              value={bulkType}
+              onChange={(e) => setBulkType(e.target.value)}
+            >
+              <option value="offer">Offer Letter</option>
+              <option value="joining">Joining Letter</option>
+              <option value="completion">Completion Certificate</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => handleBulkAssign()}
+              disabled={!filterBatch && !filterDomain && selectedIds.length === 0}
+              title="Select a Batch/Domain filter or tick students below"
+              className="kairo-btn-primary text-xs"
+            >
+              <Send className="w-4 h-4" />
+              {filterBatch ? 'Assign to Entire Batch' : filterDomain ? 'Assign to Domain' : 'Assign All'}
+            </button>
+            <button type="button" onClick={handleBulkZip} className="kairo-btn-secondary text-xs">
+              <Archive className="w-4 h-4 text-[#0062E6]" />
+              Batch / Filtered ZIP
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-3">
+          <select
+            className="kairo-input w-auto"
+            value={filterBatch}
+            onChange={(e) => setFilterBatch(e.target.value)}
+          >
+            <option value="">All Batches</option>
+            {batches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.type})
+              </option>
+            ))}
+          </select>
+          <select
+            className="kairo-input w-auto"
+            value={filterDomain}
+            onChange={(e) => setFilterDomain(e.target.value)}
+          >
+            <option value="">All Domains</option>
+            {domains.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Dedicated Selected-Students Action Bar (appears when students are selected) */}
+        {selectedIds.length > 0 && (
+          <div className="p-3.5 rounded-2xl bg-[#EFF6FF] border-2 border-[#0062E6]/30 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-1 rounded-lg bg-[#0062E6] text-white text-xs font-bold">
+                {selectedIds.length} Selected
+              </span>
+              <span className="text-xs font-semibold text-[#07152E]">
+                Assign or download letters for the selected student(s):
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                className="kairo-input w-auto bg-white py-1.5 text-xs"
+                value={bulkType}
+                onChange={(e) => setBulkType(e.target.value)}
+              >
+                <option value="offer">Offer Letter</option>
+                <option value="joining">Joining Letter</option>
+                <option value="completion">Completion Certificate</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => handleBulkAssign()}
+                className="kairo-btn-primary text-xs py-2"
+              >
+                <Send className="w-3.5 h-3.5" /> Assign to Selected ({selectedIds.length})
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkZip}
+                className="kairo-btn-secondary text-xs py-2"
+              >
+                <Archive className="w-3.5 h-3.5 text-[#0062E6]" /> Selected ZIP
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="text-xs font-bold text-[#475D7D] hover:text-[#07152E] px-2"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                <th className="py-2.5 pr-3">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.length > 0 && selectedIds.length === students.length}
+                    onChange={(e) =>
+                      setSelectedIds(e.target.checked ? students.map((s) => s.id) : [])
+                    }
+                  />
+                </th>
+                <th className="py-2.5 pr-4">Student</th>
+                <th className="py-2.5 pr-4">Batch / Domain</th>
+                <th className="py-2.5 pr-4">Status / Att %</th>
+                <th className="py-2.5 pr-4">Assigned Letters</th>
+                <th className="py-2.5">Single Assign</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {students.map((s) => (
+                <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
+                  <td className="py-3 pr-3">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(s.id)}
+                      onChange={() => toggleSelect(s.id)}
+                    />
+                  </td>
+                  <td className="py-3 pr-4">
+                    <p className="font-bold text-[#07152E]">{s.name}</p>
+                    <p className="text-xs text-[#475D7D]">{s.college}</p>
+                  </td>
+                  <td className="py-3 pr-4 text-xs">
+                    <p className="font-semibold text-[#0062E6]">{s.batch_name || '—'}</p>
+                    <p className="text-[#475D7D]">{s.domain_name}</p>
+                  </td>
+                  <td className="py-3 pr-4">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={s.status} />
+                      <span className="text-xs font-bold text-[#07152E]">{s.attendance_percent}%</span>
+                    </div>
+                  </td>
+                  <td className="py-3 pr-4">
+                    <div className="flex flex-wrap gap-1.5">
+                      {['offer', 'joining', 'completion'].map((lType) => {
+                        const letter = s.letters?.[lType];
+                        if (!letter?.assigned_to_student) return null;
+                        return (
+                          <button
+                            key={lType}
+                            type="button"
+                            onClick={() => handleSingleDownload(s, lType, 'pdf')}
+                            title={`Download ${lType} PDF (${letter.ref_no})`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold hover:bg-emerald-100"
+                          >
+                            <CheckCircle2 className="w-3 h-3" /> {lType.toUpperCase()}
+                          </button>
+                        );
+                      })}
+                      {!s.letters?.offer?.assigned_to_student &&
+                        !s.letters?.joining?.assigned_to_student &&
+                        !s.letters?.completion?.assigned_to_student && (
+                          <span className="text-xs text-slate-400">None assigned</span>
+                        )}
+                    </div>
+                  </td>
+                  <td className="py-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSingleAssignModal(s);
+                        setSingleLetterType('offer');
+                      }}
+                      className="kairo-btn-primary text-xs py-1.5 px-3"
+                    >
+                      <Send className="w-3.5 h-3.5" /> Assign Letter
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Single Student Create & Assign Letter Modal */}
+      <Modal
+        open={Boolean(singleAssignModal)}
+        onClose={() => setSingleAssignModal(null)}
+        title={`Create & Assign Letter: ${singleAssignModal?.name || ''}`}
+        subtitle={`${singleAssignModal?.domain_name || ''} • ${singleAssignModal?.batch_name || 'No Batch'} • Attendance: ${singleAssignModal?.attendance_percent || 0}%`}
+      >
+        {singleAssignModal && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span>
+                Student Status: <StatusBadge status={singleAssignModal.status} />
+              </span>
+              <div className="flex gap-2">
+                {singleAssignModal.status === 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => handleQuickApproveOrComplete(singleAssignModal, 'approved')}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold"
+                  >
+                    Approve Student First
+                  </button>
+                )}
+                {singleAssignModal.status !== 'completed' && singleAssignModal.status !== 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => handleQuickApproveOrComplete(singleAssignModal, 'completed')}
+                    className="px-2.5 py-1 rounded-lg bg-cyan-600 text-white font-bold"
+                  >
+                    Mark Completed
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label className="kairo-label">Choose Letter Type *</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  ['offer', 'Offer Letter'],
+                  ['joining', 'Joining Letter'],
+                  ['completion', 'Completion'],
+                ].map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setSingleLetterType(val)}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all ${
+                      singleLetterType === val
+                        ? 'bg-[#0062E6] text-white border-[#0062E6]'
+                        : 'bg-white text-[#07152E] border-blue-600/15 hover:bg-blue-50'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blue-600/10">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'pdf')}
+                  className="kairo-btn-secondary text-xs py-2"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Preview PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'docx')}
+                  className="kairo-btn-secondary text-xs py-2"
+                >
+                  <FileText className="w-3.5 h-3.5" /> Word (.docx)
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await handleBulkAssign(singleAssignModal.id, singleLetterType);
+                  setSingleAssignModal(null);
+                }}
+                className="kairo-btn-primary text-xs py-2.5"
+              >
+                <Send className="w-3.5 h-3.5" /> Create &amp; Assign to Student
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Certificate / Letter Register */}
+      <div className="kairo-card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-display font-bold text-[#07152E]">
+              Certificate &amp; Letter Register
+            </h3>
+            <p className="text-xs text-[#475D7D]">Audit-ready serial registry; re-downloads preserve original Ref No.</p>
+          </div>
+          <div className="flex gap-2">
+            <select
+              className="kairo-input w-auto"
+              value={regFilterType}
+              onChange={(e) => setRegFilterType(e.target.value)}
+            >
+              <option value="">All Letter Types</option>
+              <option value="offer">Offer Letters</option>
+              <option value="joining">Joining Letters</option>
+              <option value="completion">Completion Certificates</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => downloadFile('/reports/letters?format=xlsx', 'KairoEdge_Letter_Register.xlsx')}
+              className="kairo-btn-secondary text-xs"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Export Excel
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                <th className="py-2.5 pr-4">Ref No.</th>
+                <th className="py-2.5 pr-4">Type</th>
+                <th className="py-2.5 pr-4">Student</th>
+                <th className="py-2.5 pr-4">Domain</th>
+                <th className="py-2.5 pr-4">Generated At</th>
+                <th className="py-2.5 pr-4">Student Download</th>
+                <th className="py-2.5">Downloads</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {register.map((l) => (
+                <tr key={l.id} className="hover:bg-[#F4F8FD]/60">
+                  <td className="py-2.5 pr-4 font-mono font-bold text-[#0062E6]">{l.ref_no}</td>
+                  <td className="py-2.5 pr-4">
+                    <StatusBadge status={l.type} />
+                  </td>
+                  <td className="py-2.5 pr-4 font-semibold text-[#07152E]">{l.student_name}</td>
+                  <td className="py-2.5 pr-4 text-xs text-[#475D7D]">{l.domain_name}</td>
+                  <td className="py-2.5 pr-4 text-xs text-[#475D7D]">{l.generated_at}</td>
+                  <td className="py-2.5 pr-4">
+                    <button
+                      type="button"
+                      onClick={() => toggleStudentAccess(l)}
+                      className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                        l.assigned_to_student
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {l.assigned_to_student ? 'Assigned' : 'Hidden'}
+                    </button>
+                  </td>
+                  <td className="py-2.5 text-xs font-bold text-[#07152E]">{l.download_count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AdminReportsView() {
+  const [reportType, setReportType] = useState('attendance');
+  const [batches, setBatches] = useState([]);
+  const [domains, setDomains] = useState([]);
+  const [filters, setFilters] = useState({ batch_id: '', domain_id: '', mode: 'student-wise' });
+  const [preview, setPreview] = useState({ columns: [], rows: [], title: '' });
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    Promise.all([api.get('/admin/batches'), api.get('/admin/domains')]).then(([bRes, dRes]) => {
+      setBatches(bRes.data.batches || []);
+      setDomains(dRes.data.domains || []);
+    });
+  }, []);
+
+  const loadPreview = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get(`/reports/${reportType}`, {
+        params: { ...filters, format: 'json' },
+      });
+      setPreview(res.data);
+    } catch {
+      toast.error('Failed to load report preview');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPreview();
+  }, [reportType, filters]);
+
+  const exportFormat = (fmt) => {
+    const q = new URLSearchParams({ format: fmt });
+    Object.entries(filters).forEach(([k, v]) => {
+      if (v) q.set(k, v);
+    });
+    downloadFile(`/reports/${reportType}?${q.toString()}`, `KairoEdge_${reportType}.${fmt}`);
+  };
+
+  const formatOptions = {
+    attendance: ['xlsx', 'csv', 'pdf'],
+    tasks: ['xlsx', 'csv', 'pdf'],
+    students: ['xlsx', 'csv'],
+    letters: ['xlsx'],
+  }[reportType];
+
+  return (
+    <div className="space-y-5">
+      <div className="kairo-card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-display font-bold text-[#07152E]">Report Center &amp; Exports</h2>
+            <p className="text-xs text-[#475D7D]">Filter operational records and export to Excel, CSV, or PDF</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {formatOptions.map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                onClick={() => exportFormat(fmt)}
+                className="kairo-btn-primary text-xs uppercase"
+              >
+                <Download className="w-3.5 h-3.5" /> Export {fmt}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'attendance', label: 'Attendance Report' },
+            { id: 'tasks', label: 'Tasks & Submissions' },
+            { id: 'students', label: 'Student Master List' },
+            { id: 'letters', label: 'Letter Register' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setReportType(tab.id)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                reportType === tab.id
+                  ? 'bg-[#0062E6] text-white shadow'
+                  : 'bg-[#F4F8FD] text-[#475D7D] hover:text-[#07152E]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap gap-3 pt-2">
+          {['attendance', 'tasks', 'demos'].includes(reportType) && (
+            <select
+              className="kairo-input w-auto"
+              value={filters.batch_id}
+              onChange={(e) => setFilters({ ...filters, batch_id: e.target.value })}
+            >
+              <option value="">All Batches</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {['attendance', 'tasks', 'students'].includes(reportType) && (
+            <select
+              className="kairo-input w-auto"
+              value={filters.domain_id}
+              onChange={(e) => setFilters({ ...filters, domain_id: e.target.value })}
+            >
+              <option value="">All Domains</option>
+              {domains.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {reportType === 'attendance' && (
+            <select
+              className="kairo-input w-auto"
+              value={filters.mode}
+              onChange={(e) => setFilters({ ...filters, mode: e.target.value })}
+            >
+              <option value="student-wise">Student-Wise Summary</option>
+              <option value="daily">Daily Register</option>
+            </select>
+          )}
+        </div>
+      </div>
+
+      <div className="kairo-card p-5 overflow-x-auto">
+        {loading ? (
+          <LoadingSpinner />
+        ) : (
+          <>
+            <p className="text-xs font-bold text-[#475D7D] mb-3">
+              {preview.title} — {preview.rows.length} records
+            </p>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                  {preview.columns.map((c) => (
+                    <th key={c.key} className="py-2.5 pr-4">
+                      {c.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {preview.rows.map((r, idx) => (
+                  <tr key={idx} className="hover:bg-[#F4F8FD]/60">
+                    {preview.columns.map((c) => (
+                      <td key={c.key} className="py-2.5 pr-4 text-xs text-[#07152E]">
+                        {r[c.key] ?? '—'}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

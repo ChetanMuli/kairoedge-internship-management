@@ -1,0 +1,84 @@
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const morgan = require('morgan');
+const rateLimit = require('express-rate-limit');
+const path = require('path');
+const dotenv = require('dotenv');
+
+dotenv.config();
+
+const { seedDatabase } = require('./config/seed');
+const authRoutes = require('./routes/authRoutes');
+const studentRoutes = require('./routes/studentRoutes');
+const teacherRoutes = require('./routes/teacherRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const superAdminRoutes = require('./routes/superAdminRoutes');
+const documentRoutes = require('./routes/documentRoutes');
+const supportRoutes = require('./routes/supportRoutes');
+const operationsRoutes = require('./routes/operationsRoutes');
+
+const app = express();
+
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL ? [process.env.CLIENT_URL, 'http://localhost:5173', 'http://127.0.0.1:5173'] : true,
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true }));
+app.use(morgan('dev'));
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Static uploaded files (attachments, submissions, company branding)
+app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
+
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', service: 'KairoEdge IMS API', timestamp: new Date().toISOString() });
+});
+
+app.use('/api/auth', authLimiter, authRoutes);
+app.use('/api/student', studentRoutes);
+app.use('/api/teacher', teacherRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/superadmin', superAdminRoutes);
+app.use('/api/ops', operationsRoutes);
+app.use('/api', documentRoutes);
+app.use('/api', supportRoutes);
+
+app.use((err, req, res, next) => {
+  console.error('Unhandled API Error:', err);
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).json({ error: 'Uploaded file exceeds maximum allowed size' });
+  }
+  res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
+});
+
+const PORT = Number(process.env.PORT || 5000);
+
+async function start() {
+  try {
+    const seedRes = await seedDatabase();
+    console.log('[KairoEdge IMS]', seedRes.message);
+    app.listen(PORT, () => {
+      console.log(`[KairoEdge IMS] Backend server running on http://localhost:${PORT}`);
+    });
+  } catch (err) {
+    console.error('Failed to start backend server:', err);
+    process.exit(1);
+  }
+}
+
+start();

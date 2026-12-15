@@ -1,0 +1,938 @@
+const bcrypt = require('bcryptjs');
+const { query, getPool } = require('../config/db');
+const { logAudit, createNotification } = require('../utils/audit');
+const {
+  computeEndDate,
+  durationLabelToMonths,
+  DEFAULT_TEACHER_PERMISSIONS,
+  parseTeacherPermissions,
+  syncExpiredBatches,
+} = require('../utils/helpers');
+
+async function getAdminDashboard(req, res) {
+  try {
+    await syncExpiredBatches(query);
+    const [[counts]] = [
+      await query(`
+        SELECT
+          COUNT(*) AS totalStudents,
+          SUM(status = 'active') AS activeStudents,
+          SUM(status = 'approved') AS approvedStudents,
+          SUM(status = 'completed') AS completedStudents,
+          SUM(status = 'pending') AS pendingApprovals
+        FROM users WHERE role = 'student'
+      `),
+    ];
+
+    const [[attToday]] = [
+      await query(`
+        SELECT
+          COUNT(DISTINCT sp.user_id) AS expectedCount,
+          COUNT(DISTINCT CASE WHEN ar.status = 'Present' THEN ar.student_id END) AS presentCount
+        FROM attendance_sessions s
+        JOIN student_profiles sp ON sp.batch_id = s.batch_id
+        LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = sp.user_id
+        WHERE s.session_date = CURDATE()
+      `),
+    ];
+    const todayAttendancePct =
+      attToday.expectedCount > 0
+        ? Math.round((attToday.presentCount / attToday.expectedCount) * 100)
+        : 0;
+
+    const domainStats = await query(`
+      SELECT d.id, d.name, COUNT(sp.id) AS student_count
+      FROM domains d
+      LEFT JOIN student_profiles sp ON sp.domain_id = d.id
+      WHERE d.active = 1
+      GROUP BY d.id, d.name
+      ORDER BY student_count DESC, d.name ASC
+      LIMIT 8
+    `);
+
+    const attendanceTrend = await query(`
+      SELECT s.session_date AS date,
+             COUNT(DISTINCT CASE WHEN ar.status = 'Present' THEN ar.student_id END) AS present,
+             COUNT(DISTINCT sp.user_id) AS total
+      FROM attendance_sessions s
+      JOIN student_profiles sp ON sp.batch_id = s.batch_id
+      LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = sp.user_id
+      GROUP BY s.session_date
+      ORDER BY s.session_date DESC
+      LIMIT 7
+    `);
+
+    const topBatches = await query(`
+      SELECT b.id, b.name, b.type, b.duration_months, b.duration_label, b.status, b.registration_open,
+             d.name AS domain_name, u.name AS teacher_name,
+             COUNT(sp.id) AS student_count
+      FROM batches b
+      LEFT JOIN domains d ON d.id = b.domain_id
+      LEFT JOIN users u ON u.id = b.teacher_id
+      LEFT JOIN student_profiles sp ON sp.batch_id = b.id
+      GROUP BY b.id
+      ORDER BY student_count DESC, b.created_at DESC
+      LIMIT 5
+    `);
+
+    const pendingList = await query(`
+      SELECT u.id, u.name, u.email, u.mobile, u.created_at,
+             sp.college, sp.course, sp.year, sp.internship_type, sp.duration_months, sp.duration_label,
+             sp.requested_batch_id, rb.name AS requested_batch_name,
+             d.name AS preferred_domain_name
+      FROM users u
+      JOIN student_profiles sp ON sp.user_id = u.id
+      LEFT JOIN domains d ON d.id = sp.preferred_domain_id
+      LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
+      WHERE u.role = 'student' AND u.status = 'pending'
+      ORDER BY u.created_at DESC
+      LIMIT 6
+    `);
+
+    const [[letterCount]] = [await query('SELECT COUNT(*) AS totalLetters FROM letters')];
+    const [[batchCount]] = [await query("SELECT COUNT(*) AS activeBatches FROM batches WHERE status = 'active'")];
+    const [[openQueriesCount]] = [
+      await query("SELECT COUNT(*) AS openQueries FROM support_queries WHERE status != 'Resolved'"),
+    ];
+
+    res.json({
+      cards: {
+        totalStudents: Number(counts.totalStudents || 0),
+        activeStudents: Number(counts.activeStudents || 0),
+        approvedStudents: Number(counts.approvedStudents || 0),
+        completedStudents: Number(counts.completedStudents || 0),
+        pendingApprovals: Number(counts.pendingApprovals || 0),
+        todayAttendancePct,
+        totalLetters: Number(letterCount.totalLetters || 0),
+        activeBatches: Number(batchCount.activeBatches || 0),
+        openQueries: Number(openQueriesCount.openQueries || 0),
+      },
+      domainStats,
+      attendanceTrend: attendanceTrend.reverse(),
+      topBatches,
+      pendingList,
+    });
+  } catch (err) {
+    console.error('getAdminDashboard error:', err);
+    res.status(500).json({ error: 'Failed to load admin dashboard' });
+  }
+}
+
+async function listStudents(req, res) {
+  try {
+    const { search, domain_id, college, duration_label, duration_months, internship_type, status, batch_id } = req.query;
+
+    let sql = `
+      SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url, u.created_at,
+             sp.college, sp.course, sp.year, sp.internship_type, sp.duration_months, sp.duration_label,
+             sp.preferred_domain_id, sp.domain_id, sp.batch_id, sp.requested_batch_id,
+             sp.start_date, sp.end_date, sp.rejection_reason,
+             sp.aadhaar_path, sp.aadhaar_name,
+             sp.passport_photo_path, sp.passport_photo_name,
+             sp.college_id_path, sp.college_id_name,
+             d.name AS domain_name, pd.name AS preferred_domain_name,
+             b.name AS batch_name, rb.name AS requested_batch_name, t.name AS mentor_name,
+             (SELECT COUNT(*) FROM attendance_records ar WHERE ar.student_id = u.id AND ar.status = 'Present') AS present_count,
+             (SELECT COUNT(*) FROM attendance_sessions s WHERE s.batch_id = sp.batch_id AND (s.open_to <= NOW() OR EXISTS (SELECT 1 FROM attendance_records ar2 WHERE ar2.session_id = s.id AND ar2.student_id = u.id))) AS total_sessions
+      FROM users u
+      JOIN student_profiles sp ON sp.user_id = u.id
+      LEFT JOIN domains d ON d.id = sp.domain_id
+      LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
+      LEFT JOIN batches b ON b.id = sp.batch_id
+      LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
+      LEFT JOIN users t ON t.id = b.teacher_id
+      WHERE u.role = 'student'
+    `;
+    const params = [];
+
+    if (search) {
+      sql += ' AND (u.name LIKE ? OR u.email LIKE ? OR u.mobile LIKE ? OR sp.college LIKE ?)';
+      const like = `%${search}%`;
+      params.push(like, like, like, like);
+    }
+    if (domain_id) {
+      sql += ' AND (sp.domain_id = ? OR sp.preferred_domain_id = ?)';
+      params.push(Number(domain_id), Number(domain_id));
+    }
+    if (college) {
+      sql += ' AND sp.college LIKE ?';
+      params.push(`%${college}%`);
+    }
+    if (duration_label) {
+      sql += ' AND sp.duration_label = ?';
+      params.push(duration_label);
+    } else if (duration_months) {
+      sql += ' AND sp.duration_months = ?';
+      params.push(Number(duration_months));
+    }
+    if (internship_type) {
+      sql += ' AND sp.internship_type = ?';
+      params.push(internship_type);
+    }
+    if (status) {
+      sql += ' AND u.status = ?';
+      params.push(status);
+    }
+    if (batch_id) {
+      sql += ' AND sp.batch_id = ?';
+      params.push(Number(batch_id));
+    }
+
+    sql += ' ORDER BY u.created_at DESC';
+    const students = await query(sql, params);
+
+    const allLetters = await query('SELECT student_id, type, ref_no, assigned_to_student FROM letters');
+    const letterMap = {};
+    for (const l of allLetters) {
+      if (!letterMap[l.student_id]) letterMap[l.student_id] = {};
+      letterMap[l.student_id][l.type] = l;
+    }
+
+    const enriched = students.map((s) => ({
+      ...s,
+      attendance_percent:
+        s.total_sessions > 0 ? Math.min(100, Math.round((s.present_count / s.total_sessions) * 100)) : 0,
+      letters: letterMap[s.id] || {},
+    }));
+
+    res.json({ students: enriched });
+  } catch (err) {
+    console.error('listStudents error:', err);
+    res.status(500).json({ error: 'Failed to load students' });
+  }
+}
+
+async function getStudentDetail(req, res) {
+  try {
+    const studentId = Number(req.params.id);
+    const rows = await query(
+      `SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url, u.created_at,
+              sp.*, d.name AS domain_name, pd.name AS preferred_domain_name,
+              b.name AS batch_name, rb.name AS requested_batch_name,
+              t.name AS mentor_name, t.email AS mentor_email, t.mobile AS mentor_mobile
+       FROM users u
+       JOIN student_profiles sp ON sp.user_id = u.id
+       LEFT JOIN domains d ON d.id = sp.domain_id
+       LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
+       LEFT JOIN batches b ON b.id = sp.batch_id
+       LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
+       LEFT JOIN users t ON t.id = b.teacher_id
+       WHERE u.id = ? AND u.role = 'student'`,
+      [studentId]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Student not found' });
+    const student = rows[0];
+
+    const attendanceRows = await query(
+      `SELECT s.session_date, s.topic, COALESCE(ar.status, IF(s.open_to <= NOW(), 'Absent', 'Open')) AS status
+       FROM attendance_sessions s
+       LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = ?
+       WHERE s.batch_id = ?
+       ORDER BY s.session_date DESC LIMIT 20`,
+      [studentId, student.batch_id || -1]
+    );
+
+    const submissions = await query(
+      `SELECT t.title, t.max_marks, ts.status, ts.marks, ts.remark, ts.submitted_at, ts.submission_link, ts.file_path, ts.file_name
+       FROM task_submissions ts
+       JOIN tasks t ON t.id = ts.task_id
+       WHERE ts.student_id = ?
+       ORDER BY ts.submitted_at DESC`,
+      [studentId]
+    );
+
+    const demos = await query(
+      `SELECT d.*, u.name AS mentor_name
+       FROM demos d
+       LEFT JOIN users u ON u.id = d.teacher_id
+       WHERE d.student_id = ?
+       ORDER BY d.scheduled_at DESC`,
+      [studentId]
+    );
+
+    const letters = await query(
+      `SELECT l.*, u.name AS generated_by_name
+       FROM letters l
+       LEFT JOIN users u ON u.id = l.generated_by
+       WHERE l.student_id = ?
+       ORDER BY l.generated_at DESC`,
+      [studentId]
+    );
+
+    res.json({ student, attendanceRows, submissions, demos, letters });
+  } catch (err) {
+    console.error('getStudentDetail error:', err);
+    res.status(500).json({ error: 'Failed to load student details' });
+  }
+}
+
+async function approveStudent(req, res) {
+  const conn = await getPool().getConnection();
+  try {
+    const studentId = Number(req.params.id);
+    const { domain_id, batch_id, start_date, status, auto_assign_offer } = req.body;
+
+    const [users] = await conn.query("SELECT * FROM users WHERE id = ? AND role = 'student'", [studentId]);
+    if (!users.length) return res.status(404).json({ error: 'Student not found' });
+
+    const [profs] = await conn.query('SELECT * FROM student_profiles WHERE user_id = ?', [studentId]);
+    const prof = profs[0];
+
+    const chosenBatchId = batch_id || prof.requested_batch_id || null;
+    let assignedDomainId = domain_id ? Number(domain_id) : prof.preferred_domain_id;
+    let startDate = start_date || null;
+    let endDate = null;
+    let durationLabel = prof.duration_label || `${prof.duration_months} Months`;
+    let durationMonths = prof.duration_months;
+
+    if (chosenBatchId) {
+      const [batches] = await conn.query('SELECT * FROM batches WHERE id = ?', [Number(chosenBatchId)]);
+      if (!batches.length) return res.status(404).json({ error: 'Selected batch not found' });
+      const b = batches[0];
+      assignedDomainId = domain_id ? Number(domain_id) : b.domain_id;
+      startDate = startDate || b.start_date;
+      endDate = b.end_date;
+      durationLabel = b.duration_label || `${b.duration_months} Months`;
+      durationMonths = b.duration_months;
+    } else if (startDate) {
+      endDate = computeEndDate(startDate, durationLabel);
+    }
+
+    const nextStatus = status && ['approved', 'active'].includes(status) ? status : 'approved';
+
+    await conn.beginTransaction();
+    await conn.query('UPDATE users SET status = ? WHERE id = ?', [nextStatus, studentId]);
+    await conn.query(
+      `UPDATE student_profiles
+       SET domain_id = ?, batch_id = ?, start_date = ?, end_date = ?,
+           duration_label = ?, duration_months = ?, rejection_reason = NULL
+       WHERE user_id = ?`,
+      [assignedDomainId, chosenBatchId ? Number(chosenBatchId) : null, startDate, endDate, durationLabel, durationMonths, studentId]
+    );
+    await conn.commit();
+
+    await createNotification({
+      userId: studentId,
+      title: 'Application Approved!',
+      message: `Welcome to KairoEdge IMS! Your internship status is now ${nextStatus.toUpperCase()}.`,
+      type: 'approval',
+    });
+
+    await logAudit({
+      user: req.user,
+      action: 'APPROVE_STUDENT',
+      entityType: 'user',
+      entityId: studentId,
+      details: { batch_id: chosenBatchId, domain_id: assignedDomainId, status: nextStatus },
+      req,
+    });
+
+    if (auto_assign_offer) {
+      const { ensureLetterRecord } = require('../services/letterService');
+      await ensureLetterRecord({
+        studentId,
+        type: 'offer',
+        generatedBy: req.user.id,
+        assignToStudent: true,
+        incrementDownload: false,
+      }).catch(() => {});
+    }
+
+    res.json({ message: 'Student approved and batch allocated successfully' });
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    console.error('approveStudent error:', err);
+    res.status(500).json({ error: 'Failed to approve student' });
+  } finally {
+    conn.release();
+  }
+}
+
+async function rejectStudent(req, res) {
+  try {
+    const studentId = Number(req.params.id);
+    const { reason } = req.body;
+    await query("UPDATE users SET status = 'rejected' WHERE id = ? AND role = 'student'", [studentId]);
+    await query('UPDATE student_profiles SET rejection_reason = ? WHERE user_id = ?', [
+      reason || 'Application did not meet current batch criteria',
+      studentId,
+    ]);
+    await logAudit({
+      user: req.user,
+      action: 'REJECT_STUDENT',
+      entityType: 'user',
+      entityId: studentId,
+      details: { reason },
+      req,
+    });
+    res.json({ message: 'Student application rejected' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to reject student' });
+  }
+}
+
+async function updateStudent(req, res) {
+  try {
+    const studentId = Number(req.params.id);
+    const {
+      name,
+      mobile,
+      status,
+      college,
+      course,
+      year,
+      internship_type,
+      duration_label,
+      duration_months,
+      domain_id,
+      batch_id,
+      start_date,
+      end_date,
+    } = req.body;
+
+    if (status && !['pending', 'approved', 'active', 'completed', 'rejected', 'disabled'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid student status' });
+    }
+
+    const files = req.files || {};
+    const aadhaarPath = files.aadhaar?.[0] ? `/uploads/student_docs/${files.aadhaar[0].filename}` : null;
+    const aadhaarName = files.aadhaar?.[0]?.originalname || null;
+    const passportPath = files.passport_photo?.[0]
+      ? `/uploads/student_docs/${files.passport_photo[0].filename}`
+      : null;
+    const passportName = files.passport_photo?.[0]?.originalname || null;
+    const collegeIdPath = files.college_id?.[0]
+      ? `/uploads/student_docs/${files.college_id[0].filename}`
+      : null;
+    const collegeIdName = files.college_id?.[0]?.originalname || null;
+
+    await query(
+      `UPDATE users SET name = COALESCE(?, name), mobile = COALESCE(?, mobile), status = COALESCE(?, status), avatar_url = COALESCE(?, avatar_url)
+       WHERE id = ? AND role = 'student'`,
+      [name || null, mobile || null, status || null, passportPath, studentId]
+    );
+
+    const effDurationLabel = duration_label || (duration_months ? `${duration_months} Months` : null);
+    const effDurationMonths = effDurationLabel ? durationLabelToMonths(effDurationLabel) : null;
+    const computedEnd =
+      end_date || (start_date && effDurationLabel ? computeEndDate(start_date, effDurationLabel) : null);
+
+    await query(
+      `UPDATE student_profiles
+       SET college = COALESCE(?, college),
+           course = COALESCE(?, course),
+           year = COALESCE(?, year),
+           internship_type = COALESCE(?, internship_type),
+           duration_months = COALESCE(?, duration_months),
+           duration_label = COALESCE(?, duration_label),
+           domain_id = COALESCE(?, domain_id),
+           batch_id = ?,
+           start_date = COALESCE(?, start_date),
+           end_date = COALESCE(?, end_date),
+           aadhaar_path = COALESCE(?, aadhaar_path),
+           aadhaar_name = COALESCE(?, aadhaar_name),
+           passport_photo_path = COALESCE(?, passport_photo_path),
+           passport_photo_name = COALESCE(?, passport_photo_name),
+           college_id_path = COALESCE(?, college_id_path),
+           college_id_name = COALESCE(?, college_id_name)
+       WHERE user_id = ?`,
+      [
+        college || null,
+        course || null,
+        year || null,
+        internship_type || null,
+        effDurationMonths,
+        effDurationLabel,
+        domain_id ? Number(domain_id) : null,
+        batch_id === '' || batch_id === null || batch_id === undefined ? null : Number(batch_id),
+        start_date || null,
+        computedEnd,
+        aadhaarPath,
+        aadhaarName,
+        passportPath,
+        passportName,
+        collegeIdPath,
+        collegeIdName,
+        studentId,
+      ]
+    );
+
+    await logAudit({
+      user: req.user,
+      action: 'UPDATE_STUDENT',
+      entityType: 'user',
+      entityId: studentId,
+      details: { status, batch_id, domain_id },
+      req,
+    });
+
+    res.json({ message: 'Student record updated' });
+  } catch (err) {
+    console.error('updateStudent error:', err);
+    res.status(500).json({ error: 'Failed to update student' });
+  }
+}
+
+async function listDomains(req, res) {
+  try {
+    const domains = await query(`
+      SELECT d.*,
+             (SELECT COUNT(*) FROM student_profiles sp WHERE sp.domain_id = d.id) AS student_count,
+             (SELECT COUNT(*) FROM batches b WHERE b.domain_id = d.id) AS batch_count
+      FROM domains d
+      ORDER BY d.name ASC
+    `);
+    res.json({ domains });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch domains' });
+  }
+}
+
+async function createDomain(req, res) {
+  try {
+    const { name, description } = req.body;
+    if (!name || !name.trim()) return res.status(400).json({ error: 'Domain name is required' });
+    const result = await query('INSERT INTO domains (name, description, active) VALUES (?, ?, 1)', [
+      name.trim(),
+      description || null,
+    ]);
+    await logAudit({
+      user: req.user,
+      action: 'CREATE_DOMAIN',
+      entityType: 'domain',
+      entityId: result.insertId,
+      details: { name: name.trim() },
+      req,
+    });
+    res.status(201).json({ id: result.insertId, message: 'Domain created' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ error: 'Domain already exists' });
+    }
+    res.status(500).json({ error: 'Failed to create domain' });
+  }
+}
+
+async function updateDomain(req, res) {
+  try {
+    const domainId = Number(req.params.id);
+    const { name, description, active } = req.body;
+    await query(
+      `UPDATE domains
+       SET name = COALESCE(?, name),
+           description = COALESCE(?, description),
+           active = COALESCE(?, active)
+       WHERE id = ?`,
+      [name ? name.trim() : null, description ?? null, active !== undefined ? (active ? 1 : 0) : null, domainId]
+    );
+    await logAudit({
+      user: req.user,
+      action: 'UPDATE_DOMAIN',
+      entityType: 'domain',
+      entityId: domainId,
+      details: { name, active },
+      req,
+    });
+    res.json({ message: 'Domain updated' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update domain' });
+  }
+}
+
+async function listBatches(req, res) {
+  try {
+    await syncExpiredBatches(query);
+    const batches = await query(`
+      SELECT b.*, d.name AS domain_name, u.name AS teacher_name, u.email AS teacher_email,
+             (SELECT COUNT(*) FROM student_profiles sp WHERE sp.batch_id = b.id) AS student_count,
+             (SELECT id FROM attendance_sessions s WHERE s.batch_id = b.id AND s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to ORDER BY s.created_at DESC LIMIT 1) AS live_session_id
+      FROM batches b
+      LEFT JOIN domains d ON d.id = b.domain_id
+      LEFT JOIN users u ON u.id = b.teacher_id
+      ORDER BY b.created_at DESC
+    `);
+    res.json({ batches });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load batches' });
+  }
+}
+
+async function getBatchWorkspace(req, res) {
+  try {
+    await syncExpiredBatches(query);
+    const batchId = Number(req.params.id);
+    const bRows = await query(
+      `SELECT b.*, d.name AS domain_name, u.name AS teacher_name, u.email AS teacher_email
+       FROM batches b
+       LEFT JOIN domains d ON d.id = b.domain_id
+       LEFT JOIN users u ON u.id = b.teacher_id
+       WHERE b.id = ?`,
+      [batchId]
+    );
+    if (!bRows.length) return res.status(404).json({ error: 'Batch not found' });
+
+    const students = await query(
+      `SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url,
+              sp.college, sp.course, sp.year, sp.internship_type, sp.duration_label,
+              sp.passport_photo_path,
+              (SELECT COUNT(*) FROM attendance_records ar WHERE ar.student_id = u.id AND ar.status = 'Present') AS present_count,
+              (SELECT COUNT(*) FROM attendance_sessions s WHERE s.batch_id = sp.batch_id AND (s.open_to <= NOW() OR EXISTS (SELECT 1 FROM attendance_records ar2 WHERE ar2.session_id = s.id AND ar2.student_id = u.id))) AS total_sessions
+       FROM users u
+       JOIN student_profiles sp ON sp.user_id = u.id
+       WHERE sp.batch_id = ? AND u.role = 'student'
+       ORDER BY u.name ASC`,
+      [batchId]
+    );
+
+    const sessions = await query(
+      `SELECT s.*, u.name AS conductor_name,
+              (s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to) AS is_currently_live,
+              (SELECT COUNT(*) FROM attendance_records ar WHERE ar.session_id = s.id AND ar.status = 'Present') AS present_count,
+              (SELECT COUNT(*) FROM student_profiles sp WHERE sp.batch_id = s.batch_id) AS total_students
+       FROM attendance_sessions s
+       LEFT JOIN users u ON u.id = s.teacher_id
+       WHERE s.batch_id = ?
+       ORDER BY s.session_date DESC, s.created_at DESC`,
+      [batchId]
+    );
+
+    res.json({
+      batch: bRows[0],
+      students: students.map((s) => ({
+        ...s,
+        attendance_percent:
+          s.total_sessions > 0 ? Math.min(100, Math.round((s.present_count / s.total_sessions) * 100)) : 0,
+      })),
+      sessions,
+    });
+  } catch (err) {
+    console.error('getBatchWorkspace error:', err);
+    res.status(500).json({ error: 'Failed to load batch details' });
+  }
+}
+
+async function createBatch(req, res) {
+  try {
+    const { name, domain_id, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, description } = req.body;
+    if (!name || !domain_id || !type || !start_date) {
+      return res.status(400).json({ error: 'Batch name, domain, type, and start date are required' });
+    }
+    const label = duration_label || (duration_months ? `${duration_months} Months` : '6 Months');
+    const months = durationLabelToMonths(label);
+    const computedEnd = end_date || computeEndDate(start_date, label);
+    const regOpen = registration_open === false || registration_open === 0 || registration_open === '0' ? 0 : 1;
+
+    const resIns = await query(
+      `INSERT INTO batches (name, domain_id, type, duration_months, duration_label, start_date, end_date, teacher_id, registration_open, description, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        name.trim(),
+        Number(domain_id),
+        type,
+        months,
+        label,
+        start_date,
+        computedEnd,
+        teacher_id ? Number(teacher_id) : null,
+        regOpen,
+        description || null,
+        status || 'active',
+      ]
+    );
+
+    await logAudit({
+      user: req.user,
+      action: 'CREATE_BATCH',
+      entityType: 'batch',
+      entityId: resIns.insertId,
+      details: { name: name.trim(), type, duration_label: label, registration_open: regOpen },
+      req,
+    });
+    res.status(201).json({ id: resIns.insertId, message: 'Batch created successfully' });
+  } catch (err) {
+    console.error('createBatch error:', err);
+    res.status(500).json({ error: 'Failed to create batch' });
+  }
+}
+
+async function updateBatch(req, res) {
+  try {
+    const batchId = Number(req.params.id);
+    const { name, domain_id, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, description } = req.body;
+    const label = duration_label || (duration_months ? `${duration_months} Months` : null);
+    const months = label ? durationLabelToMonths(label) : null;
+    const computedEnd = end_date || (start_date && label ? computeEndDate(start_date, label) : null);
+
+    await query(
+      `UPDATE batches
+       SET name = COALESCE(?, name),
+           domain_id = COALESCE(?, domain_id),
+           type = COALESCE(?, type),
+           duration_months = COALESCE(?, duration_months),
+           duration_label = COALESCE(?, duration_label),
+           start_date = COALESCE(?, start_date),
+           end_date = COALESCE(?, end_date),
+           teacher_id = ?,
+           registration_open = COALESCE(?, registration_open),
+           description = COALESCE(?, description),
+           status = COALESCE(?, status)
+       WHERE id = ?`,
+      [
+        name ? name.trim() : null,
+        domain_id ? Number(domain_id) : null,
+        type || null,
+        months,
+        label,
+        start_date || null,
+        computedEnd,
+        teacher_id ? Number(teacher_id) : null,
+        registration_open !== undefined ? (registration_open ? 1 : 0) : null,
+        description ?? null,
+        status || null,
+        batchId,
+      ]
+    );
+
+    await logAudit({
+      user: req.user,
+      action: 'UPDATE_BATCH',
+      entityType: 'batch',
+      entityId: batchId,
+      details: { name, teacher_id, status, registration_open },
+      req,
+    });
+    res.json({ message: 'Batch updated successfully' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update batch' });
+  }
+}
+
+async function moveStudentBatch(req, res) {
+  try {
+    const { student_id, batch_id } = req.body;
+    const batches = await query('SELECT * FROM batches WHERE id = ?', [Number(batch_id)]);
+    if (!batches.length) return res.status(404).json({ error: 'Target batch not found' });
+    const b = batches[0];
+
+    await query(
+      `UPDATE student_profiles
+       SET batch_id = ?, domain_id = ?, internship_type = ?, duration_months = ?, duration_label = ?,
+           start_date = COALESCE(start_date, ?), end_date = COALESCE(end_date, ?)
+       WHERE user_id = ?`,
+      [b.id, b.domain_id, b.type, b.duration_months, b.duration_label, b.start_date, b.end_date, Number(student_id)]
+    );
+
+    await logAudit({
+      user: req.user,
+      action: 'MOVE_STUDENT_BATCH',
+      entityType: 'user',
+      entityId: student_id,
+      details: { batch_id: b.id, batch_name: b.name },
+      req,
+    });
+    res.json({ message: `Student moved to batch ${b.name}` });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to move student' });
+  }
+}
+
+async function listTeachers(req, res) {
+  try {
+    const teachers = await query(`
+      SELECT u.id, u.name, u.email, u.mobile, u.status, u.designation, u.department, u.permissions, u.created_at,
+             (SELECT COUNT(*) FROM batches b WHERE b.teacher_id = u.id) AS batch_count
+      FROM users u
+      WHERE u.role = 'teacher'
+      ORDER BY u.name ASC
+    `);
+    res.json({
+      teachers: teachers.map((t) => ({
+        ...t,
+        permissions: parseTeacherPermissions(t.permissions),
+      })),
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load teachers' });
+  }
+}
+
+async function createTeacher(req, res) {
+  try {
+    const { name, email, mobile, password, designation, department, permissions } = req.body;
+    if (!name || !email || !mobile || !password || password.length < 8) {
+      return res.status(400).json({ error: 'Name, email, 10-digit mobile, and password (min 8 chars) are required' });
+    }
+    const cleanMobile = String(mobile).replace(/\D/g, '');
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      return res.status(400).json({ error: 'Mobile must be 10 digits' });
+    }
+    const perms = permissions ? { ...DEFAULT_TEACHER_PERMISSIONS, ...permissions } : DEFAULT_TEACHER_PERMISSIONS;
+    const hash = await bcrypt.hash(password, 10);
+    const resIns = await query(
+      `INSERT INTO users (role, name, email, mobile, password_hash, status, designation, department, permissions)
+       VALUES ('teacher', ?, ?, ?, ?, 'active', ?, ?, ?)`,
+      [
+        name.trim(),
+        email.trim().toLowerCase(),
+        cleanMobile,
+        hash,
+        designation || 'Technical Mentor',
+        department || 'Engineering & Training',
+        JSON.stringify(perms),
+      ]
+    );
+    await logAudit({
+      user: req.user,
+      action: 'CREATE_TEACHER',
+      entityType: 'user',
+      entityId: resIns.insertId,
+      details: { email: email.trim().toLowerCase(), permissions: perms },
+      req,
+    });
+    res.status(201).json({ id: resIns.insertId, message: 'Teacher/Mentor account created with configured permissions' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ error: 'Email or mobile already registered' });
+    }
+    res.status(500).json({ error: 'Failed to create teacher' });
+  }
+}
+
+async function updateTeacherPermissions(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const { permissions, designation, department, status } = req.body;
+    const rows = await query("SELECT permissions FROM users WHERE id = ? AND role = 'teacher'", [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Teacher not found' });
+
+    const merged = permissions
+      ? JSON.stringify({ ...parseTeacherPermissions(rows[0].permissions), ...permissions })
+      : null;
+
+    await query(
+      `UPDATE users
+       SET permissions = COALESCE(?, permissions),
+           designation = COALESCE(?, designation),
+           department = COALESCE(?, department),
+           status = COALESCE(?, status)
+       WHERE id = ? AND role = 'teacher'`,
+      [merged, designation ?? null, department ?? null, status || null, id]
+    );
+
+    await logAudit({
+      user: req.user,
+      action: 'UPDATE_TEACHER_PERMISSIONS',
+      entityType: 'user',
+      entityId: id,
+      details: { permissions, status },
+      req,
+    });
+    res.json({ message: 'Teacher permissions updated' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update teacher permissions' });
+  }
+}
+
+async function toggleTeacherStatus(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const { status } = req.body;
+    if (!['active', 'disabled'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status' });
+    }
+    await query("UPDATE users SET status = ? WHERE id = ? AND role = 'teacher'", [status, id]);
+    await logAudit({
+      user: req.user,
+      action: 'UPDATE_TEACHER_STATUS',
+      entityType: 'user',
+      entityId: id,
+      details: { status },
+      req,
+    });
+    res.json({ message: `Teacher status updated to ${status}` });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update teacher status' });
+  }
+}
+
+async function listAnnouncements(req, res) {
+  try {
+    const rows = await query(`
+      SELECT a.*, u.name AS author_name, b.name AS batch_name, d.name AS domain_name
+      FROM announcements a
+      LEFT JOIN users u ON u.id = a.created_by
+      LEFT JOIN batches b ON b.id = a.batch_id
+      LEFT JOIN domains d ON d.id = a.domain_id
+      ORDER BY a.created_at DESC
+    `);
+    res.json({ announcements: rows });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load announcements' });
+  }
+}
+
+async function createAnnouncement(req, res) {
+  try {
+    const { title, message, target_role, internship_type, batch_id, domain_id } = req.body;
+    if (!title || !message) {
+      return res.status(400).json({ error: 'Title and message are required' });
+    }
+    const resIns = await query(
+      `INSERT INTO announcements (title, message, target_role, internship_type, batch_id, domain_id, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        title.trim(),
+        message.trim(),
+        target_role || 'all',
+        internship_type || 'all',
+        batch_id ? Number(batch_id) : null,
+        domain_id ? Number(domain_id) : null,
+        req.user.id,
+      ]
+    );
+    await logAudit({
+      user: req.user,
+      action: 'CREATE_ANNOUNCEMENT',
+      entityType: 'announcement',
+      entityId: resIns.insertId,
+      details: { title: title.trim(), target_role, internship_type },
+      req,
+    });
+    res.status(201).json({ id: resIns.insertId, message: 'Announcement published' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to publish announcement' });
+  }
+}
+
+async function deleteAnnouncement(req, res) {
+  try {
+    await query('DELETE FROM announcements WHERE id = ?', [Number(req.params.id)]);
+    res.json({ message: 'Announcement removed' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to remove announcement' });
+  }
+}
+
+module.exports = {
+  getAdminDashboard,
+  listStudents,
+  getStudentDetail,
+  approveStudent,
+  rejectStudent,
+  updateStudent,
+  listDomains,
+  createDomain,
+  updateDomain,
+  listBatches,
+  getBatchWorkspace,
+  createBatch,
+  updateBatch,
+  moveStudentBatch,
+  listTeachers,
+  createTeacher,
+  updateTeacherPermissions,
+  toggleTeacherStatus,
+  listAnnouncements,
+  createAnnouncement,
+  deleteAnnouncement,
+};

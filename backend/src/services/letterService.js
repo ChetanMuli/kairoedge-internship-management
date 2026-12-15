@@ -1,0 +1,572 @@
+const PDFDocument = require('pdfkit');
+const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, ImageRun, BorderStyle } = require('docx');
+const QRCode = require('qrcode');
+const fs = require('fs');
+const path = require('path');
+const { query, getPool } = require('../config/db');
+const { formatDateReadable } = require('../utils/helpers');
+
+const PREFIX_MAP = {
+  offer: 'OFR',
+  joining: 'JOI',
+  completion: 'CMP',
+};
+
+const TITLE_MAP = {
+  offer: 'OfferLetter',
+  joining: 'JoiningLetter',
+  completion: 'CompletionCertificate',
+};
+
+const DISPLAY_TITLE_MAP = {
+  offer: 'INTERNSHIP OFFER LETTER',
+  joining: 'INTERNSHIP JOINING LETTER',
+  completion: 'INTERNSHIP COMPLETION CERTIFICATE',
+};
+
+function resolveAssetPath(relPath) {
+  if (!relPath) return null;
+  const cleaned = relPath.replace(/^\/+/, '');
+  const full = path.join(__dirname, '..', '..', cleaned);
+  return fs.existsSync(full) ? full : null;
+}
+
+async function getStudentAttendanceStats(studentId, batchId) {
+  if (!batchId) return { present: 0, total: 0, percentage: 0 };
+  const rows = await query(
+    `SELECT
+       COUNT(DISTINCT s.id) AS total_sessions,
+       COUNT(DISTINCT CASE WHEN ar.status = 'Present' THEN s.id END) AS present_count
+     FROM attendance_sessions s
+     LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = ?
+     WHERE s.batch_id = ? AND (s.open_to <= NOW() OR ar.id IS NOT NULL)`,
+    [studentId, batchId]
+  );
+  const total = Number(rows[0]?.total_sessions || 0);
+  const present = Number(rows[0]?.present_count || 0);
+  const percentage = total > 0 ? Math.round((present / total) * 100) : 100;
+  return { present, total, percentage };
+}
+
+async function getStudentLetterContext(studentId) {
+  const rows = await query(
+    `SELECT u.id, u.name, u.email, u.mobile, u.status,
+            sp.college, sp.course, sp.year, sp.internship_type, sp.duration_months, sp.duration_label,
+            sp.start_date, sp.end_date, sp.batch_id, sp.domain_id,
+            COALESCE(d.name, pd.name, 'General Engineering') AS domain_name,
+            COALESCE(b.name, 'Unassigned') AS batch_name
+     FROM users u
+     JOIN student_profiles sp ON sp.user_id = u.id
+     LEFT JOIN domains d ON d.id = sp.domain_id
+     LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
+     LEFT JOIN batches b ON b.id = sp.batch_id
+     WHERE u.id = ? AND u.role = 'student'`,
+    [studentId]
+  );
+  if (!rows.length) return null;
+  const student = rows[0];
+  const attendance = await getStudentAttendanceStats(student.id, student.batch_id);
+  return { ...student, attendance };
+}
+
+async function ensureLetterRecord({ studentId, type, generatedBy, assignToStudent = true, incrementDownload = true }) {
+  const conn = await getPool().getConnection();
+  try {
+    const settingsRows = await conn.query('SELECT * FROM company_settings WHERE id = 1');
+    const settings = settingsRows[0][0] || {};
+    const student = await getStudentLetterContext(studentId);
+    if (!student) {
+      throw Object.assign(new Error('Student not found'), { statusCode: 404 });
+    }
+
+    if (type === 'offer' && !['approved', 'active', 'completed'].includes(student.status)) {
+      throw Object.assign(new Error('Student must be approved before generating an Offer Letter'), {
+        statusCode: 400,
+      });
+    }
+
+    if (type === 'completion') {
+      const minPct = Number(settings.min_attendance_percent ?? 75);
+      if (student.status !== 'completed') {
+        throw Object.assign(
+          new Error('Completion letter requires student status to be marked Completed by Admin'),
+          { statusCode: 400 }
+        );
+      }
+      if (student.attendance.percentage < minPct) {
+        throw Object.assign(
+          new Error(
+            `Completion letter requires at least ${minPct}% attendance (student currently has ${student.attendance.percentage}%)`
+          ),
+          { statusCode: 400 }
+        );
+      }
+    }
+
+    const [existing] = await conn.query(
+      'SELECT * FROM letters WHERE student_id = ? AND type = ?',
+      [studentId, type]
+    );
+
+    let letterRecord;
+    if (existing.length) {
+      if (assignToStudent) {
+        await conn.query(
+          'UPDATE letters SET assigned_to_student = 1, download_count = download_count + ? WHERE id = ?',
+          [incrementDownload ? 1 : 0, existing[0].id]
+        );
+      } else if (incrementDownload) {
+        await conn.query('UPDATE letters SET download_count = download_count + 1 WHERE id = ?', [
+          existing[0].id,
+        ]);
+      }
+      letterRecord = {
+        ...existing[0],
+        assigned_to_student: assignToStudent ? 1 : existing[0].assigned_to_student,
+        download_count: existing[0].download_count + (incrementDownload ? 1 : 0),
+        isExisting: true,
+      };
+    } else {
+      await conn.beginTransaction();
+      const [[{ maxSeq }]] = await conn.query(
+        'SELECT COALESCE(MAX(serial_seq), 0) AS maxSeq FROM letters WHERE type = ?',
+        [type]
+      );
+      const nextSeq = Number(maxSeq) + 1;
+      const year = new Date().getFullYear();
+      const prefix = PREFIX_MAP[type];
+      const paddedSeq = String(nextSeq).padStart(4, '0');
+      const format = settings.ref_format || '{PREFIX}/{YEAR}/{SEQ}';
+      const refNo = format
+        .replace('{PREFIX}', prefix)
+        .replace('{YEAR}', String(year))
+        .replace('{SEQ}', paddedSeq);
+
+      const [ins] = await conn.query(
+        `INSERT INTO letters (student_id, type, ref_no, serial_seq, assigned_to_student, generated_by, download_count)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [studentId, type, refNo, nextSeq, assignToStudent ? 1 : 0, generatedBy, incrementDownload ? 1 : 0]
+      );
+
+      if (type === 'joining' && student.status === 'approved') {
+        await conn.query("UPDATE users SET status = 'active' WHERE id = ?", [studentId]);
+      }
+
+      await conn.commit();
+      const [created] = await conn.query('SELECT * FROM letters WHERE id = ?', [ins.insertId]);
+      letterRecord = { ...created[0], isExisting: false };
+    }
+
+    return { letterRecord, student, settings };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+function applyPlaceholders(text, student, letterRecord, settings) {
+  const vars = {
+    '{name}': student.name,
+    '{college}': student.college,
+    '{course}': student.course,
+    '{domain}': student.domain_name,
+    '{batch}': student.batch_name,
+    '{internship_type}': student.internship_type,
+    '{duration}': student.duration_label || `${student.duration_months} Months`,
+    '{start_date}': formatDateReadable(student.start_date),
+    '{end_date}': formatDateReadable(student.end_date),
+    '{ref_no}': letterRecord.ref_no,
+    '{company_name}': settings.company_name || 'KairoEdge Technologies Private Limited',
+  };
+  let output = text || '';
+  for (const [key, val] of Object.entries(vars)) {
+    output = output.split(key).join(val);
+  }
+  return output;
+}
+
+async function generateLetterPDFBuffer({ student, letterRecord, settings, template, verifyBaseUrl }) {
+  const subject = applyPlaceholders(template.subject, student, letterRecord, settings);
+  const body = applyPlaceholders(template.body_html, student, letterRecord, settings);
+
+  const baseVerify = verifyBaseUrl || process.env.PUBLIC_VERIFY_URL || 'http://localhost:5173/verify';
+  const verifyUrl = `${baseVerify}?ref=${encodeURIComponent(letterRecord.ref_no)}`;
+  let qrBuffer = null;
+  if (settings.qr_verification_enabled !== 0) {
+    const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+      margin: 1,
+      width: 160,
+      color: { dark: '#07152E', light: '#FFFFFF' },
+    });
+    qrBuffer = Buffer.from(qrDataUrl.split(',')[1], 'base64');
+  }
+
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 54 });
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const pageWidth = doc.page.width;
+    const pageHeight = doc.page.height;
+
+    const letterheadFile = resolveAssetPath(settings.letterhead_path);
+    const logoFile = resolveAssetPath(settings.logo_path);
+    const signatureFile = resolveAssetPath(settings.signature_path);
+    const stampFile = resolveAssetPath(settings.stamp_path);
+
+    if (letterheadFile) {
+      doc.image(letterheadFile, 0, 0, { width: pageWidth, height: pageHeight });
+      doc.y = 144;
+    } else {
+      // Built-in KairoEdge Branded Letterhead
+      doc.rect(0, 0, pageWidth, 8).fill('#0062E6');
+      doc.rect(0, 8, pageWidth, 3).fill('#0EC5F3');
+
+      if (logoFile) {
+        try {
+          doc.image(logoFile, 54, 24, { height: 42 });
+        } catch {
+          // ignore unreadable image
+        }
+      }
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(13)
+        .fillColor('#07152E')
+        .text(settings.company_name || 'KairoEdge Technologies Private Limited', 200, 26, {
+          align: 'right',
+        });
+
+      doc
+        .font('Helvetica')
+        .fontSize(8.5)
+        .fillColor('#475D7D')
+        .text(settings.address || 'Pune (HQ) & Ahilyanagar, Maharashtra, India', 200, 44, {
+          align: 'right',
+        })
+        .text(
+          `${settings.email || 'kairoedgetechnologies@gmail.com'}  |  ${settings.phone || '+91 7083642355'}`,
+          200,
+          56,
+          { align: 'right' }
+        );
+
+      doc
+        .moveTo(54, 78)
+        .lineTo(pageWidth - 54, 78)
+        .lineWidth(1)
+        .strokeColor('#DBEAFE')
+        .stroke();
+
+      doc.y = 96;
+    }
+
+    // Executive Document Title + Subtle Accent Underline
+    const titleY = doc.y;
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(13)
+      .fillColor('#07152E')
+      .text(DISPLAY_TITLE_MAP[letterRecord.type] || 'OFFICIAL LETTER', 54, titleY, {
+        width: pageWidth - 108,
+        align: 'center',
+      });
+
+    doc
+      .moveTo(pageWidth / 2 - 75, titleY + 20)
+      .lineTo(pageWidth / 2 + 75, titleY + 20)
+      .lineWidth(1.5)
+      .strokeColor('#0062E6')
+      .stroke();
+
+    doc.y = titleY + 32;
+
+    // Ref & Date Row
+    const metaY = doc.y;
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(9.5)
+      .fillColor('#07152E')
+      .text(`Ref. No: ${letterRecord.ref_no}`, 54, metaY);
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(9.5)
+      .fillColor('#475D7D')
+      .text(`Date: ${formatDateReadable(letterRecord.generated_at)}`, 54, metaY, {
+        width: pageWidth - 108,
+        align: 'right',
+      });
+
+    doc
+      .moveTo(54, metaY + 16)
+      .lineTo(pageWidth - 54, metaY + 16)
+      .lineWidth(0.5)
+      .strokeColor('#CBD5E1')
+      .stroke();
+
+    doc.y = metaY + 26;
+
+    // Subject
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(10.5)
+      .fillColor('#0062E6')
+      .text(`Subject: ${subject}`, 54, doc.y, { width: pageWidth - 108 });
+
+    doc.moveDown(0.75);
+
+    // Body paragraphs
+    const paragraphs = body.split(/\n+/);
+    for (const para of paragraphs) {
+      const trimmed = para.trim();
+      if (!trimmed) continue;
+      const isBullet = trimmed.startsWith('•');
+      doc
+        .font(isBullet ? 'Helvetica' : 'Helvetica')
+        .fontSize(9.8)
+        .fillColor('#1E293B')
+        .text(trimmed, isBullet ? 68 : 54, doc.y, {
+          width: isBullet ? pageWidth - 122 : pageWidth - 108,
+          lineGap: 2.2,
+          align: isBullet || trimmed.startsWith('TO WHOM') ? 'left' : 'justify',
+        });
+      doc.moveDown(0.35);
+    }
+
+    // Footer Signature, Stamp & Compact QR Section (safely above letterhead footer)
+    const sigBaseY = letterheadFile
+      ? Math.min(Math.max(doc.y + 16, 580), 628)
+      : Math.max(doc.y + 24, pageHeight - 195);
+
+    if (qrBuffer) {
+      const qrBoxX = pageWidth - 126;
+      doc
+        .roundedRect(qrBoxX - 6, sigBaseY - 4, 84, 78, 5)
+        .lineWidth(0.6)
+        .strokeColor('#CBD5E1')
+        .fillAndStroke('#FFFFFF', '#CBD5E1');
+      doc.image(qrBuffer, qrBoxX + 9, sigBaseY + 1, { width: 54 });
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(6)
+        .fillColor('#07152E')
+        .text(letterRecord.ref_no, qrBoxX - 4, sigBaseY + 57, {
+          width: 80,
+          align: 'center',
+        })
+        .font('Helvetica')
+        .fontSize(5.5)
+        .fillColor('#475D7D')
+        .text('Scan to verify', qrBoxX - 4, sigBaseY + 65, {
+          width: 80,
+          align: 'center',
+        });
+    }
+
+    if (stampFile) {
+      try {
+        doc.image(stampFile, 240, sigBaseY + 6, { height: 68 });
+      } catch {
+        // ignore
+      }
+    } else {
+      // Clean vector seal
+      doc
+        .save()
+        .circle(275, sigBaseY + 42, 32)
+        .lineWidth(1.5)
+        .strokeColor('#0062E6')
+        .stroke()
+        .circle(275, sigBaseY + 42, 27)
+        .lineWidth(0.7)
+        .strokeColor('#0EC5F3')
+        .stroke()
+        .font('Helvetica-Bold')
+        .fontSize(7)
+        .fillColor('#0062E6')
+        .text('KAIROEDGE', 248, sigBaseY + 33, { width: 54, align: 'center' })
+        .fontSize(6)
+        .text('VERIFIED', 248, sigBaseY + 43, { width: 54, align: 'center' })
+        .restore();
+    }
+
+    doc
+      .font('Helvetica')
+      .fontSize(9.5)
+      .fillColor('#475D7D')
+      .text(`For ${settings.company_name || 'KairoEdge Technologies Private Limited'}`, 54, sigBaseY);
+
+    if (signatureFile) {
+      try {
+        doc.image(signatureFile, 54, sigBaseY + 14, { height: 38 });
+      } catch {
+        // ignore
+      }
+    } else {
+      doc
+        .font('Helvetica-Oblique')
+        .fontSize(15)
+        .fillColor('#0062E6')
+        .text(settings.signatory_name || 'Authorized Signatory', 54, sigBaseY + 24);
+    }
+
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(10)
+      .fillColor('#07152E')
+      .text(settings.signatory_name || 'Authorized Signatory', 54, sigBaseY + 58)
+      .font('Helvetica')
+      .fontSize(9)
+      .fillColor('#475D7D')
+      .text(settings.signatory_designation || 'Director', 54, sigBaseY + 72);
+
+    // Bottom bar
+    if (!letterheadFile) {
+      doc
+        .font('Helvetica')
+        .fontSize(8)
+        .fillColor('#64748B')
+        .text(
+          `${settings.company_name || 'KairoEdge Technologies Pvt. Ltd.'} • ${settings.website || 'https://kairoedge.com'} • Verify: ${verifyUrl}`,
+          54,
+          pageHeight - 36,
+          { width: pageWidth - 108, align: 'center' }
+        );
+      doc.rect(0, pageHeight - 8, pageWidth, 8).fill('#07152E');
+    }
+
+    doc.end();
+  });
+}
+
+async function generateLetterDOCXBuffer({ student, letterRecord, settings, template }) {
+  const subject = applyPlaceholders(template.subject, student, letterRecord, settings);
+  const body = applyPlaceholders(template.body_html, student, letterRecord, settings);
+  const verifyUrl = `${process.env.PUBLIC_VERIFY_URL || 'http://localhost:5173/verify'}?ref=${encodeURIComponent(
+    letterRecord.ref_no
+  )}`;
+
+  const children = [];
+
+  const logoFile = resolveAssetPath(settings.logo_path);
+  if (logoFile) {
+    try {
+      const imgData = fs.readFileSync(logoFile);
+      children.push(
+        new Paragraph({
+          children: [
+            new ImageRun({
+              data: imgData,
+              transformation: { width: 170, height: 50 },
+            }),
+          ],
+          spacing: { after: 120 },
+        })
+      );
+    } catch {
+      // ignore if image load fails
+    }
+  }
+
+  children.push(
+    new Paragraph({
+      children: [
+        new TextRun({
+          text: settings.company_name || 'KairoEdge Technologies Private Limited',
+          bold: true,
+          size: 28,
+          color: '07152E',
+        }),
+      ],
+      spacing: { after: 60 },
+    }),
+    new Paragraph({
+      children: [
+        new TextRun({
+          text: `${settings.address || 'Pune (HQ) & Ahilyanagar, Maharashtra'} | ${settings.email || ''} | ${settings.phone || ''}`,
+          size: 18,
+          color: '475D7D',
+        }),
+      ],
+      border: {
+        bottom: { color: '0062E6', space: 6, style: BorderStyle.SINGLE, size: 12 },
+      },
+      spacing: { after: 240 },
+    }),
+    new Paragraph({
+      text: DISPLAY_TITLE_MAP[letterRecord.type] || 'OFFICIAL LETTER',
+      heading: HeadingLevel.HEADING_2,
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 200 },
+    }),
+    new Paragraph({
+      children: [
+        new TextRun({ text: `Ref. No: ${letterRecord.ref_no}`, bold: true, size: 22 }),
+        new TextRun({ text: `          Date: ${formatDateReadable(letterRecord.generated_at)}`, size: 22 }),
+      ],
+      spacing: { after: 180 },
+    }),
+    new Paragraph({
+      children: [new TextRun({ text: `Subject: ${subject}`, bold: true, size: 22, color: '0062E6' })],
+      spacing: { after: 200 },
+    })
+  );
+
+  for (const para of body.split(/\n+/)) {
+    const trimmed = para.trim();
+    if (!trimmed) continue;
+    children.push(
+      new Paragraph({
+        children: [new TextRun({ text: trimmed, size: 21 })],
+        spacing: { after: 140 },
+      })
+    );
+  }
+
+  children.push(
+    new Paragraph({
+      children: [
+        new TextRun({
+          text: `\nFor ${settings.company_name || 'KairoEdge Technologies Private Limited'}`,
+          size: 20,
+          color: '475D7D',
+        }),
+      ],
+      spacing: { before: 300, after: 240 },
+    }),
+    new Paragraph({
+      children: [
+        new TextRun({ text: settings.signatory_name || 'Authorized Signatory', bold: true, size: 22 }),
+      ],
+    }),
+    new Paragraph({
+      children: [
+        new TextRun({ text: settings.signatory_designation || 'Director', size: 20, color: '475D7D' }),
+      ],
+      spacing: { after: 200 },
+    }),
+    new Paragraph({
+      children: [
+        new TextRun({ text: `Verify Online: ${verifyUrl}`, size: 16, color: '64748B' }),
+      ],
+    })
+  );
+
+  const doc = new Document({
+    sections: [{ children }],
+  });
+  return Packer.toBuffer(doc);
+}
+
+module.exports = {
+  TITLE_MAP,
+  ensureLetterRecord,
+  generateLetterPDFBuffer,
+  generateLetterDOCXBuffer,
+  getStudentLetterContext,
+};

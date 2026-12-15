@@ -1,0 +1,956 @@
+import React, { useEffect, useState } from 'react';
+import {
+  CalendarCheck,
+  CheckCircle2,
+  ClipboardCheck,
+  ClipboardList,
+  Download,
+  ExternalLink,
+  Eye,
+  FileArchive,
+  FileText,
+  Image as ImageIcon,
+  Plus,
+  Power,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import api from '../../api/client';
+import { EmptyState, LoadingSpinner, Modal, StatusBadge } from '../ui/Components';
+
+export function TasksAndVerifyView() {
+  const [tab, setTab] = useState('tasks'); // 'tasks' | 'verify'
+  const [tasks, setTasks] = useState([]);
+  const [queue, setQueue] = useState([]);
+  const [ctx, setCtx] = useState({ batches: [], domains: [], students: [] });
+  const [loading, setLoading] = useState(true);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState({
+    title: '',
+    description: '',
+    targetType: 'batch',
+    batch_id: '',
+    domain_id: '',
+    student_id: '',
+    deadline: '',
+    max_marks: 100,
+    attachment: null,
+  });
+
+  const [taskSubsModal, setTaskSubsModal] = useState(null);
+  const [taskSubs, setTaskSubs] = useState([]);
+  const [gradeTarget, setGradeTarget] = useState(null);
+  const [gradeForm, setGradeForm] = useState({ marks: '', remark: '' });
+  const [zipEntries, setZipEntries] = useState([]);
+  const [zipLoading, setZipLoading] = useState(false);
+  const [zoomImg, setZoomImg] = useState(null);
+
+  const openInspectAndVerify = async (subObj) => {
+    setGradeTarget(subObj);
+    setGradeForm({ marks: subObj.marks ?? '', remark: subObj.remark || '' });
+    setZipEntries([]);
+    setZoomImg(null);
+    const subId = subObj.submission_id || subObj.id;
+    if (subId && subObj.file_path && subObj.file_path.toLowerCase().endsWith('.zip')) {
+      setZipLoading(true);
+      try {
+        const res = await api.get(`/ops/submissions/${subId}/zip-contents`);
+        setZipEntries(res.data.entries || []);
+      } catch {
+        setZipEntries([]);
+      } finally {
+        setZipLoading(false);
+      }
+    }
+  };
+
+  const loadAll = async () => {
+    try {
+      const [tRes, qRes, cRes] = await Promise.all([
+        api.get('/ops/tasks'),
+        api.get('/ops/submissions'),
+        api.get('/ops/context'),
+      ]);
+      setTasks(tRes.data.tasks || []);
+      setQueue(qRes.data.submissions || []);
+      setCtx(cRes.data);
+    } catch {
+      toast.error('Failed to load tasks & submissions');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    try {
+      const fd = new FormData();
+      fd.append('title', form.title);
+      fd.append('description', form.description);
+      if (form.targetType === 'batch' && form.batch_id) fd.append('batch_id', form.batch_id);
+      if (form.targetType === 'domain' && form.domain_id) fd.append('domain_id', form.domain_id);
+      if (form.targetType === 'student' && form.student_id) fd.append('student_id', form.student_id);
+      fd.append('deadline', form.deadline);
+      fd.append('max_marks', String(form.max_marks));
+      if (form.attachment) fd.append('attachment', form.attachment);
+
+      await api.post('/ops/tasks', fd);
+      toast.success('Task assigned successfully!');
+      setCreateOpen(false);
+      setForm({
+        title: '',
+        description: '',
+        targetType: 'batch',
+        batch_id: '',
+        domain_id: '',
+        student_id: '',
+        deadline: '',
+        max_marks: 100,
+        attachment: null,
+      });
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to assign task');
+    }
+  };
+
+  const openTaskSubmissions = async (task) => {
+    try {
+      const res = await api.get(`/ops/tasks/${task.id}/submissions`);
+      setTaskSubs(res.data.submissions || []);
+      setTaskSubsModal(task);
+    } catch {
+      toast.error('Failed to load task submissions');
+    }
+  };
+
+  const handleVerifySave = async (e) => {
+    e.preventDefault();
+    try {
+      const subId = gradeTarget.submission_id || gradeTarget.id;
+      await api.put(`/ops/submissions/${subId}/review`, {
+        marks: Number(gradeForm.marks),
+        remark: gradeForm.remark,
+      });
+      toast.success('Submission verified & graded!');
+      setGradeTarget(null);
+      if (taskSubsModal) openTaskSubmissions(taskSubsModal);
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Verification failed');
+    }
+  };
+
+  const handleDeleteTask = async (id) => {
+    if (!window.confirm('Delete this task?')) return;
+    try {
+      await api.delete(`/ops/tasks/${id}`);
+      toast.success('Task deleted');
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete task');
+    }
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  const unverifiedCount = queue.filter((q) => q.status === 'Submitted').length;
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Tabs */}
+      <div className="kairo-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('tasks')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all ${
+              tab === 'tasks' ? 'bg-[#0062E6] text-white shadow' : 'bg-[#F4F8FD] text-[#475D7D]'
+            }`}
+          >
+            <ClipboardList className="w-4 h-4" /> Assigned Tasks ({tasks.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('verify')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all ${
+              tab === 'verify' ? 'bg-[#0062E6] text-white shadow' : 'bg-[#F4F8FD] text-[#475D7D]'
+            }`}
+          >
+            <ClipboardCheck className="w-4 h-4" /> Verify Submissions
+            {unverifiedCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-[#07152E] text-[10px] font-extrabold">
+                {unverifiedCount} Pending
+              </span>
+            )}
+          </button>
+        </div>
+
+        <button type="button" onClick={() => setCreateOpen(true)} className="kairo-btn-primary text-xs">
+          <Plus className="w-4 h-4" /> Assign New Task
+        </button>
+      </div>
+
+      {tab === 'tasks' ? (
+        tasks.length === 0 ? (
+          <div className="kairo-card">
+            <EmptyState
+              icon={ClipboardList}
+              title="No tasks assigned yet"
+              description="Click 'Assign New Task' to create an assignment for a batch, domain, or student."
+            />
+          </div>
+        ) : (
+          <div className="grid md:grid-cols-2 gap-4">
+            {tasks.map((t) => (
+              <div key={t.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase text-[#0062E6] bg-[#E8F2FC] px-2.5 py-0.5 rounded-full">
+                      {t.student_name
+                        ? `Student: ${t.student_name}`
+                        : t.batch_name
+                        ? `Batch: ${t.batch_name}`
+                        : `Domain: ${t.domain_name}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTask(t.id)}
+                      className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg"
+                      title="Delete Task"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <h3 className="text-base font-display font-bold text-[#07152E] mt-2">{t.title}</h3>
+                  <p className="text-xs text-[#475D7D] mt-1">{t.description}</p>
+                  <p className="text-xs text-[#475D7D] mt-2">
+                    Deadline: <strong>{t.deadline}</strong> • Max Marks: <strong>{t.max_marks}</strong>
+                    {t.creator_name && <> • By {t.creator_name}</>}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-blue-600/10">
+                  <span className="text-xs font-semibold text-[#475D7D]">
+                    {t.submission_count} Submitted • {t.reviewed_count} Verified
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openTaskSubmissions(t)}
+                    className="kairo-btn-secondary text-xs py-2"
+                  >
+                    Verify &amp; Grade
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : (
+        <div className="kairo-card p-6 overflow-x-auto">
+          <h3 className="text-base font-display font-bold text-[#07152E] mb-4">
+            Student Task Verification Queue
+          </h3>
+          {queue.length === 0 ? (
+            <EmptyState icon={CheckCircle2} title="No student submissions yet" />
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                  <th className="py-2.5 pr-4">Student</th>
+                  <th className="py-2.5 pr-4">Task</th>
+                  <th className="py-2.5 pr-4">Work Submitted</th>
+                  <th className="py-2.5 pr-4">Status</th>
+                  <th className="py-2.5 pr-4">Score</th>
+                  <th className="py-2.5">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {queue.map((q) => (
+                  <tr key={q.id} className="hover:bg-[#F4F8FD]/60">
+                    <td className="py-3 pr-4">
+                      <p className="font-bold text-[#07152E]">{q.student_name}</p>
+                      <p className="text-xs text-[#475D7D]">{q.batch_name || q.domain_name}</p>
+                    </td>
+                    <td className="py-3 pr-4 text-xs font-semibold text-[#07152E]">{q.task_title}</td>
+                    <td className="py-3 pr-4 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {q.screenshots?.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 font-bold">
+                            <ImageIcon className="w-3 h-3" /> {q.screenshots.length} Screenshot(s)
+                          </span>
+                        )}
+                        {q.file_name && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6] font-bold">
+                            <FileText className="w-3 h-3" /> {q.file_name}
+                          </span>
+                        )}
+                        {q.submission_link && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-[#07152E] font-bold">
+                            <ExternalLink className="w-3 h-3" /> Link
+                          </span>
+                        )}
+                      </div>
+                      {q.notes && <p className="text-[#475D7D] mt-1 truncate max-w-xs">{q.notes}</p>}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <StatusBadge
+                        status={q.status}
+                        label={q.status === 'Reviewed' ? 'Verified' : 'Awaiting Verification'}
+                      />
+                    </td>
+                    <td className="py-3 pr-4 font-bold text-[#07152E]">
+                      {q.marks !== null ? `${q.marks}/${q.max_marks}` : '—'}
+                    </td>
+                    <td className="py-3">
+                      <button
+                        type="button"
+                        onClick={() => openInspectAndVerify(q)}
+                        className="kairo-btn-primary text-xs py-1.5 px-3"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {q.status === 'Reviewed' ? 'Inspect / Edit' : 'Check & Verify'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* Assign Task Modal */}
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Assign New Task">
+        <form onSubmit={handleCreate} className="space-y-4">
+          <div>
+            <label className="kairo-label">Task Title *</label>
+            <input
+              type="text"
+              required
+              className="kairo-input"
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="kairo-label">Instructions / Description</label>
+            <textarea
+              rows={3}
+              className="kairo-input"
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+            />
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 space-y-3">
+            <label className="kairo-label mb-0">Assign Target *</label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                ['batch', 'Batch'],
+                ['domain', 'Domain'],
+                ['student', 'Single Student'],
+              ].map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setForm({ ...form, targetType: k })}
+                  className={`py-2 rounded-xl text-xs font-bold ${
+                    form.targetType === k
+                      ? 'bg-[#0062E6] text-white'
+                      : 'bg-white text-[#475D7D] border border-blue-600/15'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            {form.targetType === 'batch' && (
+              <select
+                required
+                className="kairo-input"
+                value={form.batch_id}
+                onChange={(e) => setForm({ ...form, batch_id: e.target.value })}
+              >
+                <option value="">— Select Batch —</option>
+                {ctx.batches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.domain_name})
+                  </option>
+                ))}
+              </select>
+            )}
+            {form.targetType === 'domain' && (
+              <select
+                required
+                className="kairo-input"
+                value={form.domain_id}
+                onChange={(e) => setForm({ ...form, domain_id: e.target.value })}
+              >
+                <option value="">— Select Domain —</option>
+                {ctx.domains.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {form.targetType === 'student' && (
+              <select
+                required
+                className="kairo-input"
+                value={form.student_id}
+                onChange={(e) => setForm({ ...form, student_id: e.target.value })}
+              >
+                <option value="">— Select Student —</option>
+                {ctx.students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.batch_name || 'No Batch'})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="kairo-label">Deadline *</label>
+              <input
+                type="datetime-local"
+                required
+                className="kairo-input"
+                value={form.deadline}
+                onChange={(e) => setForm({ ...form, deadline: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">Max Marks</label>
+              <input
+                type="number"
+                min={1}
+                className="kairo-input"
+                value={form.max_marks}
+                onChange={(e) => setForm({ ...form, max_marks: e.target.value })}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="kairo-label">Attachment (PDF / Doc / ZIP)</label>
+            <input
+              type="file"
+              className="kairo-input"
+              onChange={(e) => setForm({ ...form, attachment: e.target.files?.[0] || null })}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setCreateOpen(false)} className="kairo-btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="kairo-btn-primary">
+              Assign Task
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Task Submissions Modal */}
+      <Modal
+        open={Boolean(taskSubsModal)}
+        onClose={() => setTaskSubsModal(null)}
+        title={`Submissions: ${taskSubsModal?.title || ''}`}
+        maxWidth="max-w-3xl"
+      >
+        <div className="space-y-3">
+          {taskSubs.map((s) => (
+            <div
+              key={s.student_id}
+              className="p-4 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <p className="font-bold text-sm text-[#07152E]">{s.student_name}</p>
+                  <StatusBadge
+                    status={s.status || 'Pending'}
+                    label={s.status === 'Reviewed' ? 'Verified' : s.status || 'Pending'}
+                  />
+                </div>
+                <p className="text-xs text-[#475D7D]">{s.student_email}</p>
+                {s.submission_link && (
+                  <a
+                    href={s.submission_link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs font-semibold text-[#0062E6] hover:underline inline-flex items-center gap-1 mt-1"
+                  >
+                    <ExternalLink className="w-3 h-3" /> {s.submission_link}
+                  </a>
+                )}
+                {s.file_path && (
+                  <a
+                    href={s.file_path}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs font-semibold text-[#0062E6] hover:underline inline-flex items-center gap-1 mt-1 ml-3"
+                  >
+                    <Download className="w-3 h-3" /> {s.file_name}
+                  </a>
+                )}
+                {s.status === 'Reviewed' && (
+                  <p className="text-xs font-bold text-emerald-700 mt-1">
+                    Verified: {s.marks}/{taskSubsModal?.max_marks} — {s.remark}
+                  </p>
+                )}
+              </div>
+
+              {s.submission_id && (
+                <button
+                  type="button"
+                  onClick={() => openInspectAndVerify({ ...s, max_marks: taskSubsModal?.max_marks })}
+                  className="kairo-btn-primary text-xs shrink-0"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  {s.status === 'Reviewed' ? 'Inspect / Update' : 'Check & Verify'}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      {/* Inline Submission Inspector & Verification Modal (Preview Without Download) */}
+      <Modal
+        open={Boolean(gradeTarget)}
+        onClose={() => setGradeTarget(null)}
+        title={`Inspect & Verify: ${gradeTarget?.student_name || ''}`}
+        subtitle={gradeTarget?.task_title || taskSubsModal?.title || ''}
+        maxWidth="max-w-4xl"
+      >
+        {gradeTarget && (
+          <div className="grid lg:grid-cols-12 gap-5">
+            {/* Inline Preview Pane (Screenshots, PDF iframe, Image, ZIP tree, Link) */}
+            <div className="lg:col-span-7 space-y-4">
+              {gradeTarget.screenshots?.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 space-y-2.5">
+                  <p className="text-xs font-bold text-[#07152E] flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-[#0062E6]" />
+                    Submitted Screenshots ({gradeTarget.screenshots.length}) — Click to Zoom
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {gradeTarget.screenshots.map((sc, i) => (
+                      <img
+                        key={i}
+                        src={sc.path}
+                        alt={sc.name}
+                        onClick={() => setZoomImg(zoomImg === sc.path ? null : sc.path)}
+                        className="h-28 w-full object-cover rounded-xl border border-blue-600/20 cursor-pointer hover:opacity-90"
+                      />
+                    ))}
+                  </div>
+                  {zoomImg && (
+                    <div className="pt-2">
+                      <img
+                        src={zoomImg}
+                        alt="Preview Zoom"
+                        className="w-full max-h-[360px] object-contain rounded-xl bg-white border border-blue-600/20"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {gradeTarget.file_path && (
+                <div className="p-3.5 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-[#07152E] flex items-center gap-1.5">
+                      <FileArchive className="w-4 h-4 text-[#0062E6]" />
+                      Inline File Preview: {gradeTarget.file_name}
+                    </p>
+                    <a
+                      href={gradeTarget.file_path}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-bold text-[#0062E6] hover:underline inline-flex items-center gap-1"
+                    >
+                      <ExternalLink className="w-3 h-3" /> Open Full Tab
+                    </a>
+                  </div>
+
+                  {/\.pdf$/i.test(gradeTarget.file_path) ? (
+                    <iframe
+                      src={gradeTarget.file_path}
+                      title="PDF Inline Preview"
+                      className="w-full h-[360px] rounded-xl border border-blue-600/15 bg-white"
+                    />
+                  ) : /\.(png|jpe?g|webp)$/i.test(gradeTarget.file_path) ? (
+                    <img
+                      src={gradeTarget.file_path}
+                      alt={gradeTarget.file_name}
+                      className="w-full max-h-[360px] object-contain rounded-xl bg-white border"
+                    />
+                  ) : /\.zip$/i.test(gradeTarget.file_path) ? (
+                    <div className="rounded-xl bg-white border border-blue-600/15 p-3 max-h-64 overflow-y-auto">
+                      {zipLoading ? (
+                        <p className="text-xs text-[#475D7D]">Inspecting ZIP contents...</p>
+                      ) : zipEntries.length === 0 ? (
+                        <p className="text-xs text-[#475D7D]">No readable file entries inside ZIP.</p>
+                      ) : (
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="text-left text-[#475D7D] border-b">
+                              <th className="py-1">File Inside Archive</th>
+                              <th className="py-1 text-right">Size</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {zipEntries.map((ent, idx) => (
+                              <tr key={idx}>
+                                <td className="py-1 font-mono text-[#07152E] break-all">{ent.name}</td>
+                                <td className="py-1 text-right text-[#475D7D] whitespace-nowrap">
+                                  {(ent.uncompressedSize / 1024).toFixed(1)} KB
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#475D7D]">
+                      Use &quot;Open Full Tab&quot; above to inspect this file format.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {gradeTarget.submission_link && (
+                <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/15 text-xs">
+                  <p className="font-bold text-[#07152E] mb-1">Submitted Project Link</p>
+                  <a
+                    href={gradeTarget.submission_link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#0062E6] font-semibold hover:underline break-all inline-flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" /> {gradeTarget.submission_link}
+                  </a>
+                </div>
+              )}
+
+              {gradeTarget.notes && (
+                <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/15 text-xs">
+                  <p className="font-bold text-[#07152E] mb-1">Student Notes</p>
+                  <p className="text-[#475D7D]">{gradeTarget.notes}</p>
+                </div>
+              )}
+            </div>
+
+            {/* Verification & Scoring Form */}
+            <form onSubmit={handleVerifySave} className="lg:col-span-5 space-y-4 p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 h-fit">
+              <h4 className="font-display font-bold text-base text-[#07152E]">
+                Verification &amp; Scoring
+              </h4>
+              <div>
+                <label className="kairo-label">Marks (0 - {gradeTarget?.max_marks || 100})</label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  max={gradeTarget?.max_marks || 100}
+                  className="kairo-input bg-white"
+                  value={gradeForm.marks}
+                  onChange={(e) => setGradeForm({ ...gradeForm, marks: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="kairo-label">Verification Remarks / Feedback</label>
+                <textarea
+                  rows={4}
+                  placeholder="e.g. Screenshots & code verified — clean implementation!"
+                  className="kairo-input bg-white"
+                  value={gradeForm.remark}
+                  onChange={(e) => setGradeForm({ ...gradeForm, remark: e.target.value })}
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setGradeTarget(null)} className="kairo-btn-secondary">
+                  Close
+                </button>
+                <button type="submit" className="kairo-btn-primary">
+                  <CheckCircle2 className="w-4 h-4" /> Confirm &amp; Verify
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+export function LiveAttendanceView() {
+  const [sessions, setSessions] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [rosterModal, setRosterModal] = useState(null);
+  const [roster, setRoster] = useState([]);
+
+  const [form, setForm] = useState({
+    batch_id: '',
+    topic: '',
+    duration_mins: 10,
+  });
+
+  const loadAll = async () => {
+    try {
+      const [sRes, cRes] = await Promise.all([
+        api.get('/ops/attendance/sessions'),
+        api.get('/ops/context'),
+      ]);
+      setSessions(sRes.data.sessions || []);
+      const bList = cRes.data.batches || [];
+      setBatches(bList);
+      if (bList.length && !form.batch_id) {
+        setForm((p) => ({ ...p, batch_id: String(bList[0].id) }));
+      }
+    } catch {
+      toast.error('Failed to load attendance sessions');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const handleStartLive = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api.post('/ops/attendance/sessions', form);
+      toast.success(res.data.message);
+      setForm((p) => ({ ...p, topic: '' }));
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not start attendance');
+    }
+  };
+
+  const handleToggle = async (sess) => {
+    const nextState = !sess.is_currently_live;
+    try {
+      const res = await api.put(`/ops/attendance/sessions/${sess.id}/toggle`, {
+        is_active: nextState,
+        duration_mins: 10,
+      });
+      toast.success(res.data.message);
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Toggle failed');
+    }
+  };
+
+  const openRoster = async (sess) => {
+    try {
+      const res = await api.get(`/ops/attendance/sessions/${sess.id}/roster`);
+      setRoster(res.data.roster || []);
+      setRosterModal(sess);
+    } catch {
+      toast.error('Failed to load session roster');
+    }
+  };
+
+  const overrideStatus = async (studentId, status) => {
+    try {
+      await api.put(`/ops/attendance/sessions/${rosterModal.id}/override`, {
+        student_id: studentId,
+        status,
+      });
+      toast.success(`Marked ${status}`);
+      openRoster(rosterModal);
+      loadAll();
+    } catch {
+      toast.error('Failed to update attendance');
+    }
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div className="space-y-6">
+      {/* Start Presenty Card: Fill what was taught first -> Starts 10-min live popup */}
+      <form onSubmit={handleStartLive} className="kairo-card p-6 space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#EFF6FF] text-[#0062E6] flex items-center justify-center">
+              <CalendarCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-lg font-display font-bold text-[#07152E]">
+                Start Live Attendance (10-Minute Window)
+              </h2>
+              <p className="text-xs text-[#475D7D]">
+                Step 1: Enter what was taught today • Step 2: Start Presenty (students immediately get a live check-in popup)
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid sm:grid-cols-12 gap-3 items-end">
+          <div className="sm:col-span-3">
+            <label className="kairo-label">Select Batch *</label>
+            <select
+              required
+              className="kairo-input"
+              value={form.batch_id}
+              onChange={(e) => setForm({ ...form, batch_id: e.target.value })}
+            >
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.domain_name})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-5">
+            <label className="kairo-label">What was taught today? (Topic / Summary) *</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. JWT Authentication, MySQL Joins & React Hooks"
+              className="kairo-input"
+              value={form.topic}
+              onChange={(e) => setForm({ ...form, topic: e.target.value })}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="kairo-label">Window (Mins)</label>
+            <input
+              type="number"
+              min={1}
+              max={120}
+              className="kairo-input"
+              value={form.duration_mins}
+              onChange={(e) => setForm({ ...form, duration_mins: Number(e.target.value) })}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <button type="submit" className="kairo-btn-primary w-full text-xs py-2.5">
+              <Power className="w-4 h-4" /> Start Presenty
+            </button>
+          </div>
+        </div>
+      </form>
+
+      {/* Sessions List with ON/OFF Toggle */}
+      <div className="kairo-card p-6 overflow-x-auto">
+        <h3 className="text-base font-display font-bold text-[#07152E] mb-4">
+          Attendance Sessions &amp; ON/OFF Controls
+        </h3>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+              <th className="py-3 pr-4">Date</th>
+              <th className="py-3 pr-4">Batch</th>
+              <th className="py-3 pr-4">What Was Taught</th>
+              <th className="py-3 pr-4">Present</th>
+              <th className="py-3 pr-4">Live Toggle (ON / OFF)</th>
+              <th className="py-3">Roster</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {sessions.map((s) => (
+              <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
+                <td className="py-3 pr-4 font-semibold text-[#07152E] whitespace-nowrap">{s.session_date}</td>
+                <td className="py-3 pr-4 font-bold text-[#0062E6]">{s.batch_name}</td>
+                <td className="py-3 pr-4 text-xs text-[#07152E]">
+                  <p className="font-semibold">{s.topic}</p>
+                  <p className="text-[#475D7D] font-mono">
+                    {s.open_from?.slice(11, 16)} – {s.open_to?.slice(11, 16)}
+                  </p>
+                </td>
+                <td className="py-3 pr-4 font-bold text-[#07152E]">
+                  {s.present_count} / {s.total_students}
+                </td>
+                <td className="py-3 pr-4">
+                  <button
+                    type="button"
+                    onClick={() => handleToggle(s)}
+                    className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${
+                      s.is_currently_live
+                        ? 'bg-emerald-600 text-white shadow'
+                        : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        s.is_currently_live ? 'bg-white animate-pulse' : 'bg-slate-500'
+                      }`}
+                    />
+                    {s.is_currently_live ? 'ON (Click to Turn OFF)' : 'OFF (Turn ON 10m)'}
+                  </button>
+                </td>
+                <td className="py-3">
+                  <button
+                    type="button"
+                    onClick={() => openRoster(s)}
+                    className="kairo-btn-secondary text-xs py-1.5 px-3"
+                  >
+                    <Users className="w-3.5 h-3.5" /> Roster
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <Modal
+        open={Boolean(rosterModal)}
+        onClose={() => setRosterModal(null)}
+        title={`Roster: ${rosterModal?.batch_name || ''} (${rosterModal?.session_date || ''})`}
+        maxWidth="max-w-2xl"
+      >
+        <div className="space-y-2.5">
+          {roster.map((r) => (
+            <div
+              key={r.student_id}
+              className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div>
+                <p className="font-bold text-sm text-[#07152E]">{r.name}</p>
+                <p className="text-xs text-[#475D7D]">{r.email}</p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {['Present', 'Absent', 'Leave'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => overrideStatus(r.student_id, st)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                      r.status === st
+                        ? st === 'Present'
+                          ? 'bg-emerald-600 text-white'
+                          : st === 'Leave'
+                          ? 'bg-amber-500 text-white'
+                          : 'bg-red-600 text-white'
+                        : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-blue-50'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,321 @@
+const { ensureDatabaseExists, getPool } = require('./db');
+
+const CREATE_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    role ENUM('student','teacher','admin','super_admin') NOT NULL DEFAULT 'student',
+    name VARCHAR(150) NOT NULL,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    mobile VARCHAR(20) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    status ENUM('pending','approved','active','completed','rejected','disabled') NOT NULL DEFAULT 'pending',
+    avatar_url VARCHAR(255) NULL,
+    designation VARCHAR(150) NULL,
+    department VARCHAR(150) NULL,
+    bio TEXT NULL,
+    permissions TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_users_role_status (role, status)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS domains (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL UNIQUE,
+    description VARCHAR(255) NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS batches (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    domain_id INT NOT NULL,
+    type ENUM('OJT','College Internship') NOT NULL,
+    duration_months INT NOT NULL,
+    duration_label VARCHAR(50) NOT NULL DEFAULT '6 Months',
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    teacher_id INT NULL,
+    registration_open TINYINT(1) NOT NULL DEFAULT 1,
+    description TEXT NULL,
+    status ENUM('upcoming','active','completed','archived') NOT NULL DEFAULT 'active',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_batches_domain FOREIGN KEY (domain_id) REFERENCES domains(id),
+    CONSTRAINT fk_batches_teacher FOREIGN KEY (teacher_id) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_batches_teacher (teacher_id),
+    INDEX idx_batches_domain (domain_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS student_profiles (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL UNIQUE,
+    college VARCHAR(200) NOT NULL,
+    course VARCHAR(100) NOT NULL,
+    year VARCHAR(50) NOT NULL,
+    internship_type ENUM('OJT','College Internship') NOT NULL,
+    duration_months INT NOT NULL,
+    duration_label VARCHAR(50) NOT NULL DEFAULT '6 Months',
+    preferred_domain_id INT NULL,
+    domain_id INT NULL,
+    batch_id INT NULL,
+    requested_batch_id INT NULL,
+    start_date DATE NULL,
+    end_date DATE NULL,
+    rejection_reason VARCHAR(255) NULL,
+    aadhaar_path VARCHAR(255) NULL,
+    aadhaar_name VARCHAR(255) NULL,
+    passport_photo_path VARCHAR(255) NULL,
+    passport_photo_name VARCHAR(255) NULL,
+    college_id_path VARCHAR(255) NULL,
+    college_id_name VARCHAR(255) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_sp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_sp_pref_domain FOREIGN KEY (preferred_domain_id) REFERENCES domains(id) ON DELETE SET NULL,
+    CONSTRAINT fk_sp_domain FOREIGN KEY (domain_id) REFERENCES domains(id) ON DELETE SET NULL,
+    CONSTRAINT fk_sp_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL,
+    INDEX idx_sp_batch (batch_id),
+    INDEX idx_sp_domain (domain_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS tasks (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    batch_id INT NULL,
+    domain_id INT NULL,
+    student_id INT NULL,
+    created_by INT NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    description TEXT NULL,
+    attachment_path VARCHAR(255) NULL,
+    attachment_name VARCHAR(255) NULL,
+    deadline DATETIME NOT NULL,
+    max_marks INT NOT NULL DEFAULT 100,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_tasks_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE,
+    CONSTRAINT fk_tasks_domain FOREIGN KEY (domain_id) REFERENCES domains(id) ON DELETE SET NULL,
+    CONSTRAINT fk_tasks_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_tasks_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_tasks_batch_domain (batch_id, domain_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS task_submissions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    task_id INT NOT NULL,
+    student_id INT NOT NULL,
+    submission_link VARCHAR(500) NULL,
+    file_path VARCHAR(255) NULL,
+    file_name VARCHAR(255) NULL,
+    screenshots_json TEXT NULL,
+    notes TEXT NULL,
+    status ENUM('Submitted','Reviewed') NOT NULL DEFAULT 'Submitted',
+    marks INT NULL,
+    remark TEXT NULL,
+    reviewed_by INT NULL,
+    submitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at DATETIME NULL,
+    UNIQUE KEY uq_task_student (task_id, student_id),
+    CONSTRAINT fk_sub_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+    CONSTRAINT fk_sub_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_sub_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS attendance_sessions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    batch_id INT NOT NULL,
+    teacher_id INT NOT NULL,
+    session_date DATE NOT NULL,
+    open_from DATETIME NOT NULL,
+    open_to DATETIME NOT NULL,
+    topic VARCHAR(200) NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_att_sess_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE,
+    CONSTRAINT fk_att_sess_teacher FOREIGN KEY (teacher_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_att_sess_batch_date (batch_id, session_date)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS attendance_records (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    session_id INT NOT NULL,
+    student_id INT NOT NULL,
+    status ENUM('Present','Absent','Leave') NOT NULL DEFAULT 'Absent',
+    marked_by INT NULL,
+    marked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_session_student (session_id, student_id),
+    CONSTRAINT fk_att_rec_session FOREIGN KEY (session_id) REFERENCES attendance_sessions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_att_rec_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_att_rec_marker FOREIGN KEY (marked_by) REFERENCES users(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS demos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    batch_id INT NULL,
+    teacher_id INT NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    scheduled_at DATETIME NOT NULL,
+    meeting_link VARCHAR(500) NULL,
+    marks INT NULL,
+    max_marks INT NOT NULL DEFAULT 100,
+    feedback TEXT NULL,
+    status ENUM('Scheduled','Evaluated') NOT NULL DEFAULT 'Scheduled',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_demos_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_demos_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL,
+    CONSTRAINT fk_demos_teacher FOREIGN KEY (teacher_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS letters (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    type ENUM('offer','joining','completion') NOT NULL,
+    ref_no VARCHAR(100) NOT NULL UNIQUE,
+    serial_seq INT NOT NULL,
+    assigned_to_student TINYINT(1) NOT NULL DEFAULT 1,
+    generated_by INT NOT NULL,
+    generated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    download_count INT NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_student_letter_type (student_id, type),
+    CONSTRAINT fk_letters_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_letters_gen_by FOREIGN KEY (generated_by) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS announcements (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(200) NOT NULL,
+    message TEXT NOT NULL,
+    target_role ENUM('all','student','teacher') NOT NULL DEFAULT 'all',
+    internship_type VARCHAR(60) NULL DEFAULT 'all',
+    batch_id INT NULL,
+    domain_id INT NULL,
+    created_by INT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_ann_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ann_domain FOREIGN KEY (domain_id) REFERENCES domains(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ann_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS support_queries (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    subject VARCHAR(200) NOT NULL,
+    category ENUM('Attendance','Tasks','Letters','Batch','Profile','Technical','Other') NOT NULL DEFAULT 'Other',
+    priority ENUM('Low','Medium','High') NOT NULL DEFAULT 'Medium',
+    message TEXT NOT NULL,
+    status ENUM('Open','In Progress','Resolved') NOT NULL DEFAULT 'Open',
+    admin_reply TEXT NULL,
+    replied_by INT NULL,
+    replied_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_sq_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_sq_replier FOREIGN KEY (replied_by) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_sq_status (status)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    message TEXT NOT NULL,
+    type VARCHAR(50) NOT NULL DEFAULT 'info',
+    is_read TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_notif_user_read (user_id, is_read)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS company_settings (
+    id INT PRIMARY KEY DEFAULT 1,
+    company_name VARCHAR(200) NOT NULL,
+    tagline VARCHAR(255) NULL,
+    address TEXT NOT NULL,
+    email VARCHAR(150) NULL,
+    phone VARCHAR(100) NULL,
+    website VARCHAR(150) NULL,
+    logo_path VARCHAR(255) NULL,
+    letterhead_path VARCHAR(255) NULL,
+    signatory_name VARCHAR(150) NOT NULL,
+    signatory_designation VARCHAR(150) NOT NULL,
+    signature_path VARCHAR(255) NULL,
+    stamp_path VARCHAR(255) NULL,
+    min_attendance_percent INT NOT NULL DEFAULT 75,
+    default_attendance_window_mins INT NOT NULL DEFAULT 30,
+    ref_format VARCHAR(100) NOT NULL DEFAULT '{PREFIX}/{YEAR}/{SEQ}',
+    qr_verification_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS letter_templates (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    type ENUM('offer','joining','completion') NOT NULL UNIQUE,
+    subject VARCHAR(255) NOT NULL,
+    body_html TEXT NOT NULL,
+    updated_by INT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NULL,
+    user_name VARCHAR(150) NULL,
+    user_role VARCHAR(50) NULL,
+    action VARCHAR(100) NOT NULL,
+    entity_type VARCHAR(80) NOT NULL,
+    entity_id VARCHAR(80) NULL,
+    details TEXT NULL,
+    ip_address VARCHAR(64) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_audit_created (created_at),
+    INDEX idx_audit_action (action)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS backups (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    filename VARCHAR(255) NOT NULL,
+    size_bytes BIGINT NOT NULL DEFAULT 0,
+    created_by INT NULL,
+    backup_type ENUM('manual','auto') NOT NULL DEFAULT 'manual',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+];
+
+const MIGRATIONS = [
+  ['users', 'designation', 'ALTER TABLE users ADD COLUMN designation VARCHAR(150) NULL'],
+  ['users', 'department', 'ALTER TABLE users ADD COLUMN department VARCHAR(150) NULL'],
+  ['users', 'bio', 'ALTER TABLE users ADD COLUMN bio TEXT NULL'],
+  ['users', 'permissions', 'ALTER TABLE users ADD COLUMN permissions TEXT NULL'],
+  ['batches', 'duration_label', "ALTER TABLE batches ADD COLUMN duration_label VARCHAR(50) NOT NULL DEFAULT '6 Months'"],
+  ['batches', 'registration_open', 'ALTER TABLE batches ADD COLUMN registration_open TINYINT(1) NOT NULL DEFAULT 1'],
+  ['batches', 'description', 'ALTER TABLE batches ADD COLUMN description TEXT NULL'],
+  ['student_profiles', 'duration_label', "ALTER TABLE student_profiles ADD COLUMN duration_label VARCHAR(50) NOT NULL DEFAULT '6 Months'"],
+  ['student_profiles', 'requested_batch_id', 'ALTER TABLE student_profiles ADD COLUMN requested_batch_id INT NULL'],
+  ['student_profiles', 'aadhaar_path', 'ALTER TABLE student_profiles ADD COLUMN aadhaar_path VARCHAR(255) NULL'],
+  ['student_profiles', 'aadhaar_name', 'ALTER TABLE student_profiles ADD COLUMN aadhaar_name VARCHAR(255) NULL'],
+  ['student_profiles', 'passport_photo_path', 'ALTER TABLE student_profiles ADD COLUMN passport_photo_path VARCHAR(255) NULL'],
+  ['student_profiles', 'passport_photo_name', 'ALTER TABLE student_profiles ADD COLUMN passport_photo_name VARCHAR(255) NULL'],
+  ['student_profiles', 'college_id_path', 'ALTER TABLE student_profiles ADD COLUMN college_id_path VARCHAR(255) NULL'],
+  ['student_profiles', 'college_id_name', 'ALTER TABLE student_profiles ADD COLUMN college_id_name VARCHAR(255) NULL'],
+  ['letters', 'assigned_to_student', 'ALTER TABLE letters ADD COLUMN assigned_to_student TINYINT(1) NOT NULL DEFAULT 1'],
+  ['announcements', 'internship_type', "ALTER TABLE announcements ADD COLUMN internship_type VARCHAR(60) NULL DEFAULT 'all'"],
+  ['tasks', 'student_id', 'ALTER TABLE tasks ADD COLUMN student_id INT NULL'],
+  ['attendance_sessions', 'is_active', 'ALTER TABLE attendance_sessions ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1'],
+  ['task_submissions', 'screenshots_json', 'ALTER TABLE task_submissions ADD COLUMN screenshots_json TEXT NULL'],
+];
+
+async function initSchema() {
+  await ensureDatabaseExists();
+  const pool = getPool();
+  for (const sql of CREATE_STATEMENTS) {
+    await pool.query(sql);
+  }
+  for (const [table, column, alterSql] of MIGRATIONS) {
+    const [cols] = await pool.query(`SHOW COLUMNS FROM \`${table}\` LIKE ?`, [column]);
+    if (!cols.length) {
+      await pool.query(alterSql);
+    }
+  }
+}
+
+module.exports = { initSchema };
