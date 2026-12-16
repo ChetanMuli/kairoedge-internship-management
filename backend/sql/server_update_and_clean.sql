@@ -375,72 +375,111 @@ CREATE TABLE IF NOT EXISTS project_members (
   CONSTRAINT fk_pm_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Safe Column Additions for Existing Databases (MySQL 5.7/8.0 & MariaDB safe)
-DROP PROCEDURE IF EXISTS sp_kairo_add_col;
-CREATE PROCEDURE sp_kairo_add_col(
-  IN p_table VARCHAR(64),
-  IN p_col VARCHAR(64),
-  IN p_def TEXT
-)
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = p_table AND COLUMN_NAME = p_col
-  ) THEN
-    SET @ddl = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_col, '` ', p_def);
-    PREPARE stmt FROM @ddl;
-    EXECUTE stmt;
-    DEALLOCATE PREPARE stmt;
-  END IF;
-END;
+-- Safe Column Additions for Existing Databases (Pure SQL — works on MySQL 5.7/8.0, MariaDB CLI & phpMyAdmin without DELIMITER or SUPER)
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'designation') = 0, 'ALTER TABLE `users` ADD COLUMN `designation` VARCHAR(150) NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('users', 'designation', 'VARCHAR(150) NULL');
-CALL sp_kairo_add_col('users', 'department', 'VARCHAR(150) NULL');
-CALL sp_kairo_add_col('users', 'bio', 'TEXT NULL');
-CALL sp_kairo_add_col('users', 'permissions', 'TEXT NULL');
-CALL sp_kairo_add_col('users', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'department') = 0, 'ALTER TABLE `users` ADD COLUMN `department` VARCHAR(150) NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('domains', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'bio') = 0, 'ALTER TABLE `users` ADD COLUMN `bio` TEXT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('batches', 'duration_label', "VARCHAR(50) NOT NULL DEFAULT '6 Months'");
-CALL sp_kairo_add_col('batches', 'registration_open', 'TINYINT(1) NOT NULL DEFAULT 1');
-CALL sp_kairo_add_col('batches', 'description', 'TEXT NULL');
-CALL sp_kairo_add_col('batches', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'permissions') = 0, 'ALTER TABLE `users` ADD COLUMN `permissions` TEXT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('student_profiles', 'duration_label', "VARCHAR(50) NOT NULL DEFAULT '6 Months'");
-CALL sp_kairo_add_col('student_profiles', 'requested_batch_id', 'INT NULL');
-CALL sp_kairo_add_col('student_profiles', 'aadhaar_path', 'VARCHAR(255) NULL');
-CALL sp_kairo_add_col('student_profiles', 'aadhaar_name', 'VARCHAR(255) NULL');
-CALL sp_kairo_add_col('student_profiles', 'passport_photo_path', 'VARCHAR(255) NULL');
-CALL sp_kairo_add_col('student_profiles', 'passport_photo_name', 'VARCHAR(255) NULL');
-CALL sp_kairo_add_col('student_profiles', 'college_id_path', 'VARCHAR(255) NULL');
-CALL sp_kairo_add_col('student_profiles', 'college_id_name', 'VARCHAR(255) NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `users` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('tasks', 'student_id', 'INT NULL');
-CALL sp_kairo_add_col('tasks', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
-CALL sp_kairo_add_col('task_submissions', 'screenshots_json', 'TEXT NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'domains' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `domains` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('attendance_sessions', 'is_active', 'TINYINT(1) NOT NULL DEFAULT 1');
-CALL sp_kairo_add_col('attendance_records', 'mode', "ENUM('Online','Offline') NOT NULL DEFAULT 'Offline'");
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'duration_label') = 0, 'ALTER TABLE `batches` ADD COLUMN `duration_label` VARCHAR(50) NOT NULL DEFAULT ''6 Months''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('letters', 'assigned_to_student', 'TINYINT(1) NOT NULL DEFAULT 1');
-CALL sp_kairo_add_col('letters', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'registration_open') = 0, 'ALTER TABLE `batches` ADD COLUMN `registration_open` TINYINT(1) NOT NULL DEFAULT 1', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('announcements', 'internship_type', "VARCHAR(60) NULL DEFAULT 'all'");
-CALL sp_kairo_add_col('announcements', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'description') = 0, 'ALTER TABLE `batches` ADD COLUMN `description` TEXT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('support_queries', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'batches' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `batches` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('company_settings', 'signatory2_name', "VARCHAR(150) NULL DEFAULT 'Tejas Walunjkar'");
-CALL sp_kairo_add_col('company_settings', 'signatory2_designation', "VARCHAR(150) NULL DEFAULT 'Director & CTO'");
-CALL sp_kairo_add_col('company_settings', 'signature2_path', 'VARCHAR(255) NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND COLUMN_NAME = 'duration_label') = 0, 'ALTER TABLE `student_profiles` ADD COLUMN `duration_label` VARCHAR(50) NOT NULL DEFAULT ''6 Months''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL sp_kairo_add_col('colleges', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
-CALL sp_kairo_add_col('teams', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
-CALL sp_kairo_add_col('projects', 'team_id', 'INT NULL');
-CALL sp_kairo_add_col('projects', 'deleted_at', 'DATETIME NULL DEFAULT NULL');
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND COLUMN_NAME = 'requested_batch_id') = 0, 'ALTER TABLE `student_profiles` ADD COLUMN `requested_batch_id` INT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-DROP PROCEDURE IF EXISTS sp_kairo_add_col;
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND COLUMN_NAME = 'aadhaar_path') = 0, 'ALTER TABLE `student_profiles` ADD COLUMN `aadhaar_path` VARCHAR(255) NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND COLUMN_NAME = 'aadhaar_name') = 0, 'ALTER TABLE `student_profiles` ADD COLUMN `aadhaar_name` VARCHAR(255) NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND COLUMN_NAME = 'passport_photo_path') = 0, 'ALTER TABLE `student_profiles` ADD COLUMN `passport_photo_path` VARCHAR(255) NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND COLUMN_NAME = 'passport_photo_name') = 0, 'ALTER TABLE `student_profiles` ADD COLUMN `passport_photo_name` VARCHAR(255) NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND COLUMN_NAME = 'college_id_path') = 0, 'ALTER TABLE `student_profiles` ADD COLUMN `college_id_path` VARCHAR(255) NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND COLUMN_NAME = 'college_id_name') = 0, 'ALTER TABLE `student_profiles` ADD COLUMN `college_id_name` VARCHAR(255) NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND COLUMN_NAME = 'student_id') = 0, 'ALTER TABLE `tasks` ADD COLUMN `student_id` INT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `tasks` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'task_submissions' AND COLUMN_NAME = 'screenshots_json') = 0, 'ALTER TABLE `task_submissions` ADD COLUMN `screenshots_json` TEXT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'attendance_sessions' AND COLUMN_NAME = 'is_active') = 0, 'ALTER TABLE `attendance_sessions` ADD COLUMN `is_active` TINYINT(1) NOT NULL DEFAULT 1', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'attendance_records' AND COLUMN_NAME = 'mode') = 0, 'ALTER TABLE `attendance_records` ADD COLUMN `mode` ENUM(''Online'',''Offline'') NOT NULL DEFAULT ''Offline''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'letters' AND COLUMN_NAME = 'assigned_to_student') = 0, 'ALTER TABLE `letters` ADD COLUMN `assigned_to_student` TINYINT(1) NOT NULL DEFAULT 1', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'letters' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `letters` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'announcements' AND COLUMN_NAME = 'internship_type') = 0, 'ALTER TABLE `announcements` ADD COLUMN `internship_type` VARCHAR(60) NULL DEFAULT ''all''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'announcements' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `announcements` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'support_queries' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `support_queries` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'company_settings' AND COLUMN_NAME = 'signatory2_name') = 0, 'ALTER TABLE `company_settings` ADD COLUMN `signatory2_name` VARCHAR(150) NULL DEFAULT ''Tejas Walunjkar''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'company_settings' AND COLUMN_NAME = 'signatory2_designation') = 0, 'ALTER TABLE `company_settings` ADD COLUMN `signatory2_designation` VARCHAR(150) NULL DEFAULT ''Director & CTO''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'company_settings' AND COLUMN_NAME = 'signature2_path') = 0, 'ALTER TABLE `company_settings` ADD COLUMN `signature2_path` VARCHAR(255) NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'colleges' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `colleges` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'teams' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `teams` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND COLUMN_NAME = 'team_id') = 0, 'ALTER TABLE `projects` ADD COLUMN `team_id` INT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @ddl = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND COLUMN_NAME = 'deleted_at') = 0, 'ALTER TABLE `projects` ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- Ensure users.status ENUM includes 'disabled' for admin student toggle
 ALTER TABLE users
