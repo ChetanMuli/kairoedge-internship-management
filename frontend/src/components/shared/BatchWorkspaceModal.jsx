@@ -238,6 +238,7 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
                   <table className="w-full text-sm">
                     <thead className="bg-[#F4F8FD]">
                       <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                        <th className="py-2.5 px-4 w-10">#</th>
                         <th className="py-2.5 px-4">Student</th>
                         <th className="py-2.5 px-4">College / Course</th>
                         <th className="py-2.5 px-4">Attendance</th>
@@ -246,12 +247,13 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {data.students.map((s) => (
+                      {data.students.map((s, idx) => (
                         <tr
                           key={s.id}
                           onClick={() => setSelectedStudentId(s.id)}
                           className="hover:bg-[#F4F8FD] cursor-pointer"
                         >
+                          <td className="py-2.5 px-4 font-bold text-[#475D7D]">{idx + 1}</td>
                           <td className="py-2.5 px-4">
                             <p className="font-bold text-[#0062E6] hover:underline">{s.name}</p>
                             <p className="text-xs text-[#475D7D]">

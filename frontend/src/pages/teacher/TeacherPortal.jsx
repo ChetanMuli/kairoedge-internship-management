@@ -35,6 +35,7 @@ import {
   SupportQueriesSection,
 } from '../../components/shared/AnnouncementsAndSupport';
 import {
+  CustomSelect,
   EmptyState,
   LoadingSpinner,
   Modal,
@@ -697,30 +698,29 @@ function TeacherStudentsOnlyView({ globalSearch }) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <select
-              className="kairo-input w-auto"
-              value={filters.batch_id}
-              onChange={(e) => setFilters({ ...filters, batch_id: e.target.value })}
-            >
-              <option value="">All My Batches</option>
-              {data.batches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className="kairo-input w-auto"
-              value={filters.domain_id}
-              onChange={(e) => setFilters({ ...filters, domain_id: e.target.value })}
-            >
-              <option value="">All Domains</option>
-              {data.domains.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+            <div className="w-48">
+              <CustomSelect
+                compact
+                value={filters.batch_id}
+                onChange={(val) => setFilters({ ...filters, batch_id: val })}
+                options={[
+                  { value: '', label: 'All My Internships' },
+                  ...data.batches.map((b) => ({ value: String(b.id), label: b.name })),
+                ]}
+              />
+            </div>
+            <div className="w-48">
+              <CustomSelect
+                compact
+                searchable={data.domains.length > 6}
+                value={filters.domain_id}
+                onChange={(val) => setFilters({ ...filters, domain_id: val })}
+                options={[
+                  { value: '', label: 'All Domains' },
+                  ...data.domains.map((d) => ({ value: String(d.id), label: d.name })),
+                ]}
+              />
+            </div>
           </div>
         </div>
 
@@ -731,16 +731,17 @@ function TeacherStudentsOnlyView({ globalSearch }) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                  <th className="py-3 pr-3 w-10">#</th>
                   <th className="py-3 pr-4">Student</th>
                   <th className="py-3 pr-4">College</th>
-                  <th className="py-3 pr-4">Batch / Domain</th>
+                  <th className="py-3 pr-4">Internship / Domain</th>
                   <th className="py-3 pr-4">Attendance</th>
                   <th className="py-3 pr-4">Status</th>
                   <th className="py-3">Profile</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {stuPag.pagedItems.map((s) => {
+                {stuPag.pagedItems.map((s, idx) => {
                   const pct =
                     s.total_sessions > 0
                       ? Math.min(100, Math.round((s.present_count / s.total_sessions) * 100))
@@ -751,6 +752,9 @@ function TeacherStudentsOnlyView({ globalSearch }) {
                       onClick={() => setSelectedStudentId(s.id)}
                       className="hover:bg-[#F4F8FD] cursor-pointer"
                     >
+                      <td className="py-3 pr-3 font-bold text-[#475D7D]">
+                        {(stuPag.page - 1) * stuPag.pageSize + idx + 1}
+                      </td>
                       <td className="py-3 pr-4">
                         <p className="font-bold text-[#0062E6] hover:underline">{s.name}</p>
                         <p className="text-xs text-[#475D7D]">{s.email}</p>

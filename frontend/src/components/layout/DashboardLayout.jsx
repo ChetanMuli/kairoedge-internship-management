@@ -152,17 +152,17 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         </div>
       </nav>
 
-      {/* Clean Footer User & Prominent Sign Out */}
-      <div className="p-3.5 border-t border-blue-600/10 bg-[#F4F8FD]/70">
+      {/* Clean Footer Compact Sign Out */}
+      <div className="p-3 border-t border-blue-600/10 bg-[#F4F8FD]/70">
         <button
           type="button"
           onClick={() => {
             setMobileOpen(false);
             setSignOutConfirmOpen(true);
           }}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-red-600 bg-red-50/90 hover:bg-red-100 border border-red-200 transition-colors shadow-xs"
+          className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-red-600 bg-red-50/90 hover:bg-red-100 border border-red-200 transition-colors"
         >
-          <LogOut className="w-4 h-4" />
+          <LogOut className="w-3.5 h-3.5" />
           Sign Out
         </button>
       </div>
@@ -307,15 +307,6 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                     </p>
                   </div>
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => setSignOutConfirmOpen(true)}
-                  title="Sign Out"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
-                >
-                  <LogOut className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden xl:inline whitespace-nowrap">Sign Out</span>
-                </button>
               </div>
             </div>
           </div>

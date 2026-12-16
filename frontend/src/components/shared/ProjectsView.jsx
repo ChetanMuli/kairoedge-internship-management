@@ -4,15 +4,17 @@ import {
   Crown,
   Download,
   Edit3,
+  FolderKanban,
+  Layers,
   Plus,
   Search,
   Trash2,
   UserCheck,
   Users,
 } from 'lucide-react';
-import toast from 'react-hot-toast';
 import api, { downloadFile } from '../../api/client';
 import {
+  CustomSelect,
   EmptyState,
   LoadingSpinner,
   Modal,
@@ -26,60 +28,70 @@ const PROJECT_STATUSES = ['Planning', 'In Progress', 'Completed', 'On Hold'];
 
 export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
   const canManage = ['admin', 'super_admin', 'teacher'].includes(role);
+  const [activeTab, setActiveTab] = useState('projects'); // 'projects' | 'teams'
   const [projects, setProjects] = useState([]);
+  const [teams, setTeams] = useState([]);
   const [batches, setBatches] = useState([]);
   const [students, setStudents] = useState([]);
-  const [domains, setDomains] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [filterBatch, setFilterBatch] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [localSearch, setLocalSearch] = useState('');
+  const [errorBanner, setErrorBanner] = useState('');
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({
+  // Team Modal State (Step 1: Select Internship -> Pick Students -> Create Team)
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [editingTeam, setEditingTeam] = useState(null);
+  const [teamForm, setTeamForm] = useState({
+    name: '',
+    batch_id: '',
+    description: '',
+    members: [], // [{ student_id, role_title, is_leader }]
+  });
+
+  // Project Modal State (Step 2: Project Name + Select Internship -> Pick Team -> Assign)
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState(null);
+  const [projForm, setProjForm] = useState({
     title: '',
     description: '',
     batch_id: '',
-    domain_id: '',
+    team_id: '',
     deadline: '',
     status: 'In Progress',
-    members: [], // [{ student_id, role_title, is_leader }]
   });
 
   const loadAll = async () => {
     try {
-      const requests = [
+      const reqs = [
         api.get('/projects', {
           params: {
             batch_id: filterBatch || undefined,
             status: filterStatus || undefined,
           },
         }),
+        api.get('/projects/teams', {
+          params: { batch_id: filterBatch || undefined },
+        }),
       ];
       if (role === 'admin' || role === 'super_admin') {
-        requests.push(
-          api.get('/admin/batches'),
-          api.get('/admin/students'),
-          api.get('/admin/domains')
-        );
+        reqs.push(api.get('/admin/batches'), api.get('/admin/students'));
       } else if (role === 'teacher') {
-        requests.push(api.get('/teacher/batches-students'));
+        reqs.push(api.get('/teacher/batches-students'));
       }
-      const res = await Promise.all(requests);
+      const res = await Promise.all(reqs);
       setProjects(res[0].data.projects || []);
+      setTeams(res[1].data.teams || []);
       if (role === 'admin' || role === 'super_admin') {
-        setBatches(res[1]?.data?.batches || []);
-        setStudents(res[2]?.data?.students || []);
-        setDomains(res[3]?.data?.domains || []);
+        setBatches(res[2]?.data?.batches || []);
+        setStudents(res[3]?.data?.students || []);
       } else if (role === 'teacher') {
-        setBatches(res[1]?.data?.batches || []);
-        setStudents(res[1]?.data?.students || []);
-        setDomains(res[1]?.data?.domains || []);
+        setBatches(res[2]?.data?.batches || []);
+        setStudents(res[2]?.data?.students || []);
       }
     } catch {
-      toast.error('Failed to load projects');
+      // handled cleanly via empty states
     } finally {
       setLoading(false);
     }
@@ -89,66 +101,69 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
     loadAll();
   }, [filterBatch, filterStatus]);
 
-  const combinedSearch = (localSearch || globalSearch || '').trim().toLowerCase();
-  const filteredProjects = combinedSearch
+  const q = (localSearch || globalSearch || '').trim().toLowerCase();
+  const filteredProjects = q
     ? projects.filter(
         (p) =>
-          p.title?.toLowerCase().includes(combinedSearch) ||
-          p.batch_name?.toLowerCase().includes(combinedSearch) ||
-          p.domain_name?.toLowerCase().includes(combinedSearch) ||
-          p.members?.some((m) => m.name?.toLowerCase().includes(combinedSearch))
+          p.title?.toLowerCase().includes(q) ||
+          p.batch_name?.toLowerCase().includes(q) ||
+          p.team_name?.toLowerCase().includes(q) ||
+          p.members?.some((m) => m.name?.toLowerCase().includes(q))
       )
     : projects;
 
-  const projPag = usePagination(filteredProjects, 6);
+  const filteredTeams = q
+    ? teams.filter(
+        (t) =>
+          t.name?.toLowerCase().includes(q) ||
+          t.batch_name?.toLowerCase().includes(q) ||
+          t.members?.some((m) => m.name?.toLowerCase().includes(q))
+      )
+    : teams;
 
-  const openCreateModal = () => {
-    setEditing(null);
-    const firstBatch = batches[0];
-    setForm({
-      title: '',
+  const projPag = usePagination(filteredProjects, 6);
+  const teamPag = usePagination(filteredTeams, 6);
+
+  // Team Modal helpers
+  const openCreateTeam = (preBatchId = '') => {
+    setErrorBanner('');
+    setEditingTeam(null);
+    const defaultBatch = preBatchId || (batches[0] ? String(batches[0].id) : '');
+    setTeamForm({
+      name: '',
+      batch_id: defaultBatch,
       description: '',
-      batch_id: firstBatch ? String(firstBatch.id) : '',
-      domain_id: firstBatch?.domain_id ? String(firstBatch.domain_id) : '',
-      deadline: '',
-      status: 'In Progress',
       members: [],
     });
-    setModalOpen(true);
+    setTeamModalOpen(true);
   };
 
-  const openEditModal = (p) => {
-    setEditing(p);
-    setForm({
-      title: p.title || '',
-      description: p.description || '',
-      batch_id: p.batch_id ? String(p.batch_id) : '',
-      domain_id: p.domain_id ? String(p.domain_id) : '',
-      deadline: p.deadline || '',
-      status: p.status || 'In Progress',
-      members: (p.members || []).map((m) => ({
+  const openEditTeam = (t) => {
+    setErrorBanner('');
+    setEditingTeam(t);
+    setTeamForm({
+      name: t.name || '',
+      batch_id: t.batch_id ? String(t.batch_id) : '',
+      description: t.description || '',
+      members: (t.members || []).map((m) => ({
         student_id: Number(m.student_id),
         role_title: m.role_title || '',
         is_leader: Boolean(m.is_leader),
       })),
     });
-    setModalOpen(true);
+    setTeamModalOpen(true);
   };
 
-  const selectedBatchObj = batches.find((b) => String(b.id) === String(form.batch_id));
-  const modalDomainOptions =
-    selectedBatchObj?.domains?.length > 0 ? selectedBatchObj.domains : domains;
-
-  const eligibleStudents = students.filter((s) => {
+  const studentsForTeamBatch = students.filter((s) => {
     if (['pending', 'rejected'].includes(s.status)) return false;
-    if (form.batch_id && String(s.batch_id) !== String(form.batch_id)) return false;
-    return true;
+    if (!teamForm.batch_id) return false;
+    return String(s.batch_id) === String(teamForm.batch_id);
   });
 
-  const toggleMember = (studentId) => {
+  const toggleTeamMember = (studentId) => {
     const idNum = Number(studentId);
-    const exists = form.members.some((m) => m.student_id === idNum);
-    setForm((prev) => ({
+    const exists = teamForm.members.some((m) => m.student_id === idNum);
+    setTeamForm((prev) => ({
       ...prev,
       members: exists
         ? prev.members.filter((m) => m.student_id !== idNum)
@@ -156,9 +171,9 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
     }));
   };
 
-  const updateMemberField = (studentId, field, value) => {
+  const updateTeamMemberField = (studentId, field, value) => {
     const idNum = Number(studentId);
-    setForm((prev) => ({
+    setTeamForm((prev) => ({
       ...prev,
       members: prev.members.map((m) => {
         if (field === 'is_leader') {
@@ -170,45 +185,116 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
     }));
   };
 
-  const handleSave = async (e) => {
+  const handleSaveTeam = async (e) => {
     e.preventDefault();
-    if (!form.title.trim()) return toast.error('Project title is required');
+    setErrorBanner('');
+    if (!teamForm.name.trim()) return setErrorBanner('Team name is required');
+    if (!teamForm.batch_id) return setErrorBanner('Please select an Internship first');
+    if (!teamForm.members.length) return setErrorBanner('Select at least one student for this team');
+
     try {
       const payload = {
-        ...form,
-        batch_id: form.batch_id ? Number(form.batch_id) : null,
-        domain_id: form.domain_id ? Number(form.domain_id) : null,
+        ...teamForm,
+        batch_id: Number(teamForm.batch_id),
       };
-      if (editing) {
-        await api.put(`/projects/${editing.id}`, payload);
-        toast.success('Project & team updated!');
+      if (editingTeam) {
+        await api.put(`/projects/teams/${editingTeam.id}`, payload);
       } else {
-        await api.post('/projects', payload);
-        toast.success('Project team created & assigned!');
+        await api.post('/projects/teams', payload);
       }
-      setModalOpen(false);
-      setEditing(null);
+      setTeamModalOpen(false);
+      setEditingTeam(null);
       loadAll();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to save project');
+      setErrorBanner(err.response?.data?.error || 'Failed to save team');
     }
   };
 
-  const handleDelete = async (p) => {
+  const handleDeleteTeam = async (t) => {
     try {
-      await api.delete(`/projects/${p.id}`);
-      toast.success(`"${p.title}" moved to Recycle Bin`);
+      await api.delete(`/projects/teams/${t.id}`);
       loadAll();
     } catch {
-      toast.error('Failed to delete project');
+      // ignore
+    }
+  };
+
+  // Project Modal helpers
+  const openCreateProject = () => {
+    setErrorBanner('');
+    setEditingProject(null);
+    const firstBatchId = batches[0] ? String(batches[0].id) : '';
+    const batchTeams = teams.filter((t) => String(t.batch_id) === firstBatchId);
+    setProjForm({
+      title: '',
+      description: '',
+      batch_id: firstBatchId,
+      team_id: batchTeams[0] ? String(batchTeams[0].id) : '',
+      deadline: '',
+      status: 'In Progress',
+    });
+    setProjectModalOpen(true);
+  };
+
+  const openEditProject = (p) => {
+    setErrorBanner('');
+    setEditingProject(p);
+    setProjForm({
+      title: p.title || '',
+      description: p.description || '',
+      batch_id: p.batch_id ? String(p.batch_id) : '',
+      team_id: p.team_id ? String(p.team_id) : '',
+      deadline: p.deadline || '',
+      status: p.status || 'In Progress',
+    });
+    setProjectModalOpen(true);
+  };
+
+  const teamsForProjectBatch = teams.filter((t) =>
+    projForm.batch_id ? String(t.batch_id) === String(projForm.batch_id) : true
+  );
+  const selectedTeamPreview = teams.find((t) => String(t.id) === String(projForm.team_id));
+
+  const handleSaveProject = async (e) => {
+    e.preventDefault();
+    setErrorBanner('');
+    if (!projForm.title.trim()) return setErrorBanner('Project name is required');
+    if (!projForm.batch_id) return setErrorBanner('Please select an Internship');
+    if (!projForm.team_id) return setErrorBanner('Please select a Team to assign this project');
+
+    try {
+      const payload = {
+        ...projForm,
+        batch_id: Number(projForm.batch_id),
+        team_id: Number(projForm.team_id),
+      };
+      if (editingProject) {
+        await api.put(`/projects/${editingProject.id}`, payload);
+      } else {
+        await api.post('/projects', payload);
+      }
+      setProjectModalOpen(false);
+      setEditingProject(null);
+      setActiveTab('projects');
+      loadAll();
+    } catch (err) {
+      setErrorBanner(err.response?.data?.error || 'Failed to save project');
+    }
+  };
+
+  const handleDeleteProject = async (p) => {
+    try {
+      await api.delete(`/projects/${p.id}`);
+      loadAll();
+    } catch {
+      // ignore
     }
   };
 
   if (loading) return <LoadingSpinner />;
 
   const activeCount = projects.filter((p) => p.status === 'In Progress').length;
-  const completedCount = projects.filter((p) => p.status === 'Completed').length;
-  const totalAssignedMembers = projects.reduce((acc, p) => acc + (p.members?.length || 0), 0);
+  const totalMembersInTeams = teams.reduce((acc, t) => acc + (t.members?.length || 0), 0);
 
   return (
     <div className="space-y-6">
@@ -216,343 +302,436 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
         <PastelMetricTile
           tone="blue"
           icon={Briefcase}
-          label="Total Projects"
+          label="Projects Assigned"
           value={projects.length}
-          subtitle="Capstone & team builds"
+          subtitle="Active & delivered builds"
         />
         <PastelMetricTile
           tone="cyan"
           icon={Users}
-          label="Active Builds"
-          value={activeCount}
-          subtitle="In development"
+          label="Teams Created"
+          value={teams.length}
+          subtitle="Internship squads"
         />
         <PastelMetricTile
           tone="mint"
           icon={UserCheck}
-          label="Team Assignments"
-          value={totalAssignedMembers}
-          subtitle="Assigned interns"
+          label="Students in Teams"
+          value={totalMembersInTeams}
+          subtitle="Team assignments"
         />
         <PastelMetricTile
           tone="amber"
-          icon={Crown}
-          label="Completed"
-          value={completedCount}
-          subtitle="Delivered projects"
+          icon={Layers}
+          label="In Progress"
+          value={activeCount}
+          subtitle="Running projects"
         />
       </div>
 
+      {/* Header + Action Buttons */}
       <div className="kairo-card p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-display font-bold text-[#07152E]">
-            {canManage ? 'Projects & Team Allocation' : 'My Internship Projects & Teams'}
+            {canManage ? 'Teams & Projects Workspace' : 'My Projects & Team'}
           </h2>
           <p className="text-xs text-[#475D7D]">
             {canManage
-              ? 'Create teams, assign interns with optional roles & team leader, and export reports'
-              : 'View your assigned project team, teammates, Team Leader, and optional roles'}
+              ? 'Step 1: Select an Internship & students to Create a Team • Step 2: Create a Project & assign it to a Team'
+              : 'View your assigned internship projects, teammates, Team Leader, and optional roles'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadFile('/reports/projects?format=xlsx', 'KairoEdge_Projects_Report.xlsx')}
+              className="kairo-btn-secondary text-xs py-2 px-3"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-600" /> Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadFile('/reports/projects?format=pdf', 'KairoEdge_Projects_Report.pdf')}
+              className="kairo-btn-secondary text-xs py-2 px-3"
+            >
+              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> PDF Report
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateTeam()}
+              className="kairo-btn-secondary text-xs py-2 px-3.5 border-[#0062E6]/30 text-[#0062E6] font-bold"
+            >
+              <Users className="w-4 h-4" /> Create Team
+            </button>
+            <button
+              type="button"
+              onClick={openCreateProject}
+              className="kairo-btn-primary text-xs py-2 px-3.5"
+            >
+              <Plus className="w-4 h-4" /> Create Project
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Tabs + Filters */}
+      <div className="kairo-card p-4 flex flex-wrap items-center justify-between gap-3">
+        {canManage && (
+          <div className="flex gap-1.5">
+            {[
+              { id: 'projects', label: `Projects (${filteredProjects.length})`, icon: Briefcase },
+              { id: 'teams', label: `Teams (${filteredTeams.length})`, icon: Users },
+            ].map((tb) => {
+              const Icon = tb.icon;
+              return (
+                <button
+                  key={tb.id}
+                  type="button"
+                  onClick={() => setActiveTab(tb.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                    activeTab === tb.id
+                      ? 'bg-[#0062E6] text-white shadow-sm'
+                      : 'bg-[#F4F8FD] text-[#475D7D] hover:text-[#07152E]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" /> {tb.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 justify-end min-w-[260px]">
+          <div className="relative flex-1 min-w-[190px] max-w-xs">
+            <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              className="kairo-input pl-9 py-2 text-xs"
+              placeholder="Search project, team, or intern..."
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+            />
+          </div>
           {canManage && (
-            <>
-              <button
-                type="button"
-                onClick={() => downloadFile('/reports/projects?format=xlsx', 'KairoEdge_Projects_Report.xlsx')}
-                className="kairo-btn-secondary text-xs"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-600" /> Excel
-              </button>
-              <button
-                type="button"
-                onClick={() => downloadFile('/reports/projects?format=pdf', 'KairoEdge_Projects_Report.pdf')}
-                className="kairo-btn-secondary text-xs"
-              >
-                <Download className="w-3.5 h-3.5 text-[#0062E6]" /> PDF Report
-              </button>
-              <button type="button" onClick={openCreateModal} className="kairo-btn-primary text-xs">
-                <Plus className="w-4 h-4" /> Create Project Team
-              </button>
-            </>
+            <div className="w-48">
+              <CustomSelect
+                compact
+                value={filterBatch}
+                onChange={(v) => setFilterBatch(v)}
+                placeholder="All Internships"
+                icon={FolderKanban}
+                options={[
+                  { value: '', label: 'All Internships' },
+                  ...batches.map((b) => ({ value: String(b.id), label: b.name })),
+                ]}
+              />
+            </div>
+          )}
+          {activeTab === 'projects' && (
+            <div className="w-40">
+              <CustomSelect
+                compact
+                value={filterStatus}
+                onChange={(v) => setFilterStatus(v)}
+                placeholder="All Statuses"
+                options={[
+                  { value: '', label: 'All Statuses' },
+                  ...PROJECT_STATUSES.map((s) => ({ value: s, label: s })),
+                ]}
+              />
+            </div>
           )}
         </div>
       </div>
 
-      <div className="kairo-card p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            className="kairo-input pl-9"
-            placeholder="Search project, internship, domain, or team member..."
-            value={localSearch}
-            onChange={(e) => setLocalSearch(e.target.value)}
+      {/* Content Area */}
+      {activeTab === 'teams' && canManage ? (
+        filteredTeams.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="No teams created yet"
+            description='Click "Create Team", select an Internship, and pick interns to form a project squad.'
           />
-        </div>
-        {canManage && (
-          <select
-            className="kairo-input w-auto"
-            value={filterBatch}
-            onChange={(e) => setFilterBatch(e.target.value)}
-          >
-            <option value="">All Internships</option>
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <select
-          className="kairo-input w-auto"
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-        >
-          <option value="">All Statuses</option>
-          {PROJECT_STATUSES.map((st) => (
-            <option key={st} value={st}>
-              {st}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {filteredProjects.length === 0 ? (
-        <EmptyState
-          icon={Briefcase}
-          title="No project teams found"
-          description={
-            canManage
-              ? 'Click "Create Project Team" above to form a team and assign interns.'
-              : 'You have not been assigned to a project team yet.'
-          }
-        />
-      ) : (
-        <div className="grid md:grid-cols-2 gap-4">
-          {projPag.pagedItems.map((p) => {
-            const leader = (p.members || []).find((m) => m.is_leader);
-            return (
-              <div key={p.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
+        ) : (
+          <>
+            <div className="grid md:grid-cols-2 gap-4">
+              {teamPag.pagedItems.map((t) => {
+                const leader = (t.members || []).find((m) => m.is_leader);
+                return (
+                  <div key={t.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
                     <div>
-                      <h3 className="font-display font-bold text-base text-[#07152E]">{p.title}</h3>
-                      <p className="text-xs font-semibold text-[#0062E6] mt-0.5">
-                        {p.batch_name || 'General'}
-                        {p.domain_name ? ` • ${p.domain_name}` : ''}
-                      </p>
-                    </div>
-                    <StatusBadge status={p.status} />
-                  </div>
-
-                  {p.description && (
-                    <p className="text-xs text-[#475D7D] mt-2 leading-relaxed">{p.description}</p>
-                  )}
-
-                  <div className="mt-3 flex flex-wrap gap-3 text-xs text-[#475D7D]">
-                    {p.deadline && (
-                      <span>
-                        Deadline: <strong className="text-[#07152E]">{p.deadline}</strong>
-                      </span>
-                    )}
-                    <span>
-                      Team Size: <strong className="text-[#07152E]">{p.members?.length || 0}</strong>
-                    </span>
-                    {leader && (
-                      <span className="inline-flex items-center gap-1 text-amber-700 font-semibold">
-                        <Crown className="w-3.5 h-3.5" /> Leader: {leader.name}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-blue-600/10 space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#475D7D]">
-                      Team Roster
-                    </p>
-                    {(!p.members || p.members.length === 0) ? (
-                      <p className="text-xs text-slate-400">No members assigned yet.</p>
-                    ) : (
-                      <div className="grid sm:grid-cols-2 gap-2">
-                        {p.members.map((m) => (
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="font-display font-bold text-base text-[#07152E]">{t.name}</h3>
+                          <p className="text-xs font-semibold text-[#0062E6] mt-0.5">
+                            Internship: {t.batch_name || 'General'}
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-[#EFF6FF] text-[#0062E6] text-xs font-bold">
+                          {t.members?.length || 0} Members
+                        </span>
+                      </div>
+                      {t.description && (
+                        <p className="text-xs text-[#475D7D] mt-2 leading-relaxed">{t.description}</p>
+                      )}
+                      {leader && (
+                        <p className="mt-2 inline-flex items-center gap-1 text-xs text-amber-700 font-semibold">
+                          <Crown className="w-3.5 h-3.5" /> Team Leader: {leader.name}
+                        </p>
+                      )}
+                      <div className="mt-3 pt-3 border-t border-blue-600/10 grid sm:grid-cols-2 gap-2">
+                        {(t.members || []).map((m) => (
                           <div
                             key={m.student_id}
-                            className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                            className={`px-3 py-2 rounded-xl border text-xs ${
                               m.is_leader
                                 ? 'bg-amber-50/70 border-amber-200'
                                 : 'bg-[#F4F8FD] border-blue-600/10'
                             }`}
                           >
-                            <div className="min-w-0">
-                              <p className="font-bold text-[#07152E] truncate flex items-center gap-1">
-                                {m.is_leader ? <Crown className="w-3.5 h-3.5 text-amber-600 shrink-0" /> : null}
-                                {m.name}
-                              </p>
-                              <p className="text-[11px] text-[#475D7D] truncate">
-                                {m.role_title || (m.is_leader ? 'Team Leader' : 'Member')}
-                              </p>
-                            </div>
-                            {m.is_leader && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
-                                LEAD
-                              </span>
-                            )}
+                            <p className="font-bold text-[#07152E] truncate flex items-center gap-1">
+                              {m.is_leader && <Crown className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+                              {m.name}
+                            </p>
+                            <p className="text-[11px] text-[#475D7D] truncate">
+                              {m.domain_name || 'Intern'}
+                              {m.role_title ? ` • ${m.role_title}` : ''}
+                            </p>
                           </div>
                         ))}
                       </div>
-                    )}
-                  </div>
-                </div>
+                    </div>
 
-                {canManage && (
-                  <div className="flex items-center justify-end gap-2 pt-3 border-t border-blue-600/10">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(p)}
-                      className="kairo-btn-secondary text-xs py-1.5 px-3"
-                    >
-                      <Edit3 className="w-3.5 h-3.5 text-[#0062E6]" /> Manage Team
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(p)}
-                      className="p-2 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
-                      title="Move Project to Recycle Bin"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center justify-end gap-2 pt-3 border-t border-blue-600/10">
+                      <button
+                        type="button"
+                        onClick={() => openEditTeam(t)}
+                        className="kairo-btn-secondary text-xs py-1.5 px-3"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-[#0062E6]" /> Edit Team
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTeam(t)}
+                        className="p-2 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                        title="Move Team to Recycle Bin"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+            <div className="kairo-card px-5 py-2">
+              <Pagination
+                page={teamPag.page}
+                totalPages={teamPag.totalPages}
+                totalItems={teamPag.totalItems}
+                pageSize={teamPag.pageSize}
+                onPageChange={teamPag.setPage}
+                onPageSizeChange={teamPag.setPageSize}
+              />
+            </div>
+          </>
+        )
+      ) : filteredProjects.length === 0 ? (
+        <EmptyState
+          icon={Briefcase}
+          title="No projects assigned yet"
+          description={
+            canManage
+              ? 'First click "Create Team" for an Internship, then click "Create Project" to assign a team.'
+              : 'You have not been assigned to a project team yet.'
+          }
+        />
+      ) : (
+        <>
+          <div className="grid md:grid-cols-2 gap-4">
+            {projPag.pagedItems.map((p) => {
+              const leader = (p.members || []).find((m) => m.is_leader);
+              return (
+                <div key={p.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-display font-bold text-base text-[#07152E]">{p.title}</h3>
+                        <p className="text-xs font-semibold text-[#0062E6] mt-0.5">
+                          {p.batch_name || 'Internship'}
+                          {p.team_name ? ` • Team: ${p.team_name}` : ''}
+                        </p>
+                      </div>
+                      <StatusBadge status={p.status} />
+                    </div>
+
+                    {p.description && (
+                      <p className="text-xs text-[#475D7D] mt-2 leading-relaxed">{p.description}</p>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap gap-3 text-xs text-[#475D7D]">
+                      {p.deadline && (
+                        <span>
+                          Deadline: <strong className="text-[#07152E]">{p.deadline}</strong>
+                        </span>
+                      )}
+                      <span>
+                        Members: <strong className="text-[#07152E]">{p.members?.length || 0}</strong>
+                      </span>
+                      {leader && (
+                        <span className="inline-flex items-center gap-1 text-amber-700 font-semibold">
+                          <Crown className="w-3.5 h-3.5" /> Leader: {leader.name}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-blue-600/10 space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#475D7D]">
+                        Assigned Team Members
+                      </p>
+                      {(!p.members || p.members.length === 0) ? (
+                        <p className="text-xs text-slate-400">No members in assigned team.</p>
+                      ) : (
+                        <div className="grid sm:grid-cols-2 gap-2">
+                          {p.members.map((m) => (
+                            <div
+                              key={m.student_id}
+                              className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                                m.is_leader
+                                  ? 'bg-amber-50/70 border-amber-200'
+                                  : 'bg-[#F4F8FD] border-blue-600/10'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="font-bold text-[#07152E] truncate flex items-center gap-1">
+                                  {m.is_leader && <Crown className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+                                  {m.name}
+                                </p>
+                                <p className="text-[11px] text-[#475D7D] truncate">
+                                  {m.domain_name || 'Intern'}
+                                  {m.role_title ? ` • ${m.role_title}` : ''}
+                                </p>
+                              </div>
+                              {m.is_leader && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
+                                  LEAD
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {canManage && (
+                    <div className="flex items-center justify-end gap-2 pt-3 border-t border-blue-600/10">
+                      <button
+                        type="button"
+                        onClick={() => openEditProject(p)}
+                        className="kairo-btn-secondary text-xs py-1.5 px-3"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-[#0062E6]" /> Edit Project
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProject(p)}
+                        className="p-2 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                        title="Move Project to Recycle Bin"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="kairo-card px-5 py-2">
+            <Pagination
+              page={projPag.page}
+              totalPages={projPag.totalPages}
+              totalItems={projPag.totalItems}
+              pageSize={projPag.pageSize}
+              onPageChange={projPag.setPage}
+              onPageSizeChange={projPag.setPageSize}
+            />
+          </div>
+        </>
       )}
 
-      <div className="kairo-card px-5 py-2">
-        <Pagination
-          page={projPag.page}
-          totalPages={projPag.totalPages}
-          totalItems={projPag.totalItems}
-          pageSize={projPag.pageSize}
-          onPageChange={projPag.setPage}
-          onPageSizeChange={projPag.setPageSize}
-        />
-      </div>
-
-      {/* Create / Edit Project Team Modal */}
+      {/* Modal 1: Create / Edit Team (Select Internship -> Student List) */}
       <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editing ? `Edit Project: ${editing.title}` : 'Create Project & Assign Team'}
+        open={teamModalOpen}
+        onClose={() => setTeamModalOpen(false)}
+        title={editingTeam ? `Edit Team: ${editingTeam.name}` : 'Create Team from Internship'}
+        subtitle="Select an internship to load enrolled students, then assign roles & Team Leader (optional)"
         size="lg"
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={handleSaveTeam} className="space-y-4">
+          {errorBanner && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+              {errorBanner}
+            </div>
+          )}
+
           <div className="grid sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2">
-              <label className="kairo-label">Project Title *</label>
+            <div>
+              <label className="kairo-label">Select Internship *</label>
+              <CustomSelect
+                value={teamForm.batch_id}
+                onChange={(val) =>
+                  setTeamForm({ ...teamForm, batch_id: val, members: [] })
+                }
+                searchable={batches.length > 5}
+                placeholder="Choose Internship..."
+                icon={FolderKanban}
+                options={batches.map((b) => ({
+                  value: String(b.id),
+                  label: b.name,
+                  badge: b.type,
+                }))}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">Team Name *</label>
               <input
                 type="text"
                 required
-                placeholder="e.g. KairoEdge CRM Automation Suite"
+                placeholder="e.g. Team Alpha / Cloud Squad"
                 className="kairo-input"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                value={teamForm.name}
+                onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })}
               />
-            </div>
-
-            <div>
-              <label className="kairo-label">Internship / Batch</label>
-              <select
-                className="kairo-input"
-                value={form.batch_id}
-                onChange={(e) => {
-                  const b = batches.find((x) => String(x.id) === e.target.value);
-                  setForm({
-                    ...form,
-                    batch_id: e.target.value,
-                    domain_id: b?.domain_id ? String(b.domain_id) : form.domain_id,
-                    members: [],
-                  });
-                }}
-              >
-                <option value="">— General / Cross-Internship —</option>
-                {batches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} ({b.type})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="kairo-label">Domain</label>
-              <select
-                className="kairo-input"
-                value={form.domain_id}
-                onChange={(e) => setForm({ ...form, domain_id: e.target.value })}
-              >
-                <option value="">— Optional Domain —</option>
-                {modalDomainOptions.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="kairo-label">Deadline</label>
-              <input
-                type="date"
-                className="kairo-input"
-                value={form.deadline}
-                onChange={(e) => setForm({ ...form, deadline: e.target.value })}
-              />
-            </div>
-
-            <div>
-              <label className="kairo-label">Status</label>
-              <select
-                className="kairo-input"
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value })}
-              >
-                {PROJECT_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
 
           <div>
-            <label className="kairo-label">Description / Scope</label>
-            <textarea
-              rows={2}
+            <label className="kairo-label">Team Notes (Optional)</label>
+            <input
+              type="text"
+              placeholder="Brief note about team focus or sprint track..."
               className="kairo-input"
-              placeholder="Deliverables, repository guidelines, sprint expectations..."
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              value={teamForm.description}
+              onChange={(e) => setTeamForm({ ...teamForm, description: e.target.value })}
             />
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="kairo-label mb-0">
-                Assign Students ({form.members.length} selected — Role &amp; Team Leader optional)
-              </label>
-            </div>
-            <div className="max-h-60 overflow-y-auto rounded-xl border border-blue-600/15 bg-[#F4F8FD]/70 p-2.5 space-y-2">
-              {eligibleStudents.length === 0 ? (
+            <label className="kairo-label mb-0">
+              Select Students ({teamForm.members.length} selected — Student domains shown automatically)
+            </label>
+            <div className="max-h-64 overflow-y-auto rounded-xl border border-blue-600/15 bg-[#F4F8FD]/70 p-2.5 space-y-2">
+              {!teamForm.batch_id ? (
+                <p className="text-xs text-[#475D7D] p-2">Select an Internship above to load its students.</p>
+              ) : studentsForTeamBatch.length === 0 ? (
                 <p className="text-xs text-[#475D7D] p-2">
-                  No approved/active students found for this internship filter.
+                  No approved/active students enrolled in this internship yet.
                 </p>
               ) : (
-                eligibleStudents.map((s) => {
-                  const memberEntry = form.members.find((m) => m.student_id === s.id);
+                studentsForTeamBatch.map((s) => {
+                  const memberEntry = teamForm.members.find((m) => m.student_id === s.id);
                   const isChecked = Boolean(memberEntry);
                   return (
                     <div
@@ -567,12 +746,12 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
                         <input
                           type="checkbox"
                           checked={isChecked}
-                          onChange={() => toggleMember(s.id)}
+                          onChange={() => toggleTeamMember(s.id)}
                         />
                         <div>
                           <p className="text-xs font-bold text-[#07152E]">{s.name}</p>
-                          <p className="text-[11px] text-[#475D7D]">
-                            {s.domain_name || s.preferred_domain_name || s.college}
+                          <p className="text-[11px] text-[#0062E6] font-semibold">
+                            {s.domain_name || s.preferred_domain_name || 'Domain Unset'}
                           </p>
                         </div>
                       </label>
@@ -585,7 +764,7 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
                             className="kairo-input py-1.5 px-2.5 text-xs w-44"
                             value={memberEntry.role_title || ''}
                             onChange={(e) =>
-                              updateMemberField(s.id, 'role_title', e.target.value)
+                              updateTeamMemberField(s.id, 'role_title', e.target.value)
                             }
                           />
                           <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold cursor-pointer">
@@ -593,7 +772,7 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
                               type="checkbox"
                               checked={Boolean(memberEntry.is_leader)}
                               onChange={(e) =>
-                                updateMemberField(s.id, 'is_leader', e.target.checked)
+                                updateTeamMemberField(s.id, 'is_leader', e.target.checked)
                               }
                             />
                             <Crown className="w-3.5 h-3.5" /> Team Leader
@@ -610,13 +789,170 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setModalOpen(false)}
+              onClick={() => setTeamModalOpen(false)}
               className="kairo-btn-secondary text-xs"
             >
               Cancel
             </button>
             <button type="submit" className="kairo-btn-primary text-xs">
-              {editing ? 'Save Project Team' : 'Create Project & Assign'}
+              {editingTeam ? 'Save Team Changes' : 'Create Team'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal 2: Create / Edit Project (Project Name + Internship -> Teams List -> Assign) */}
+      <Modal
+        open={projectModalOpen}
+        onClose={() => setProjectModalOpen(false)}
+        title={editingProject ? `Edit Project: ${editingProject.title}` : 'Create Project & Assign Team'}
+        subtitle="Enter Project Name, choose Internship, and assign a created Team"
+        size="lg"
+      >
+        <form onSubmit={handleSaveProject} className="space-y-4">
+          {errorBanner && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+              {errorBanner}
+            </div>
+          )}
+
+          <div>
+            <label className="kairo-label">Project Name *</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. KairoEdge CRM Automation Suite"
+              className="kairo-input"
+              value={projForm.title}
+              onChange={(e) => setProjForm({ ...projForm, title: e.target.value })}
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="kairo-label">Select Internship *</label>
+              <CustomSelect
+                value={projForm.batch_id}
+                onChange={(val) => {
+                  const firstT = teams.find((t) => String(t.batch_id) === String(val));
+                  setProjForm({
+                    ...projForm,
+                    batch_id: val,
+                    team_id: firstT ? String(firstT.id) : '',
+                  });
+                }}
+                searchable={batches.length > 5}
+                placeholder="Choose Internship..."
+                icon={FolderKanban}
+                options={batches.map((b) => ({
+                  value: String(b.id),
+                  label: b.name,
+                  badge: b.type,
+                }))}
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="kairo-label mb-0">Assign Team *</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectModalOpen(false);
+                    openCreateTeam(projForm.batch_id);
+                  }}
+                  className="text-[11px] font-bold text-[#0062E6] hover:underline"
+                >
+                  + New Team
+                </button>
+              </div>
+              <CustomSelect
+                value={projForm.team_id}
+                onChange={(val) => setProjForm({ ...projForm, team_id: val })}
+                placeholder={
+                  teamsForProjectBatch.length
+                    ? 'Select a Team...'
+                    : 'No teams created in this Internship'
+                }
+                icon={Users}
+                options={teamsForProjectBatch.map((t) => {
+                  const lead = (t.members || []).find((m) => m.is_leader);
+                  return {
+                    value: String(t.id),
+                    label: t.name,
+                    sublabel: lead ? `Leader: ${lead.name}` : 'No leader set',
+                    badge: `${t.members?.length || 0} members`,
+                  };
+                })}
+              />
+            </div>
+          </div>
+
+          {selectedTeamPreview && (
+            <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/15 space-y-2">
+              <p className="text-xs font-bold text-[#07152E]">
+                Selected Team Preview: {selectedTeamPreview.name} ({selectedTeamPreview.members?.length || 0} members)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(selectedTeamPreview.members || []).map((m) => (
+                  <span
+                    key={m.student_id}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                      m.is_leader
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-white text-[#07152E] border-blue-600/15'
+                    }`}
+                  >
+                    {m.is_leader && <Crown className="w-3 h-3 text-amber-600" />}
+                    {m.name} ({m.domain_name || 'Intern'}
+                    {m.role_title ? ` • ${m.role_title}` : ''})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="kairo-label">Deadline</label>
+              <input
+                type="date"
+                className="kairo-input"
+                value={projForm.deadline}
+                onChange={(e) => setProjForm({ ...projForm, deadline: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">Status</label>
+              <CustomSelect
+                value={projForm.status}
+                onChange={(val) => setProjForm({ ...projForm, status: val })}
+                options={PROJECT_STATUSES.map((s) => ({ value: s, label: s }))}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="kairo-label">Description / Scope (Optional)</label>
+            <textarea
+              rows={2}
+              className="kairo-input"
+              placeholder="Project goals, deliverables, sprint plan..."
+              value={projForm.description}
+              onChange={(e) => setProjForm({ ...projForm, description: e.target.value })}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setProjectModalOpen(false)}
+              className="kairo-btn-secondary text-xs"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="kairo-btn-primary text-xs">
+              {editingProject ? 'Update Project' : 'Create & Assign Project'}
             </button>
           </div>
         </form>

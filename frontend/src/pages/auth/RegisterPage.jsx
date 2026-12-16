@@ -5,22 +5,23 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   FileBadge2,
   FolderKanban,
   GraduationCap,
+  Layers,
   Lock,
   Mail,
   Phone,
-  Search,
   Sparkles,
   Upload,
   User,
 } from 'lucide-react';
-import toast from 'react-hot-toast';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { CustomSelect } from '../../components/ui/Components';
 import { ALL_COLLEGES } from '../../data/colleges';
 
 const COURSES = ['B.E', 'B.Tech', 'BCA', 'MCA', 'BSc IT', 'Diploma', 'Other'];
@@ -33,6 +34,7 @@ export default function RegisterPage() {
   const navigate = useNavigate();
 
   const [domains, setDomains] = useState([]);
+  const [collegeList, setCollegeList] = useState(ALL_COLLEGES);
   const [openBatches, setOpenBatches] = useState([]);
   const [showPwd, setShowPwd] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -40,7 +42,6 @@ export default function RegisterPage() {
   const [regSuccess, setRegSuccess] = useState(false);
 
   const [collegeCity, setCollegeCity] = useState('All');
-  const [collegeQuery, setCollegeQuery] = useState('');
   const [selectedCollegeOption, setSelectedCollegeOption] = useState('');
   const [customCollege, setCustomCollege] = useState('');
 
@@ -79,8 +80,10 @@ export default function RegisterPage() {
       .then((res) => {
         const list = res.data.domains || [];
         const batches = res.data.openBatches || [];
+        const cols = res.data.colleges || [];
         setDomains(list);
         setOpenBatches(batches);
+        if (cols.length) setCollegeList(cols);
         if (list.length && !regForm.preferred_domain_id) {
           setRegForm((prev) => ({ ...prev, preferred_domain_id: String(list[0].id) }));
         }
@@ -88,14 +91,14 @@ export default function RegisterPage() {
       .catch(() => {});
   }, []);
 
+  const collegeCities = useMemo(() => {
+    const unique = Array.from(new Set(collegeList.map((c) => c.city).filter(Boolean)));
+    return ['All', ...unique];
+  }, [collegeList]);
+
   const filteredColleges = useMemo(() => {
-    const q = collegeQuery.trim().toLowerCase();
-    return ALL_COLLEGES.filter((c) => {
-      if (collegeCity !== 'All' && c.city !== collegeCity) return false;
-      if (q && !c.name.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [collegeCity, collegeQuery]);
+    return collegeList.filter((c) => collegeCity === 'All' || c.city === collegeCity);
+  }, [collegeList, collegeCity]);
 
   const selectedBatch = useMemo(
     () => openBatches.find((b) => String(b.id) === String(regForm.requested_batch_id)) || null,
@@ -113,13 +116,14 @@ export default function RegisterPage() {
     }
     const chosen = openBatches.find((b) => String(b.id) === String(batchId));
     if (chosen) {
-      const firstDomId = chosen.domains?.[0]?.id || chosen.domain_id;
+      const doms = chosen.domains?.length ? chosen.domains : chosen.domain_id ? [{ id: chosen.domain_id }] : [];
+      const firstDomId = doms[0]?.id;
       setRegForm((prev) => ({
         ...prev,
         requested_batch_id: String(chosen.id),
         internship_type: chosen.type,
         duration_label: chosen.duration_label || `${chosen.duration_months} Months`,
-        preferred_domain_id: firstDomId ? String(firstDomId) : prev.preferred_domain_id,
+        preferred_domain_id: doms.length === 1 && firstDomId ? String(firstDomId) : firstDomId ? String(firstDomId) : prev.preferred_domain_id,
       }));
     }
   };
@@ -131,16 +135,17 @@ export default function RegisterPage() {
     const finalCollege =
       selectedCollegeOption === 'OTHER' ? customCollege.trim() : selectedCollegeOption.trim();
     if (!finalCollege) {
-      const msg = 'Please select your College / Institute or enter it under Other';
-      setErrorBanner(msg);
-      toast.error(msg);
+      setErrorBanner('Please select your College / Institute or enter it under Other');
+      return;
+    }
+
+    if (!regForm.preferred_domain_id) {
+      setErrorBanner('Please select your preferred internship domain');
       return;
     }
 
     if (regForm.password !== regForm.confirmPassword) {
-      const msg = 'Password and Confirm Password do not match';
-      setErrorBanner(msg);
-      toast.error(msg);
+      setErrorBanner('Password and Confirm Password do not match');
       return;
     }
 
@@ -166,11 +171,8 @@ export default function RegisterPage() {
       await api.post('/auth/register', fd);
       setRegSuccess(true);
       setDocFiles({ aadhaar: null, passport_photo: null, college_id: null });
-      toast.success('Registration submitted for Admin approval!');
     } catch (err) {
-      const msg = err.response?.data?.error || 'Registration failed';
-      setErrorBanner(msg);
-      toast.error(msg);
+      setErrorBanner(err.response?.data?.error || 'Registration failed');
     } finally {
       setSubmitting(false);
     }
@@ -276,31 +278,60 @@ export default function RegisterPage() {
               </div>
             ) : (
               <form onSubmit={handleRegister} className="space-y-6">
-                {/* Step 1: Internship Program */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-[#EFF6FF]/80 border border-blue-200 space-y-2">
-                  <label className="kairo-label text-[#0062E6] flex items-center gap-1.5 mb-1">
-                    <FolderKanban className="w-4 h-4" />
-                    1. Select Internship Program / Track
-                  </label>
-                  <select
-                    className="kairo-input bg-white"
-                    value={regForm.requested_batch_id}
-                    onChange={(e) => handleBatchSelect(e.target.value)}
-                  >
-                    <option value="">
-                      — General Track (Choose Track, Duration &amp; Domain Below) —
-                    </option>
-                    {openBatches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name} — {b.domain_names || b.domain_name} | {b.type} (
-                        {b.duration_label || `${b.duration_months} Months`}) • Starts {b.start_date}
-                      </option>
-                    ))}
-                  </select>
+                {/* Step 1: Select Internship Program THEN Choose Preferred Domain */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#EFF6FF]/85 border border-blue-200 space-y-4">
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="kairo-label text-[#0062E6] flex items-center gap-1.5 mb-1.5">
+                        <FolderKanban className="w-4 h-4" />
+                        1. Select Internship Program *
+                      </label>
+                      <CustomSelect
+                        value={regForm.requested_batch_id}
+                        onChange={(val) => handleBatchSelect(val)}
+                        searchable={openBatches.length > 5}
+                        searchPlaceholder="Search open internships..."
+                        icon={FolderKanban}
+                        options={[
+                          {
+                            value: '',
+                            label: 'General / Custom Track',
+                            sublabel: 'Pick Track Type, Duration & Domain below',
+                          },
+                          ...openBatches.map((b) => ({
+                            value: String(b.id),
+                            label: b.name,
+                            sublabel: `${b.domain_names || b.domain_name || 'Multi-Domain'} • Starts ${b.start_date}`,
+                            badge: `${b.type} • ${b.duration_label || `${b.duration_months}M`}`,
+                          })),
+                        ]}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="kairo-label text-[#0062E6] flex items-center gap-1.5 mb-1.5">
+                        <Layers className="w-4 h-4" />
+                        Choose Preferred Domain *
+                      </label>
+                      <CustomSelect
+                        value={regForm.preferred_domain_id}
+                        onChange={(val) => setRegForm({ ...regForm, preferred_domain_id: val })}
+                        searchable={availableDomains.length > 6}
+                        searchPlaceholder="Search technology domain..."
+                        icon={Layers}
+                        placeholder="Select your domain..."
+                        options={availableDomains.map((d) => ({
+                          value: String(d.id),
+                          label: d.name,
+                          sublabel: selectedBatch ? `Included in ${selectedBatch.name}` : undefined,
+                        }))}
+                      />
+                    </div>
+                  </div>
                   <p className="text-[11px] text-[#475D7D]">
-                    {openBatches.length > 0
-                      ? 'Choose an active internship cohort to auto-fill your track, duration, and domain, or keep General Track to select manually below.'
-                      : 'Choose your internship type, duration, and preferred technology domain in Section 3 below.'}
+                    {selectedBatch
+                      ? `Selected "${selectedBatch.name}" (${selectedBatch.type}, ${selectedBatch.duration_label || `${selectedBatch.duration_months} Months`}). Choose the domain you want from this internship's available tracks.`
+                      : 'First select an active Internship above, then pick the domain you want to pursue inside it.'}
                   </p>
                 </div>
 
@@ -369,10 +400,10 @@ export default function RegisterPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="kairo-label mb-0 flex items-center gap-1.5">
                         <Building2 className="w-3.5 h-3.5 text-[#0062E6]" />
-                        College / Institute (Pune &amp; Ahilyanagar) *
+                        College / Institute ({filteredColleges.length} listed) *
                       </label>
-                      <div className="flex gap-1">
-                        {['All', 'Pune', 'Ahilyanagar'].map((city) => (
+                      <div className="flex flex-wrap gap-1">
+                        {collegeCities.map((city) => (
                           <button
                             key={city}
                             type="button"
@@ -389,35 +420,27 @@ export default function RegisterPage() {
                       </div>
                     </div>
 
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      <div className="relative">
-                        <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          placeholder="Filter by college name (COEP, PICT, Sanjivani)..."
-                          className="kairo-input pl-9 text-xs py-2.5 bg-white"
-                          value={collegeQuery}
-                          onChange={(e) => setCollegeQuery(e.target.value)}
-                        />
-                      </div>
-
-                      <select
-                        required
-                        className="kairo-input bg-white"
-                        value={selectedCollegeOption}
-                        onChange={(e) => setSelectedCollegeOption(e.target.value)}
-                      >
-                        <option value="">
-                          — Select College ({filteredColleges.length} found) —
-                        </option>
-                        {filteredColleges.map((c) => (
-                          <option key={c.name} value={c.name}>
-                            [{c.city}] {c.name}
-                          </option>
-                        ))}
-                        <option value="OTHER">Other (Enter College Name Manually)</option>
-                      </select>
-                    </div>
+                    <CustomSelect
+                      value={selectedCollegeOption}
+                      onChange={(val) => setSelectedCollegeOption(val)}
+                      searchable
+                      searchPlaceholder="Search college (e.g. COEP, PICT, Sanjivani)..."
+                      placeholder={`Select your college (${filteredColleges.length} available)...`}
+                      icon={Building2}
+                      options={[
+                        ...filteredColleges.map((c) => ({
+                          value: c.name,
+                          label: c.name,
+                          badge: c.city,
+                        })),
+                        {
+                          value: 'OTHER',
+                          label: 'Other (Enter College Name Manually)',
+                          sublabel: 'Type your college name if not listed above',
+                          badge: 'Custom',
+                        },
+                      ]}
+                    />
 
                     {selectedCollegeOption === 'OTHER' && (
                       <div className="p-3.5 rounded-xl bg-white border-2 border-[#0062E6]/35 shadow-sm">
@@ -439,92 +462,39 @@ export default function RegisterPage() {
                   <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
                       <label className="kairo-label">Course / Stream *</label>
-                      <select
-                        className="kairo-input"
+                      <CustomSelect
                         value={regForm.course}
-                        onChange={(e) => setRegForm({ ...regForm, course: e.target.value })}
-                      >
-                        {COURSES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setRegForm({ ...regForm, course: val })}
+                        options={COURSES.map((c) => ({ value: c, label: c }))}
+                      />
                     </div>
                     <div>
                       <label className="kairo-label">Academic Year *</label>
-                      <select
-                        className="kairo-input"
+                      <CustomSelect
                         value={regForm.year}
-                        onChange={(e) => setRegForm({ ...regForm, year: e.target.value })}
-                      >
-                        {YEARS.map((y) => (
-                          <option key={y} value={y}>
-                            {y}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setRegForm({ ...regForm, year: val })}
+                        options={YEARS.map((y) => ({ value: y, label: y }))}
+                      />
                     </div>
                     <div>
                       <label className="kairo-label">Internship Type *</label>
-                      <select
-                        className="kairo-input"
+                      <CustomSelect
                         disabled={Boolean(regForm.requested_batch_id)}
                         value={regForm.internship_type}
-                        onChange={(e) =>
-                          setRegForm({ ...regForm, internship_type: e.target.value })
-                        }
-                      >
-                        {TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setRegForm({ ...regForm, internship_type: val })}
+                        options={TYPES.map((t) => ({ value: t, label: t }))}
+                      />
                     </div>
                     <div>
                       <label className="kairo-label">Duration *</label>
-                      <select
-                        className="kairo-input"
+                      <CustomSelect
                         disabled={Boolean(regForm.requested_batch_id)}
                         value={regForm.duration_label}
-                        onChange={(e) =>
-                          setRegForm({ ...regForm, duration_label: e.target.value })
-                        }
-                      >
-                        {DURATIONS.map((d) => (
-                          <option key={d} value={d}>
-                            {d}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setRegForm({ ...regForm, duration_label: val })}
+                        options={DURATIONS.map((d) => ({ value: d, label: d }))}
+                        icon={Clock}
+                      />
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="kairo-label">
-                      Preferred Domain *{' '}
-                      {selectedBatch?.domains?.length > 1 && (
-                        <span className="text-[#0062E6] font-normal">
-                          (Select 1 of {selectedBatch.domains.length} domains in {selectedBatch.name})
-                        </span>
-                      )}
-                    </label>
-                    <select
-                      required
-                      disabled={Boolean(regForm.requested_batch_id) && availableDomains.length <= 1}
-                      className="kairo-input"
-                      value={regForm.preferred_domain_id}
-                      onChange={(e) =>
-                        setRegForm({ ...regForm, preferred_domain_id: e.target.value })
-                      }
-                    >
-                      {availableDomains.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
                   </div>
                 </div>
 

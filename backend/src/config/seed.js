@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const { initSchema } = require('./schema');
 const { getPool } = require('./db');
 const { DEFAULT_TEACHER_PERMISSIONS } = require('../utils/helpers');
+const { DEFAULT_COLLEGES } = require('./collegesSeed');
 
 const DEFAULT_DOMAINS = [
   ['Full Stack Development', 'End-to-end web engineering with modern frontend, backend, and SQL/NoSQL databases'],
@@ -62,6 +63,17 @@ async function seedDatabase() {
   await pool.query(
     'INSERT IGNORE INTO batch_domains (batch_id, domain_id) SELECT id, domain_id FROM batches WHERE domain_id IS NOT NULL'
   );
+
+  // Backfill Pune & Ahilyanagar Colleges directory if empty
+  const [[{ clgCount }]] = await pool.query('SELECT COUNT(*) AS clgCount FROM colleges');
+  if (clgCount === 0) {
+    for (const clg of DEFAULT_COLLEGES) {
+      await pool.query(
+        'INSERT IGNORE INTO colleges (name, city, active) VALUES (?, ?, 1)',
+        [clg.name, clg.city]
+      );
+    }
+  }
 
   const [[{ userCount }]] = await pool.query('SELECT COUNT(*) AS userCount FROM users');
   if (userCount > 0) {

@@ -6,10 +6,12 @@ const ENTITY_TABLES = {
   teacher: 'users',
   internship: 'batches',
   domain: 'domains',
+  college: 'colleges',
   task: 'tasks',
   announcement: 'announcements',
   letter: 'letters',
   support: 'support_queries',
+  team: 'teams',
   project: 'projects',
 };
 
@@ -37,6 +39,12 @@ async function listRecycleBin(req, res) {
          FROM domains WHERE deleted_at IS NOT NULL`
       );
       for (const d of domains) items.push({ ...d, entity: 'domain', label: 'Domain' });
+
+      const colleges = await query(
+        `SELECT id, name AS title, CONCAT('City / District: ', city) AS subtitle, deleted_at
+         FROM colleges WHERE deleted_at IS NOT NULL`
+      );
+      for (const c of colleges) items.push({ ...c, entity: 'college', label: 'College' });
 
       const anns = await query(
         `SELECT id, title, LEFT(message, 120) AS subtitle, deleted_at
@@ -90,6 +98,16 @@ async function listRecycleBin(req, res) {
     const projects = await query(projSql, isTeacher ? [req.user.id, req.user.id] : []);
     for (const pj of projects) items.push({ ...pj, entity: 'project', label: 'Project' });
 
+    // Teams
+    const teamSql = isTeacher
+      ? `SELECT tm.id, tm.name AS title, CONCAT('Internship: ', COALESCE(b.name, 'General')) AS subtitle, tm.deleted_at
+         FROM teams tm LEFT JOIN batches b ON b.id = tm.batch_id
+         WHERE tm.deleted_at IS NOT NULL AND (tm.created_by = ? OR b.teacher_id = ?)`
+      : `SELECT tm.id, tm.name AS title, CONCAT('Internship: ', COALESCE(b.name, 'General')) AS subtitle, tm.deleted_at
+         FROM teams tm LEFT JOIN batches b ON b.id = tm.batch_id WHERE tm.deleted_at IS NOT NULL`;
+    const teams = await query(teamSql, isTeacher ? [req.user.id, req.user.id] : []);
+    for (const tm of teams) items.push({ ...tm, entity: 'team', label: 'Team' });
+
     items.sort((a, b) => new Date(b.deleted_at) - new Date(a.deleted_at));
     res.json({ items });
   } catch (err) {
@@ -105,8 +123,8 @@ async function assertPermission(req, entity, id) {
     throw e;
   }
   if (req.user.role === 'teacher') {
-    if (!['task', 'internship', 'project'].includes(entity)) {
-      const e = new Error('Teachers can only restore/purge their own tasks, internships, and projects');
+    if (!['task', 'internship', 'project', 'team'].includes(entity)) {
+      const e = new Error('Teachers can only restore/purge their own tasks, internships, teams, and projects');
       e.statusCode = 403;
       throw e;
     }

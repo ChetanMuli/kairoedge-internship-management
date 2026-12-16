@@ -384,32 +384,32 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
       drawSummaryCard();
     }
 
-    // Lowered Executive Signature Zone (Blank space above each Director's name for real sign + compact QR box)
+    // Lowered Executive Signature Zone (Blank space above each Director's name for real sign + compact QR box clear of corner graphic)
     const sigBaseY = letterheadFile
-      ? Math.min(Math.max(doc.y + 18, 636), 658)
-      : Math.max(doc.y + 24, pageHeight - 165);
+      ? Math.min(Math.max(doc.y + 10, 594), 618)
+      : Math.max(doc.y + 20, pageHeight - 172);
 
     if (qrBuffer) {
-      const qrBoxX = pageWidth - 134;
+      const qrBoxX = pageWidth - 150;
       doc
-        .roundedRect(qrBoxX - 4, sigBaseY, 84, 76, 5)
+        .roundedRect(qrBoxX - 4, sigBaseY + 2, 78, 70, 5)
         .lineWidth(0.6)
         .strokeColor('#CBD5E1')
         .fillAndStroke('#FFFFFF', '#CBD5E1');
-      doc.image(qrBuffer, qrBoxX + 11, sigBaseY + 4, { width: 54 });
+      doc.image(qrBuffer, qrBoxX + 10, sigBaseY + 6, { width: 49 });
       doc
         .font('Helvetica-Bold')
-        .fontSize(6)
+        .fontSize(5.8)
         .fillColor('#07152E')
-        .text(letterRecord.ref_no, qrBoxX - 2, sigBaseY + 59, {
-          width: 80,
+        .text(letterRecord.ref_no, qrBoxX - 2, sigBaseY + 56, {
+          width: 74,
           align: 'center',
         })
         .font('Helvetica')
-        .fontSize(5.5)
+        .fontSize(5.2)
         .fillColor('#475D7D')
-        .text('Scan to verify', qrBoxX - 2, sigBaseY + 67, {
-          width: 80,
+        .text('Scan to verify', qrBoxX - 2, sigBaseY + 63.5, {
+          width: 74,
           align: 'center',
         });
     }

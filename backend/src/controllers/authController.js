@@ -64,8 +64,12 @@ async function getPublicMeta(req, res) {
     const settingsRows = await query(
       'SELECT company_name, tagline, address, email, phone, website, logo_path, qr_verification_enabled FROM company_settings WHERE id = 1'
     );
+    const colleges = await query(
+      'SELECT id, name, city FROM colleges WHERE active = 1 AND deleted_at IS NULL ORDER BY city ASC, name ASC'
+    );
     res.json({
       domains,
+      colleges,
       openBatches,
       durationOptions: DURATION_OPTIONS,
       company: settingsRows[0] || {

@@ -1,6 +1,5 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoadingSpinner } from './components/ui/Components';
 import LoginPage from './pages/auth/LoginPage';
@@ -51,19 +50,6 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Toaster
-          position="top-right"
-          toastOptions={{
-            duration: 3500,
-            style: {
-              borderRadius: '14px',
-              background: '#07152E',
-              color: '#FFFFFF',
-              fontSize: '13px',
-              fontWeight: 500,
-            },
-          }}
-        />
         <Routes>
           <Route path="/" element={<RootRedirect />} />
           <Route path="/login" element={<LoginPage />} />

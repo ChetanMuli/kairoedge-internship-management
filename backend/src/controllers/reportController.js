@@ -372,11 +372,11 @@ async function fetchLetterRegisterReportData(req) {
 async function fetchProjectsReportData(req) {
   const { batch_id, status } = req.query;
   let sql = `
-    SELECT p.title, p.status, p.deadline, b.name AS batch_name, d.name AS domain_name,
-           u.name AS creator_name, p.id
+    SELECT p.title, p.status, p.deadline, p.team_id, b.name AS batch_name,
+           t.name AS team_name, u.name AS creator_name, p.id
     FROM projects p
     LEFT JOIN batches b ON b.id = p.batch_id
-    LEFT JOIN domains d ON d.id = p.domain_id
+    LEFT JOIN teams t ON t.id = p.team_id AND t.deleted_at IS NULL
     LEFT JOIN users u ON u.id = p.created_by
     WHERE p.deleted_at IS NULL
   `;
@@ -396,7 +396,24 @@ async function fetchProjectsReportData(req) {
   sql += ' ORDER BY p.created_at DESC';
   const projects = await query(sql, params);
 
-  const memberMap = {};
+  const teamMemberMap = {};
+  const projectMemberMap = {};
+  const teamIds = [...new Set(projects.map((p) => p.team_id).filter(Boolean))];
+  if (teamIds.length) {
+    const tPh = teamIds.map(() => '?').join(',');
+    const tMembers = await query(
+      `SELECT tm.team_id, tm.role_title, tm.is_leader, st.name
+       FROM team_members tm
+       JOIN users st ON st.id = tm.student_id
+       WHERE tm.team_id IN (${tPh}) AND st.deleted_at IS NULL
+       ORDER BY tm.is_leader DESC, st.name ASC`,
+      teamIds
+    );
+    for (const m of tMembers) {
+      if (!teamMemberMap[m.team_id]) teamMemberMap[m.team_id] = [];
+      teamMemberMap[m.team_id].push(m);
+    }
+  }
   if (projects.length) {
     const ids = projects.map((p) => p.id);
     const placeholders = ids.map(() => '?').join(',');
@@ -409,13 +426,13 @@ async function fetchProjectsReportData(req) {
       ids
     );
     for (const m of members) {
-      if (!memberMap[m.project_id]) memberMap[m.project_id] = [];
-      memberMap[m.project_id].push(m);
+      if (!projectMemberMap[m.project_id]) projectMemberMap[m.project_id] = [];
+      projectMemberMap[m.project_id].push(m);
     }
   }
 
   const rows = projects.map((p) => {
-    const mems = memberMap[p.id] || [];
+    const mems = p.team_id ? teamMemberMap[p.team_id] || [] : projectMemberMap[p.id] || [];
     const leader = mems.find((m) => m.is_leader)?.name || 'Unassigned';
     const teamList = mems
       .map((m) => `${m.name}${m.role_title ? ` (${m.role_title})` : ''}${m.is_leader ? ' [Leader]' : ''}`)
@@ -423,7 +440,7 @@ async function fetchProjectsReportData(req) {
     return {
       title: p.title,
       batch_name: p.batch_name || 'General',
-      domain_name: p.domain_name || '—',
+      team_name: p.team_name || 'Custom Roster',
       leader,
       member_count: mems.length,
       team_members: teamList || '—',
@@ -433,9 +450,9 @@ async function fetchProjectsReportData(req) {
   });
 
   const columns = [
-    { label: 'Project Title', key: 'title', width: 26 },
+    { label: 'Project Name', key: 'title', width: 26 },
     { label: 'Internship', key: 'batch_name', width: 18 },
-    { label: 'Domain', key: 'domain_name', width: 22 },
+    { label: 'Team Name', key: 'team_name', width: 20 },
     { label: 'Team Leader', key: 'leader', width: 20 },
     { label: 'Members', key: 'member_count', width: 10 },
     { label: 'Team Roster & Roles', key: 'team_members', width: 38 },

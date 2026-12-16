@@ -6,6 +6,11 @@ const router = express.Router();
 
 router.use(authenticate);
 
+router.get('/teams', ctrl.listTeams);
+router.post('/teams', authorize('teacher', 'admin', 'super_admin'), ctrl.createTeam);
+router.put('/teams/:id', authorize('teacher', 'admin', 'super_admin'), ctrl.updateTeam);
+router.delete('/teams/:id', authorize('teacher', 'admin', 'super_admin'), ctrl.softDeleteTeam);
+
 router.get('/', ctrl.listProjects);
 router.post('/', authorize('teacher', 'admin', 'super_admin'), ctrl.createProject);
 router.put('/:id', authorize('teacher', 'admin', 'super_admin'), ctrl.updateProject);

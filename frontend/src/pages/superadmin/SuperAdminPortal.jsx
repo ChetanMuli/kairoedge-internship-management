@@ -1,17 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
-  Activity,
   Award,
   Briefcase,
   Building2,
   CalendarCheck,
   ClipboardList,
-  DatabaseBackup,
-  Download,
   FileEdit,
   FileSpreadsheet,
   FolderKanban,
+  GraduationCap,
   Layers,
   LayoutDashboard,
   LifeBuoy,
@@ -19,13 +17,13 @@ import {
   Save,
   ShieldCheck,
   Trash2,
-  Upload,
   UserPlus,
   Users,
 } from 'lucide-react';
+import api from '../../api/client';
 import toast from 'react-hot-toast';
-import api, { downloadFile } from '../../api/client';
 import DashboardLayout from '../../components/layout/DashboardLayout';
+import CollegesView from '../../components/shared/CollegesView';
 import ProfileView from '../../components/shared/ProfileView';
 import ProjectsView from '../../components/shared/ProjectsView';
 import RecycleBinView from '../../components/shared/RecycleBinView';
@@ -34,7 +32,7 @@ import {
   AnnouncementsSection,
   SupportQueriesSection,
 } from '../../components/shared/AnnouncementsAndSupport';
-import { LoadingSpinner, Modal, Pagination, StatusBadge, usePagination } from '../../components/ui/Components';
+import { CustomSelect, LoadingSpinner, Modal, Pagination, StatusBadge, usePagination } from '../../components/ui/Components';
 import {
   AdminBatchesView,
   AdminDomainsAndMentorsView,
@@ -49,11 +47,10 @@ const NAV_ITEMS = [
   { path: '/superadmin/company', label: 'Company & Settings', icon: Building2 },
   { path: '/superadmin/templates', label: 'Letter Templates', icon: FileEdit },
   { path: '/superadmin/staff', label: 'Roles & Staff', icon: ShieldCheck },
-  { path: '/superadmin/audit', label: 'Audit Logs', icon: Activity },
-  { path: '/superadmin/backups', label: 'Backup & Restore', icon: DatabaseBackup },
   { path: '/superadmin/students', label: 'Students', icon: Users },
   { path: '/superadmin/batches', label: 'Internships', icon: FolderKanban },
   { path: '/superadmin/projects', label: 'Projects & Teams', icon: Briefcase },
+  { path: '/superadmin/colleges', label: 'Colleges', icon: GraduationCap },
   { path: '/superadmin/tasks', label: 'Tasks & Verify', icon: ClipboardList },
   { path: '/superadmin/attendance', label: 'Live Attendance', icon: CalendarCheck },
   { path: '/superadmin/domains', label: 'Domains & Mentors', icon: Layers },
@@ -914,7 +911,7 @@ export default function SuperAdminPortal() {
     <DashboardLayout
       navItems={NAV_ITEMS}
       title="Super Admin Governance"
-      subtitle="Full system control: company branding, letter templates, roles, audit trail & backups"
+      subtitle="Full system control: company branding, letter templates, roles, colleges & operations"
       onGlobalSearch={setGlobalSearch}
     >
       <Routes>
@@ -925,11 +922,10 @@ export default function SuperAdminPortal() {
         <Route path="company" element={<CompanySettingsView />} />
         <Route path="templates" element={<LetterTemplatesView />} />
         <Route path="staff" element={<StaffRolesView />} />
-        <Route path="audit" element={<AuditLogsView globalSearch={globalSearch} />} />
-        <Route path="backups" element={<BackupsView />} />
         <Route path="students" element={<AdminStudentsView globalSearch={globalSearch} />} />
         <Route path="batches" element={<AdminBatchesView />} />
         <Route path="projects" element={<ProjectsView role="super_admin" globalSearch={globalSearch} />} />
+        <Route path="colleges" element={<CollegesView />} />
         <Route path="tasks" element={<TasksAndVerifyView />} />
         <Route path="attendance" element={<LiveAttendanceView />} />
         <Route path="domains" element={<AdminDomainsAndMentorsView />} />

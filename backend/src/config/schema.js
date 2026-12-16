@@ -289,12 +289,45 @@ const CREATE_STATEMENTS = [
     CONSTRAINT fk_bd_domain FOREIGN KEY (domain_id) REFERENCES domains(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
+  `CREATE TABLE IF NOT EXISTS colleges (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(255) NOT NULL UNIQUE,
+    city VARCHAR(80) NOT NULL DEFAULT 'Pune',
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    deleted_at DATETIME NULL DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS teams (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(180) NOT NULL,
+    batch_id INT NULL,
+    description TEXT NULL,
+    created_by INT NOT NULL,
+    deleted_at DATETIME NULL DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_team_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL,
+    CONSTRAINT fk_team_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS team_members (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    team_id INT NOT NULL,
+    student_id INT NOT NULL,
+    role_title VARCHAR(100) NULL,
+    is_leader TINYINT(1) NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_team_student (team_id, student_id),
+    CONSTRAINT fk_tm_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
+    CONSTRAINT fk_tm_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
   `CREATE TABLE IF NOT EXISTS projects (
     id INT AUTO_INCREMENT PRIMARY KEY,
     title VARCHAR(200) NOT NULL,
     description TEXT NULL,
     batch_id INT NULL,
     domain_id INT NULL,
+    team_id INT NULL,
     created_by INT NOT NULL,
     deadline DATE NULL,
     status ENUM('Planning','In Progress','Completed','On Hold') NOT NULL DEFAULT 'In Progress',
@@ -318,6 +351,7 @@ const CREATE_STATEMENTS = [
 ];
 
 const MIGRATIONS = [
+  ['projects', 'team_id', 'ALTER TABLE projects ADD COLUMN team_id INT NULL'],
   ['users', 'designation', 'ALTER TABLE users ADD COLUMN designation VARCHAR(150) NULL'],
   ['users', 'department', 'ALTER TABLE users ADD COLUMN department VARCHAR(150) NULL'],
   ['users', 'bio', 'ALTER TABLE users ADD COLUMN bio TEXT NULL'],

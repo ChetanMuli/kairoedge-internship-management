@@ -40,6 +40,7 @@ import StudentDetailModal from '../../components/shared/StudentDetailModal';
 import BatchWorkspaceModal from '../../components/shared/BatchWorkspaceModal';
 import StartPresentyModal from '../../components/shared/StartPresentyModal';
 import {
+  CustomSelect,
   EmptyState,
   LoadingSpinner,
   Modal,
@@ -424,58 +425,69 @@ export function AdminStudentsView({ globalSearch }) {
           value={filters.college}
           onChange={(e) => setFilters({ ...filters, college: e.target.value })}
         />
-        <select
-          className="kairo-input w-auto"
-          value={filters.domain_id}
-          onChange={(e) => setFilters({ ...filters, domain_id: e.target.value })}
-        >
-          <option value="">All Domains</option>
-          {domains.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="kairo-input w-auto"
-          value={filters.internship_type}
-          onChange={(e) => setFilters({ ...filters, internship_type: e.target.value })}
-        >
-          <option value="">All Types</option>
-          <option value="OJT">OJT</option>
-          <option value="College Internship">College Internship</option>
-        </select>
-        <select
-          className="kairo-input w-auto"
-          value={filters.duration_label}
-          onChange={(e) => setFilters({ ...filters, duration_label: e.target.value })}
-        >
-          <option value="">All Durations</option>
-          {DURATIONS.map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </select>
-        <select
-          className="kairo-input w-auto"
-          value={filters.status}
-          onChange={(e) => setFilters({ ...filters, status: e.target.value })}
-        >
-          <option value="">All Statuses</option>
-          <option value="pending">Pending</option>
-          <option value="approved">Approved</option>
-          <option value="active">Active</option>
-          <option value="completed">Completed</option>
-          <option value="disabled">Disabled</option>
-          <option value="rejected">Rejected</option>
-        </select>
+        <div className="w-48">
+          <CustomSelect
+            compact
+            searchable={domains.length > 6}
+            value={filters.domain_id}
+            onChange={(val) => setFilters({ ...filters, domain_id: val })}
+            options={[
+              { value: '', label: 'All Domains' },
+              ...domains.map((d) => ({ value: String(d.id), label: d.name })),
+            ]}
+          />
+        </div>
+        <div className="w-44">
+          <CustomSelect
+            compact
+            value={filters.internship_type}
+            onChange={(val) => setFilters({ ...filters, internship_type: val })}
+            options={[
+              { value: '', label: 'All Types' },
+              { value: 'OJT', label: 'OJT' },
+              { value: 'College Internship', label: 'College Internship' },
+            ]}
+          />
+        </div>
+        <div className="w-40">
+          <CustomSelect
+            compact
+            value={filters.duration_label}
+            onChange={(val) => setFilters({ ...filters, duration_label: val })}
+            options={[
+              { value: '', label: 'All Durations' },
+              ...DURATIONS.map((d) => ({ value: d, label: d })),
+            ]}
+          />
+        </div>
+        <div className="w-40">
+          <CustomSelect
+            compact
+            value={filters.status}
+            onChange={(val) => setFilters({ ...filters, status: val })}
+            options={[
+              { value: '', label: 'All Statuses' },
+              { value: 'pending', label: 'Pending' },
+              { value: 'approved', label: 'Approved' },
+              { value: 'active', label: 'Active' },
+              { value: 'completed', label: 'Completed' },
+              { value: 'disabled', label: 'Disabled' },
+              { value: 'rejected', label: 'Rejected' },
+            ]}
+          />
+        </div>
       </div>
 
       <div className="kairo-card p-5 overflow-x-auto">
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-xs font-bold text-[#475D7D]">
+            Total Students: <span className="text-[#07152E]">{students.length}</span>
+          </p>
+        </div>
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+              <th className="py-3 pr-3 w-10">#</th>
               <th className="py-3 pr-4">Student</th>
               <th className="py-3 pr-4">College / Course</th>
               <th className="py-3 pr-4">Program</th>
@@ -486,12 +498,15 @@ export function AdminStudentsView({ globalSearch }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {stuPag.pagedItems.map((s) => (
+            {stuPag.pagedItems.map((s, idx) => (
               <tr
                 key={s.id}
                 onClick={() => setDetailStudentId(s.id)}
                 className="hover:bg-[#F4F8FD] cursor-pointer"
               >
+                <td className="py-3 pr-3 font-bold text-[#475D7D]">
+                  {(stuPag.page - 1) * stuPag.pageSize + idx + 1}
+                </td>
                 <td className="py-3 pr-4">
                   <p className="font-bold text-[#0062E6] hover:underline">{s.name}</p>
                   <p className="text-xs text-[#475D7D]">{s.email} • {s.mobile}</p>

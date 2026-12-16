@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 
 const BADGE_STYLES = {
   active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -187,6 +187,167 @@ export function usePagination(items = [], defaultPageSize = 10) {
     totalItems,
     pagedItems,
   };
+}
+
+export function CustomSelect({
+  options = [],
+  value,
+  onChange,
+  placeholder = 'Select an option...',
+  searchable = false,
+  searchPlaceholder = 'Type to search...',
+  disabled = false,
+  icon: Icon = null,
+  className = '',
+  menuAlign = 'left',
+  compact = false,
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) setQuery('');
+  }, [open]);
+
+  const normalized = useMemo(
+    () =>
+      options.map((opt) =>
+        typeof opt === 'string' || typeof opt === 'number'
+          ? { value: String(opt), label: String(opt) }
+          : { ...opt, value: opt.value === undefined || opt.value === null ? '' : String(opt.value) }
+      ),
+    [options]
+  );
+
+  const selected = normalized.find((o) => o.value === String(value ?? ''));
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return normalized;
+    return normalized.filter(
+      (o) =>
+        o.label.toLowerCase().includes(q) ||
+        (o.sublabel && o.sublabel.toLowerCase().includes(q)) ||
+        (o.badge && o.badge.toLowerCase().includes(q))
+    );
+  }, [normalized, query]);
+
+  return (
+    <div ref={rootRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => !disabled && setOpen((p) => !p)}
+        className={`w-full flex items-center justify-between gap-2 text-left bg-white border rounded-xl transition-all outline-none ${
+          compact ? 'px-3 py-1.5 text-xs' : 'px-3.5 py-2.5 text-sm'
+        } ${
+          disabled
+            ? 'bg-slate-50 text-slate-400 border-blue-600/10 cursor-not-allowed'
+            : open
+            ? 'border-[#0062E6] ring-4 ring-blue-500/15 shadow-sm'
+            : 'border-blue-600/15 hover:border-blue-600/35 hover:bg-[#F9FBFF]'
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0 flex-1">
+          {Icon && <Icon className="w-4 h-4 text-[#0062E6] shrink-0" />}
+          <span
+            className={`truncate font-medium ${
+              selected ? 'text-[#07152E]' : 'text-slate-400 font-normal'
+            }`}
+          >
+            {selected ? selected.label : placeholder}
+          </span>
+        </span>
+        <ChevronDown
+          className={`w-4 h-4 text-[#475D7D] shrink-0 transition-transform duration-150 ${
+            open ? 'rotate-180 text-[#0062E6]' : ''
+          }`}
+        />
+      </button>
+
+      {open && !disabled && (
+        <div
+          className={`absolute z-50 mt-1.5 min-w-full w-max max-w-[min(92vw,460px)] bg-white rounded-2xl border border-blue-600/15 shadow-[0_18px_40px_-10px_rgba(7,21,46,0.2)] overflow-hidden ${
+            menuAlign === 'right' ? 'right-0' : 'left-0'
+          }`}
+        >
+          {searchable && (
+            <div className="p-2 border-b border-blue-600/10 bg-[#F4F8FD]">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#475D7D] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="w-full bg-white border border-blue-600/15 rounded-lg pl-8 pr-3 py-1.5 text-xs text-[#07152E] outline-none focus:border-[#0062E6]"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+            {filtered.length === 0 ? (
+              <p className="text-xs text-[#475D7D] text-center py-4 px-3">No matching options</p>
+            ) : (
+              filtered.map((opt) => {
+                const isActive = opt.value === String(value ?? '');
+                return (
+                  <button
+                    key={`${opt.value}__${opt.label}`}
+                    type="button"
+                    onClick={() => {
+                      onChange?.(opt.value);
+                      setOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs transition-colors ${
+                      isActive
+                        ? 'bg-[#EFF6FF] text-[#0062E6] font-bold'
+                        : 'text-[#07152E] hover:bg-[#F4F8FD]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">{opt.label}</p>
+                      {opt.sublabel && (
+                        <p className="text-[11px] text-[#475D7D] truncate mt-0.5">{opt.sublabel}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {opt.badge && (
+                        <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6] border border-blue-100 text-[10px] font-bold">
+                          {opt.badge}
+                        </span>
+                      )}
+                      {isActive && <Check className="w-3.5 h-3.5 text-[#0062E6]" />}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function Pagination({ page, totalPages, totalItems, pageSize, onPageChange, onPageSizeChange }) {
