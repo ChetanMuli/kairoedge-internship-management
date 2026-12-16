@@ -22,7 +22,7 @@ async function authenticate(req, res, next) {
       return res.status(401).json({ error: 'User account not found' });
     }
     const user = rows[0];
-    if (user.status === 'disabled' || user.status === 'rejected') {
+    if (['pending', 'disabled', 'rejected'].includes(user.status)) {
       return res.status(403).json({ error: `Account is ${user.status}. Please contact administrator.` });
     }
     req.user = user;

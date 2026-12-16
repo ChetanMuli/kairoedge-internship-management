@@ -109,14 +109,24 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
     <div className="flex flex-col h-full bg-white border-r border-blue-600/10">
       {/* Crisp Brand Logo Header */}
       <div className="px-5 pt-5 pb-4 border-b border-blue-600/10">
-        <Link to={roleBase} className="block">
-          <img
-            src="/images/kairoedge-logo-wide.jpg"
-            alt="KairoEdge Technologies Private Limited"
-            className="h-12 w-full object-contain object-left mix-blend-multiply"
-          />
+        <Link to={roleBase} className="flex items-center gap-3 group">
+          <div className="w-11 h-11 rounded-2xl bg-white p-1 border border-blue-600/15 shadow-sm shrink-0 flex items-center justify-center">
+            <img
+              src="/images/kairoedge-logo-circle.jpg"
+              alt="KairoEdge Logo"
+              className="w-9 h-9 object-contain rounded-xl"
+            />
+          </div>
+          <div className="min-w-0">
+            <p className="font-display font-extrabold text-lg tracking-tight text-[#07152E] leading-none">
+              Kairo<span className="text-[#0062E6]">Edge</span>
+            </p>
+            <p className="text-[10px] uppercase tracking-widest text-[#475D7D] font-bold mt-1 truncate">
+              Technologies Pvt. Ltd.
+            </p>
+          </div>
         </Link>
-        <div className="mt-2.5 flex items-center gap-2">
+        <div className="mt-3 flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#E8F2FC] text-[#0062E6]">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             {roleLabel}
@@ -142,15 +152,15 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         </div>
       </nav>
 
-      {/* Clean Footer User & Sign Out */}
-      <div className="p-3.5 border-t border-blue-600/10 bg-[#F4F8FD]/50">
+      {/* Clean Footer User & Prominent Sign Out */}
+      <div className="p-3.5 border-t border-blue-600/10 bg-[#F4F8FD]/70">
         <button
           type="button"
           onClick={() => {
             setMobileOpen(false);
             setSignOutConfirmOpen(true);
           }}
-          className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors"
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-red-600 bg-red-50/90 hover:bg-red-100 border border-red-200 transition-colors shadow-xs"
         >
           <LogOut className="w-4 h-4" />
           Sign Out
@@ -290,13 +300,22 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                     </div>
                   )}
                   <div className="hidden sm:block text-left">
-                    <p className="text-sm font-bold text-[#07152E] leading-tight">{user?.name}</p>
+                    <p className="text-sm font-bold text-[#07152E] leading-tight whitespace-nowrap">{user?.name}</p>
                     <p className="text-[11px] font-medium text-[#475D7D] flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3 text-[#0062E6]" />
                       {user?.designation || roleLabel}
                     </p>
                   </div>
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => setSignOutConfirmOpen(true)}
+                  title="Sign Out"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xl:inline whitespace-nowrap">Sign Out</span>
+                </button>
               </div>
             </div>
           </div>

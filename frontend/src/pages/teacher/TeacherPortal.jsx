@@ -3,6 +3,7 @@ import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
   Archive,
   Award,
+  Briefcase,
   CalendarCheck,
   ClipboardList,
   Download,
@@ -24,6 +25,7 @@ import api, { downloadFile } from '../../api/client';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import BatchWorkspaceModal from '../../components/shared/BatchWorkspaceModal';
 import ProfileView from '../../components/shared/ProfileView';
+import ProjectsView from '../../components/shared/ProjectsView';
 import RecycleBinView from '../../components/shared/RecycleBinView';
 import StartPresentyModal from '../../components/shared/StartPresentyModal';
 import StudentDetailModal from '../../components/shared/StudentDetailModal';
@@ -36,8 +38,10 @@ import {
   EmptyState,
   LoadingSpinner,
   Modal,
+  Pagination,
   PastelMetricTile,
   StatusBadge,
+  usePagination,
 } from '../../components/ui/Components';
 
 const DURATIONS = ['120 Hours', '45 Days', '3 Months', '6 Months'];
@@ -204,6 +208,7 @@ function TeacherBatchesOnlyView({ globalSearch }) {
   const [batchForm, setBatchForm] = useState({
     name: '',
     domain_id: '',
+    domain_ids: [],
     type: 'OJT',
     duration_label: '6 Months',
     start_date: new Date().toISOString().slice(0, 10),
@@ -218,8 +223,12 @@ function TeacherBatchesOnlyView({ globalSearch }) {
       });
       setData(res.data);
       const dList = res.data.domains || [];
-      if (dList.length && !batchForm.domain_id) {
-        setBatchForm((p) => ({ ...p, domain_id: String(dList[0].id) }));
+      if (dList.length && (!batchForm.domain_ids || batchForm.domain_ids.length === 0)) {
+        setBatchForm((p) => ({
+          ...p,
+          domain_id: String(dList[0].id),
+          domain_ids: [dList[0].id],
+        }));
       }
     } catch {
       toast.error('Failed to load batches');
@@ -234,14 +243,22 @@ function TeacherBatchesOnlyView({ globalSearch }) {
 
   const handleCreateBatch = async (e) => {
     e.preventDefault();
+    if (!batchForm.domain_ids?.length && !batchForm.domain_id) {
+      return toast.error('Please select at least 1 domain');
+    }
     try {
-      await api.post('/teacher/batches', batchForm);
-      toast.success('Batch created successfully!');
+      const payload = {
+        ...batchForm,
+        domain_ids: batchForm.domain_ids?.length ? batchForm.domain_ids : [Number(batchForm.domain_id)],
+        domain_id: batchForm.domain_ids?.[0] || Number(batchForm.domain_id),
+      };
+      await api.post('/teacher/batches', payload);
+      toast.success('Internship created successfully!');
       setCreateOpen(false);
       setBatchForm((p) => ({ ...p, name: '', description: '' }));
       load();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Could not create batch');
+      toast.error(err.response?.data?.error || 'Could not create internship');
     }
   };
 
@@ -250,24 +267,27 @@ function TeacherBatchesOnlyView({ globalSearch }) {
     if (!editingBatch) return;
     try {
       await api.put(`/teacher/batches/${editingBatch.id}`, editingBatch);
-      toast.success('Batch schedule updated!');
+      toast.success('Internship schedule updated!');
       setEditingBatch(null);
       load();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Could not update batch');
+      toast.error(err.response?.data?.error || 'Could not update internship');
     }
   };
 
-  if (loading) return <LoadingSpinner />;
   const canCreateBatch = data.permissions?.can_create_batch;
   const searchLower = (globalSearch || '').trim().toLowerCase();
   const visibleBatches = searchLower
-    ? data.batches.filter(
+    ? (data.batches || []).filter(
         (b) =>
           b.name.toLowerCase().includes(searchLower) ||
-          (b.domain_name || '').toLowerCase().includes(searchLower)
+          (b.domain_names || b.domain_name || '').toLowerCase().includes(searchLower)
       )
-    : data.batches;
+    : data.batches || [];
+
+  const batchPag = usePagination(visibleBatches, 9);
+
+  if (loading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-6">
@@ -290,111 +310,135 @@ function TeacherBatchesOnlyView({ globalSearch }) {
           <EmptyState icon={FolderKanban} title="No assigned batches found" />
         </div>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {visibleBatches.map((b) => (
-            <div key={b.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-start justify-between gap-2">
+        <>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {batchPag.pagedItems.map((b) => (
+              <div key={b.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setWorkspaceBatchId(b.id)}
+                      className="font-display font-bold text-base text-[#07152E] hover:text-[#0062E6] text-left"
+                    >
+                      {b.name}
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {b.live_session_id && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          LIVE
+                        </span>
+                      )}
+                      <StatusBadge status={b.status} />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {(b.domains?.length ? b.domains : b.domain_name ? [{ id: b.domain_id, name: b.domain_name }] : []).map((d) => (
+                      <span
+                        key={d.id}
+                        className="inline-block px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#0062E6] border border-[#0062E6]/15 text-[11px] font-semibold"
+                      >
+                        {d.name}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-xs text-[#475D7D] mt-2">
+                    {b.type} • {b.duration_label || `${b.duration_months} Months`}
+                  </p>
+                  <p className="text-xs text-[#475D7D] mt-0.5">
+                    {b.start_date} → {b.end_date}
+                  </p>
+                  <div className="flex items-center justify-between mt-3">
+                    <p className="text-sm font-bold text-[#07152E]">{b.student_count} Students</p>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        b.registration_open ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      Reg: {b.registration_open ? 'Open' : 'Closed'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-blue-600/10">
                   <button
                     type="button"
                     onClick={() => setWorkspaceBatchId(b.id)}
-                    className="font-display font-bold text-base text-[#07152E] hover:text-[#0062E6] text-left"
+                    className="kairo-btn-secondary text-xs py-1.5 px-3"
                   >
-                    {b.name}
+                    <Eye className="w-3.5 h-3.5" /> Open
                   </button>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {b.live_session_id && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                        LIVE
-                      </span>
-                    )}
-                    <StatusBadge status={b.status} />
-                  </div>
-                </div>
-                <p className="text-xs font-semibold text-[#0062E6] mt-1">{b.domain_name}</p>
-                <p className="text-xs text-[#475D7D] mt-2">
-                  {b.type} • {b.duration_label || `${b.duration_months} Months`}
-                </p>
-                <p className="text-xs text-[#475D7D] mt-0.5">
-                  {b.start_date} → {b.end_date}
-                </p>
-                <div className="flex items-center justify-between mt-3">
-                  <p className="text-sm font-bold text-[#07152E]">{b.student_count} Students</p>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      b.registration_open ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => setPresentyBatch(b)}
+                    className="kairo-btn-primary text-xs py-1.5 px-3"
                   >
-                    Reg: {b.registration_open ? 'Open' : 'Closed'}
-                  </span>
+                    <Radio className="w-3.5 h-3.5" /> Start Presenty
+                  </button>
+                  {canCreateBatch && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const dIds = b.domain_ids?.length ? b.domain_ids : b.domain_id ? [b.domain_id] : [];
+                          setEditingBatch({
+                            id: b.id,
+                            name: b.name,
+                            domain_id: String(dIds[0] || b.domain_id || ''),
+                            domain_ids: dIds,
+                            type: b.type || 'OJT',
+                            duration_label: b.duration_label || '6 Months',
+                            start_date: b.start_date ? String(b.start_date).slice(0, 10) : '',
+                            end_date: b.end_date ? String(b.end_date).slice(0, 10) : '',
+                            status: b.status || 'active',
+                            registration_open: Boolean(b.registration_open),
+                          });
+                        }}
+                        className="kairo-btn-secondary text-xs py-1.5 px-2.5 ml-auto"
+                        title="Edit Dates / Domains / Reactivate"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await api.delete(`/teacher/batches/${b.id}`);
+                            toast.success(`${b.name} moved to Recycle Bin`);
+                            load();
+                          } catch {
+                            toast.error('Failed to delete internship');
+                          }
+                        }}
+                        className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                        title="Move to Recycle Bin"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-blue-600/10">
-                <button
-                  type="button"
-                  onClick={() => setWorkspaceBatchId(b.id)}
-                  className="kairo-btn-secondary text-xs py-1.5 px-3"
-                >
-                  <Eye className="w-3.5 h-3.5" /> Open
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPresentyBatch(b)}
-                  className="kairo-btn-primary text-xs py-1.5 px-3"
-                >
-                  <Radio className="w-3.5 h-3.5" /> Start Presenty
-                </button>
-                {canCreateBatch && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingBatch({
-                          id: b.id,
-                          name: b.name,
-                          type: b.type || 'OJT',
-                          duration_label: b.duration_label || '6 Months',
-                          start_date: b.start_date ? String(b.start_date).slice(0, 10) : '',
-                          end_date: b.end_date ? String(b.end_date).slice(0, 10) : '',
-                          status: b.status || 'active',
-                          registration_open: Boolean(b.registration_open),
-                        })
-                      }
-                      className="kairo-btn-secondary text-xs py-1.5 px-2.5 ml-auto"
-                      title="Edit Dates / Reactivate"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await api.delete(`/teacher/batches/${b.id}`);
-                          toast.success(`${b.name} moved to Recycle Bin`);
-                          load();
-                        } catch {
-                          toast.error('Failed to delete internship');
-                        }
-                      }}
-                      className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
-                      title="Move to Recycle Bin"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+          <div className="kairo-card px-5 py-2">
+            <Pagination
+              page={batchPag.page}
+              totalPages={batchPag.totalPages}
+              totalItems={batchPag.totalItems}
+              pageSize={batchPag.pageSize}
+              onPageChange={batchPag.setPage}
+              onPageSizeChange={batchPag.setPageSize}
+            />
+          </div>
+        </>
       )}
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create New Batch">
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create New Internship">
         <form onSubmit={handleCreateBatch} className="space-y-4">
           <div>
-            <label className="kairo-label">Batch Name / Code *</label>
+            <label className="kairo-label">Internship Name / Code *</label>
             <input
               type="text"
               required
@@ -404,32 +448,52 @@ function TeacherBatchesOnlyView({ globalSearch }) {
               onChange={(e) => setBatchForm({ ...batchForm, name: e.target.value })}
             />
           </div>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="kairo-label">Domain *</label>
-              <select
-                className="kairo-input"
-                value={batchForm.domain_id}
-                onChange={(e) => setBatchForm({ ...batchForm, domain_id: e.target.value })}
-              >
-                {data.domains.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+          <div>
+            <label className="kairo-label">
+              Allowed Domains * ({batchForm.domain_ids?.length || 0} selected — students pick 1)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto p-2.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
+              {data.domains.map((d) => {
+                const checked = (batchForm.domain_ids || []).includes(d.id);
+                return (
+                  <label
+                    key={d.id}
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer border ${
+                      checked
+                        ? 'bg-[#EFF6FF] border-[#0062E6] text-[#07152E] font-semibold'
+                        : 'bg-white border-transparent text-[#475D7D]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        const nextIds = e.target.checked
+                          ? [...(batchForm.domain_ids || []), d.id]
+                          : (batchForm.domain_ids || []).filter((id) => id !== d.id);
+                        setBatchForm({
+                          ...batchForm,
+                          domain_ids: nextIds,
+                          domain_id: nextIds[0] ? String(nextIds[0]) : '',
+                        });
+                      }}
+                    />
+                    <span className="truncate">{d.name}</span>
+                  </label>
+                );
+              })}
             </div>
-            <div>
-              <label className="kairo-label">Internship Type *</label>
-              <select
-                className="kairo-input"
-                value={batchForm.type}
-                onChange={(e) => setBatchForm({ ...batchForm, type: e.target.value })}
-              >
-                <option value="OJT">OJT</option>
-                <option value="College Internship">College Internship</option>
-              </select>
-            </div>
+          </div>
+          <div>
+            <label className="kairo-label">Internship Type *</label>
+            <select
+              className="kairo-input"
+              value={batchForm.type}
+              onChange={(e) => setBatchForm({ ...batchForm, type: e.target.value })}
+            >
+              <option value="OJT">OJT</option>
+              <option value="College Internship">College Internship</option>
+            </select>
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
@@ -480,7 +544,7 @@ function TeacherBatchesOnlyView({ globalSearch }) {
         {editingBatch && (
           <form onSubmit={handleSaveEdit} className="space-y-4">
             <div>
-              <label className="kairo-label">Batch Name *</label>
+              <label className="kairo-label">Internship Name *</label>
               <input
                 type="text"
                 required
@@ -488,6 +552,42 @@ function TeacherBatchesOnlyView({ globalSearch }) {
                 value={editingBatch.name}
                 onChange={(e) => setEditingBatch({ ...editingBatch, name: e.target.value })}
               />
+            </div>
+            <div>
+              <label className="kairo-label">
+                Allowed Domains * ({editingBatch.domain_ids?.length || 0} selected)
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto p-2.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
+                {data.domains.map((d) => {
+                  const checked = (editingBatch.domain_ids || []).includes(d.id);
+                  return (
+                    <label
+                      key={d.id}
+                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer border ${
+                        checked
+                          ? 'bg-[#EFF6FF] border-[#0062E6] text-[#07152E] font-semibold'
+                          : 'bg-white border-transparent text-[#475D7D]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const nextIds = e.target.checked
+                            ? [...(editingBatch.domain_ids || []), d.id]
+                            : (editingBatch.domain_ids || []).filter((id) => id !== d.id);
+                          setEditingBatch({
+                            ...editingBatch,
+                            domain_ids: nextIds,
+                            domain_id: nextIds[0] ? String(nextIds[0]) : '',
+                          });
+                        }}
+                      />
+                      <span className="truncate">{d.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
@@ -582,6 +682,8 @@ function TeacherStudentsOnlyView({ globalSearch }) {
     load();
   }, [filters.batch_id, filters.domain_id, globalSearch]);
 
+  const stuPag = usePagination(data.students || [], 10);
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -638,7 +740,7 @@ function TeacherStudentsOnlyView({ globalSearch }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {data.students.map((s) => {
+                {stuPag.pagedItems.map((s) => {
                   const pct =
                     s.total_sessions > 0
                       ? Math.min(100, Math.round((s.present_count / s.total_sessions) * 100))
@@ -679,6 +781,14 @@ function TeacherStudentsOnlyView({ globalSearch }) {
                 })}
               </tbody>
             </table>
+            <Pagination
+              page={stuPag.page}
+              totalPages={stuPag.totalPages}
+              totalItems={stuPag.totalItems}
+              pageSize={stuPag.pageSize}
+              onPageChange={stuPag.setPage}
+              onPageSizeChange={stuPag.setPageSize}
+            />
           </div>
         )}
       </div>
@@ -738,6 +848,9 @@ function TeacherLettersView() {
     }
   };
 
+  const stuPag = usePagination(students, 10);
+  const regPag = usePagination(register, 10);
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -756,7 +869,7 @@ function TeacherLettersView() {
               value={filterBatch}
               onChange={(e) => setFilterBatch(e.target.value)}
             >
-              <option value="">All My Batches</option>
+              <option value="">All My Internships</option>
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -774,7 +887,7 @@ function TeacherLettersView() {
             </select>
             <button type="button" onClick={() => handleBulkAssign()} className="kairo-btn-primary text-xs">
               <Send className="w-3.5 h-3.5" />
-              {selectedIds.length > 0 ? `Assign Selected (${selectedIds.length})` : 'Assign to Batch'}
+              {selectedIds.length > 0 ? `Assign Selected (${selectedIds.length})` : 'Assign to Internship'}
             </button>
             <button
               type="button"
@@ -804,13 +917,13 @@ function TeacherLettersView() {
                   />
                 </th>
                 <th className="py-2.5 pr-4">Student</th>
-                <th className="py-2.5 pr-4">Batch</th>
-                <th className="py-2.5 pr-4">Status</th>
+                <th className="py-2.5 pr-4">Internship</th>
+                <th className="py-2.5 pr-4">Student Status</th>
                 <th className="py-2.5">Single Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {students.map((s) => (
+              {stuPag.pagedItems.map((s) => (
                 <tr key={s.id}>
                   <td className="py-2.5 pr-3">
                     <input
@@ -853,10 +966,18 @@ function TeacherLettersView() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={stuPag.page}
+          totalPages={stuPag.totalPages}
+          totalItems={stuPag.totalItems}
+          pageSize={stuPag.pageSize}
+          onPageChange={stuPag.setPage}
+          onPageSizeChange={stuPag.setPageSize}
+        />
       </div>
 
       <div className="kairo-card p-6 overflow-x-auto">
-        <h3 className="text-base font-display font-bold text-[#07152E] mb-3">Assigned Letters in My Batches</h3>
+        <h3 className="text-base font-display font-bold text-[#07152E] mb-3">Assigned Letters in My Internships</h3>
         <table className="w-full text-xs">
           <thead>
             <tr className="text-left uppercase text-[#475D7D] border-b border-blue-600/10">
@@ -867,7 +988,7 @@ function TeacherLettersView() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {register.map((l) => (
+            {regPag.pagedItems.map((l) => (
               <tr key={l.id}>
                 <td className="py-2.5 pr-4 font-mono font-bold text-[#0062E6]">{l.ref_no}</td>
                 <td className="py-2.5 pr-4 font-semibold text-[#07152E]">{l.student_name}</td>
@@ -887,6 +1008,14 @@ function TeacherLettersView() {
             ))}
           </tbody>
         </table>
+        <Pagination
+          page={regPag.page}
+          totalPages={regPag.totalPages}
+          totalItems={regPag.totalItems}
+          pageSize={regPag.pageSize}
+          onPageChange={regPag.setPage}
+          onPageSizeChange={regPag.setPageSize}
+        />
       </div>
     </div>
   );
@@ -910,11 +1039,11 @@ function TeacherReportsView() {
     <div className="kairo-card p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-display font-bold text-[#07152E]">Batch Reports &amp; Exports</h2>
-          <p className="text-xs text-[#475D7D]">Download attendance and task reports for your assigned batches</p>
+          <h2 className="text-lg font-display font-bold text-[#07152E]">Internship Reports &amp; Exports</h2>
+          <p className="text-xs text-[#475D7D]">Download attendance, task, and project team reports for your assigned internships</p>
         </div>
         <select className="kairo-input w-auto" value={batchId} onChange={(e) => setBatchId(e.target.value)}>
-          <option value="">All My Batches</option>
+          <option value="">All My Internships</option>
           {batches.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name}
@@ -923,10 +1052,11 @@ function TeacherReportsView() {
         </select>
       </div>
 
-      <div className="grid md:grid-cols-2 gap-4">
+      <div className="grid md:grid-cols-3 gap-4">
         {[
           { key: 'attendance', title: 'Attendance Summary', formats: ['xlsx', 'csv', 'pdf'] },
           { key: 'tasks', title: 'Task & Submissions', formats: ['xlsx', 'csv', 'pdf'] },
+          { key: 'projects', title: 'Projects & Teams', formats: ['xlsx', 'csv', 'pdf'] },
         ].map((rep) => (
           <div key={rep.key} className="p-5 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 space-y-4">
             <h3 className="font-display font-bold text-base text-[#07152E]">{rep.title}</h3>
@@ -967,6 +1097,7 @@ export default function TeacherPortal() {
   const navItems = [
     { path: '/teacher', label: 'Dashboard', icon: LayoutDashboard },
     { path: '/teacher/batches', label: 'Internships', icon: FolderKanban },
+    { path: '/teacher/projects', label: 'Projects & Teams', icon: Briefcase },
     { path: '/teacher/students', label: 'Students', icon: Users },
     { path: '/teacher/tasks', label: 'Tasks & Verify', icon: ClipboardList },
     { path: '/teacher/attendance', label: 'Live Attendance', icon: CalendarCheck },
@@ -981,7 +1112,7 @@ export default function TeacherPortal() {
     <DashboardLayout
       navItems={navItems}
       title="Mentor / Teacher Workspace"
-      subtitle="Manage internships, topic calendars, live presenty, task verification, and letters"
+      subtitle="Manage internships, projects, live presenty, task verification, and letters"
       onGlobalSearch={setGlobalSearch}
     >
       {loading || !dash ? (
@@ -990,6 +1121,7 @@ export default function TeacherPortal() {
         <Routes>
           <Route index element={<TeacherOverview data={dash} onNavigate={(sub) => navigate(`/teacher/${sub}`)} />} />
           <Route path="batches" element={<TeacherBatchesOnlyView globalSearch={globalSearch} />} />
+          <Route path="projects" element={<ProjectsView role="teacher" globalSearch={globalSearch} />} />
           <Route path="students" element={<TeacherStudentsOnlyView globalSearch={globalSearch} />} />
           <Route path="tasks" element={<TasksAndVerifyView />} />
           <Route path="attendance" element={<LiveAttendanceView />} />

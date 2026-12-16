@@ -110,6 +110,12 @@ async function listTasks(req, res) {
     let sql = `
       SELECT t.*, b.name AS batch_name, d.name AS domain_name,
              s.name AS student_name, c.name AS creator_name,
+             CASE
+               WHEN t.student_id IS NOT NULL THEN 1
+               WHEN t.batch_id IS NOT NULL THEN (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.batch_id = t.batch_id AND su.deleted_at IS NULL AND su.status IN ('approved','active','completed'))
+               WHEN t.domain_id IS NOT NULL THEN (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.domain_id = t.domain_id AND su.deleted_at IS NULL AND su.status IN ('approved','active','completed'))
+               ELSE 0
+             END AS assigned_count,
              (SELECT COUNT(*) FROM task_submissions ts WHERE ts.task_id = t.id) AS submission_count,
              (SELECT COUNT(*) FROM task_submissions ts WHERE ts.task_id = t.id AND ts.status = 'Reviewed') AS reviewed_count
       FROM tasks t
@@ -355,8 +361,9 @@ async function reviewSubmission(req, res) {
       return res.status(403).json({ error: 'Not authorized to verify this submission' });
     }
 
-    const numMarks = Number(marks);
-    if (Number.isNaN(numMarks) || numMarks < 0 || numMarks > sub.max_marks) {
+    const hasMarks = marks !== undefined && marks !== null && marks !== '';
+    const numMarks = hasMarks ? Number(marks) : null;
+    if (hasMarks && (Number.isNaN(numMarks) || numMarks < 0 || numMarks > sub.max_marks)) {
       return res.status(400).json({ error: `Marks must be between 0 and ${sub.max_marks}` });
     }
 
@@ -364,13 +371,13 @@ async function reviewSubmission(req, res) {
       `UPDATE task_submissions
        SET marks = ?, remark = ?, status = 'Reviewed', reviewed_by = ?, reviewed_at = NOW()
        WHERE id = ?`,
-      [numMarks, remark || 'Verified & Approved', req.user.id, submissionId]
+      [numMarks, remark || 'Verified & Completed', req.user.id, submissionId]
     );
 
     await createNotification({
       userId: sub.student_id,
-      title: 'Task Verified & Graded',
-      message: `Your submission for "${sub.task_title}" was verified by ${req.user.name}: ${numMarks}/${sub.max_marks} marks.`,
+      title: 'Task Verified',
+      message: `Your submission for "${sub.task_title}" was verified by ${req.user.name}.`,
       type: 'task',
     });
 

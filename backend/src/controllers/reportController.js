@@ -369,13 +369,89 @@ async function fetchLetterRegisterReportData(req) {
   return { columns, rows, title: 'Certificate & Letter Register' };
 }
 
+async function fetchProjectsReportData(req) {
+  const { batch_id, status } = req.query;
+  let sql = `
+    SELECT p.title, p.status, p.deadline, b.name AS batch_name, d.name AS domain_name,
+           u.name AS creator_name, p.id
+    FROM projects p
+    LEFT JOIN batches b ON b.id = p.batch_id
+    LEFT JOIN domains d ON d.id = p.domain_id
+    LEFT JOIN users u ON u.id = p.created_by
+    WHERE p.deleted_at IS NULL
+  `;
+  const params = [];
+  if (req.user.role === 'teacher') {
+    sql += ' AND (p.created_by = ? OR b.teacher_id = ?)';
+    params.push(req.user.id, req.user.id);
+  }
+  if (batch_id) {
+    sql += ' AND p.batch_id = ?';
+    params.push(Number(batch_id));
+  }
+  if (status) {
+    sql += ' AND p.status = ?';
+    params.push(status);
+  }
+  sql += ' ORDER BY p.created_at DESC';
+  const projects = await query(sql, params);
+
+  const memberMap = {};
+  if (projects.length) {
+    const ids = projects.map((p) => p.id);
+    const placeholders = ids.map(() => '?').join(',');
+    const members = await query(
+      `SELECT pm.project_id, pm.role_title, pm.is_leader, st.name
+       FROM project_members pm
+       JOIN users st ON st.id = pm.student_id
+       WHERE pm.project_id IN (${placeholders}) AND st.deleted_at IS NULL
+       ORDER BY pm.is_leader DESC, st.name ASC`,
+      ids
+    );
+    for (const m of members) {
+      if (!memberMap[m.project_id]) memberMap[m.project_id] = [];
+      memberMap[m.project_id].push(m);
+    }
+  }
+
+  const rows = projects.map((p) => {
+    const mems = memberMap[p.id] || [];
+    const leader = mems.find((m) => m.is_leader)?.name || 'Unassigned';
+    const teamList = mems
+      .map((m) => `${m.name}${m.role_title ? ` (${m.role_title})` : ''}${m.is_leader ? ' [Leader]' : ''}`)
+      .join(', ');
+    return {
+      title: p.title,
+      batch_name: p.batch_name || 'General',
+      domain_name: p.domain_name || '—',
+      leader,
+      member_count: mems.length,
+      team_members: teamList || '—',
+      deadline: p.deadline || '—',
+      status: p.status,
+    };
+  });
+
+  const columns = [
+    { label: 'Project Title', key: 'title', width: 26 },
+    { label: 'Internship', key: 'batch_name', width: 18 },
+    { label: 'Domain', key: 'domain_name', width: 22 },
+    { label: 'Team Leader', key: 'leader', width: 20 },
+    { label: 'Members', key: 'member_count', width: 10 },
+    { label: 'Team Roster & Roles', key: 'team_members', width: 38 },
+    { label: 'Deadline', key: 'deadline', width: 14 },
+    { label: 'Status', key: 'status', width: 14 },
+  ];
+  return { columns, rows, title: 'Projects & Teams Report' };
+}
+
 async function exportReport(req, res) {
   try {
     const reportType = req.params.reportType;
     const format = (req.query.format || 'json').toLowerCase();
 
     if (['students', 'letters'].includes(reportType) && req.user.role === 'teacher') {
-      return res.status(403).json({ error: 'Teachers can export attendance, task, and demo reports only' });
+      return res.status(403).json({ error: 'Teachers can export attendance, task, demo, and project reports only' });
     }
 
     let data;
@@ -384,6 +460,7 @@ async function exportReport(req, res) {
     else if (reportType === 'demos') data = await fetchDemoReportData(req);
     else if (reportType === 'students') data = await fetchStudentMasterReportData(req);
     else if (reportType === 'letters') data = await fetchLetterRegisterReportData(req);
+    else if (reportType === 'projects') data = await fetchProjectsReportData(req);
     else return res.status(400).json({ error: 'Unknown report type' });
 
     if (format === 'json') {

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
   Award,
+  Briefcase,
   CalendarCheck,
   ClipboardList,
   FileSpreadsheet,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import ProfileView from '../../components/shared/ProfileView';
+import ProjectsView from '../../components/shared/ProjectsView';
 import RecycleBinView from '../../components/shared/RecycleBinView';
 import { LiveAttendanceView, TasksAndVerifyView } from '../../components/shared/OpsViews';
 import {
@@ -34,6 +36,7 @@ const NAV_ITEMS = [
   { path: '/admin', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/admin/students', label: 'Students', icon: Users },
   { path: '/admin/batches', label: 'Internships', icon: FolderKanban },
+  { path: '/admin/projects', label: 'Projects & Teams', icon: Briefcase },
   { path: '/admin/tasks', label: 'Tasks & Verify', icon: ClipboardList },
   { path: '/admin/attendance', label: 'Live Attendance', icon: CalendarCheck },
   { path: '/admin/domains', label: 'Domains & Mentors', icon: Layers },
@@ -62,6 +65,7 @@ export default function AdminPortal() {
         />
         <Route path="students" element={<AdminStudentsView globalSearch={globalSearch} />} />
         <Route path="batches" element={<AdminBatchesView />} />
+        <Route path="projects" element={<ProjectsView role="admin" globalSearch={globalSearch} />} />
         <Route path="tasks" element={<TasksAndVerifyView />} />
         <Route path="attendance" element={<LiveAttendanceView />} />
         <Route path="domains" element={<AdminDomainsAndMentorsView />} />

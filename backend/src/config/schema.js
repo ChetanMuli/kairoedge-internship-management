@@ -278,6 +278,42 @@ const CREATE_STATEMENTS = [
     created_by INT NULL,
     backup_type ENUM('manual','auto') NOT NULL DEFAULT 'manual',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS batch_domains (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    batch_id INT NOT NULL,
+    domain_id INT NOT NULL,
+    UNIQUE KEY uq_batch_domain (batch_id, domain_id),
+    CONSTRAINT fk_bd_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE,
+    CONSTRAINT fk_bd_domain FOREIGN KEY (domain_id) REFERENCES domains(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS projects (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(200) NOT NULL,
+    description TEXT NULL,
+    batch_id INT NULL,
+    domain_id INT NULL,
+    created_by INT NOT NULL,
+    deadline DATE NULL,
+    status ENUM('Planning','In Progress','Completed','On Hold') NOT NULL DEFAULT 'In Progress',
+    deleted_at DATETIME NULL DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_proj_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL,
+    CONSTRAINT fk_proj_domain FOREIGN KEY (domain_id) REFERENCES domains(id) ON DELETE SET NULL,
+    CONSTRAINT fk_proj_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS project_members (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    project_id INT NOT NULL,
+    student_id INT NOT NULL,
+    role_title VARCHAR(100) NULL,
+    is_leader TINYINT(1) NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_project_student (project_id, student_id),
+    CONSTRAINT fk_pm_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+    CONSTRAINT fk_pm_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 

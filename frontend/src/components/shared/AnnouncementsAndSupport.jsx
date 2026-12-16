@@ -10,7 +10,7 @@ import {
 import toast from 'react-hot-toast';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { EmptyState, LoadingSpinner, Modal, StatusBadge } from '../ui/Components';
+import { EmptyState, LoadingSpinner, Modal, Pagination, StatusBadge, usePagination } from '../ui/Components';
 
 export function AnnouncementsSection() {
   const { user } = useAuth();
@@ -82,6 +82,8 @@ export function AnnouncementsSection() {
       toast.error('Failed to delete announcement');
     }
   };
+
+  const annPag = usePagination(announcements, 6);
 
   if (loading) return <LoadingSpinner />;
 
@@ -194,61 +196,71 @@ export function AnnouncementsSection() {
         {announcements.length === 0 ? (
           <EmptyState icon={Megaphone} title="No announcements" description="Updates from KairoEdge Admin will appear here." />
         ) : (
-          <div className="space-y-3">
-            {announcements.map((a) => (
-              <div
-                key={a.id}
-                onClick={() => setActiveAnn(a)}
-                className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 hover:border-[#0062E6]/40 hover:bg-[#EFF6FF]/60 transition-all cursor-pointer flex justify-between gap-4"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="font-display font-bold text-base text-[#07152E]">{a.title}</h4>
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6] border border-blue-200">
-                      {a.target_role === 'all' ? 'All Users' : a.target_role}
-                    </span>
-                    {a.internship_type && a.internship_type !== 'all' && (
-                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200">
-                        {a.internship_type}
+          <>
+            <div className="space-y-3">
+              {annPag.pagedItems.map((a) => (
+                <div
+                  key={a.id}
+                  onClick={() => setActiveAnn(a)}
+                  className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 hover:border-[#0062E6]/40 hover:bg-[#EFF6FF]/60 transition-all cursor-pointer flex justify-between gap-4"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="font-display font-bold text-base text-[#07152E]">{a.title}</h4>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6] border border-blue-200">
+                        {a.target_role === 'all' ? 'All Users' : a.target_role}
                       </span>
-                    )}
-                    {a.batch_name && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
-                        Internship: {a.batch_name}
-                      </span>
-                    )}
-                    {a.domain_name && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
-                        {a.domain_name}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm text-[#475D7D] mt-1.5 leading-relaxed line-clamp-2">
-                    {a.message}
-                  </p>
-                  <div className="flex items-center justify-between gap-2 mt-2">
-                    <p className="text-[11px] text-slate-400">
-                      Posted by {a.author_name || 'Admin'} • {a.created_at}
+                      {a.internship_type && a.internship_type !== 'all' && (
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200">
+                          {a.internship_type}
+                        </span>
+                      )}
+                      {a.batch_name && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
+                          Internship: {a.batch_name}
+                        </span>
+                      )}
+                      {a.domain_name && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                          {a.domain_name}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-[#475D7D] mt-1.5 leading-relaxed line-clamp-2">
+                      {a.message}
                     </p>
-                    <span className="text-xs font-bold text-[#0062E6]">Click to read full →</span>
+                    <div className="flex items-center justify-between gap-2 mt-2">
+                      <p className="text-[11px] text-slate-400">
+                        Posted by {a.author_name || 'Admin'} • {a.created_at}
+                      </p>
+                      <span className="text-xs font-bold text-[#0062E6]">Click to read full →</span>
+                    </div>
                   </div>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete(a.id);
+                      }}
+                      className="p-2 rounded-xl text-red-500 hover:bg-red-50 self-start shrink-0"
+                      title="Move Announcement to Recycle Bin"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete(a.id);
-                    }}
-                    className="p-2 rounded-xl text-red-500 hover:bg-red-50 self-start shrink-0"
-                    title="Move Announcement to Recycle Bin"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            <Pagination
+              page={annPag.page}
+              totalPages={annPag.totalPages}
+              totalItems={annPag.totalItems}
+              pageSize={annPag.pageSize}
+              onPageChange={annPag.setPage}
+              onPageSizeChange={annPag.setPageSize}
+            />
+          </>
         )}
       </div>
 
@@ -361,6 +373,8 @@ export function SupportQueriesSection() {
     }
   };
 
+  const qPag = usePagination(queries, 8);
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -465,81 +479,91 @@ export function SupportQueriesSection() {
         {queries.length === 0 ? (
           <EmptyState icon={CheckCircle2} title="No support queries" description="Everything looks clear right now." />
         ) : (
-          <div className="space-y-3">
-            {queries.map((q) => (
-              <div key={q.id} className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 space-y-2.5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="font-display font-bold text-base text-[#07152E]">{q.subject}</h4>
-                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white border border-blue-600/15 text-[#0062E6]">
-                        {q.category}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                          q.priority === 'High'
-                            ? 'bg-red-50 text-red-700'
-                            : q.priority === 'Medium'
-                            ? 'bg-amber-50 text-amber-700'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {q.priority}
-                      </span>
+          <>
+            <div className="space-y-3">
+              {qPag.pagedItems.map((q) => (
+                <div key={q.id} className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 space-y-2.5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="font-display font-bold text-base text-[#07152E]">{q.subject}</h4>
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white border border-blue-600/15 text-[#0062E6]">
+                          {q.category}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                            q.priority === 'High'
+                              ? 'bg-red-50 text-red-700'
+                              : q.priority === 'Medium'
+                              ? 'bg-amber-50 text-amber-700'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {q.priority}
+                        </span>
+                      </div>
+                      {isAdmin && (
+                        <p className="text-xs text-[#475D7D] mt-1">
+                          From: <strong className="text-[#07152E]">{q.sender_name}</strong> ({q.sender_role}) •{' '}
+                          {q.sender_email} {q.batch_name ? `• Batch: ${q.batch_name}` : ''}
+                        </p>
+                      )}
                     </div>
-                    {isAdmin && (
-                      <p className="text-xs text-[#475D7D] mt-1">
-                        From: <strong className="text-[#07152E]">{q.sender_name}</strong> ({q.sender_role}) •{' '}
-                        {q.sender_email} {q.batch_name ? `• Batch: ${q.batch_name}` : ''}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <StatusBadge
-                      status={q.status === 'Resolved' ? 'Evaluated' : q.status === 'In Progress' ? 'Submitted' : 'Pending'}
-                      label={q.status}
-                    />
-                    {isAdmin && (
+                    <div className="flex items-center gap-2">
+                      <StatusBadge
+                        status={q.status === 'Resolved' ? 'Evaluated' : q.status === 'In Progress' ? 'Submitted' : 'Pending'}
+                        label={q.status}
+                      />
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyModal(q);
+                            setReplyForm({
+                              admin_reply: q.admin_reply || '',
+                              status: q.status === 'Open' ? 'Resolved' : q.status,
+                            });
+                          }}
+                          className="kairo-btn-primary text-xs py-1.5 px-3"
+                        >
+                          Reply / Update
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => {
-                          setReplyModal(q);
-                          setReplyForm({
-                            admin_reply: q.admin_reply || '',
-                            status: q.status === 'Open' ? 'Resolved' : q.status,
-                          });
-                        }}
-                        className="kairo-btn-primary text-xs py-1.5 px-3"
+                        onClick={() => handleDeleteQuery(q.id)}
+                        className="p-1.5 rounded-xl text-red-500 hover:bg-red-50"
+                        title="Move to Recycle Bin"
                       >
-                        Reply / Update
+                        <Trash2 className="w-4 h-4" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteQuery(q.id)}
-                      className="p-1.5 rounded-xl text-red-500 hover:bg-red-50"
-                      title="Move to Recycle Bin"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    </div>
                   </div>
+
+                  <p className="text-sm text-[#07152E] leading-relaxed">{q.message}</p>
+
+                  {q.admin_reply && (
+                    <div className="p-3 rounded-xl bg-white border border-emerald-200 text-xs">
+                      <p className="font-bold text-emerald-700">
+                        Admin Reply {q.replied_by_name ? `(${q.replied_by_name})` : ''}:
+                      </p>
+                      <p className="text-[#07152E] mt-1">{q.admin_reply}</p>
+                    </div>
+                  )}
+
+                  <p className="text-[10px] text-slate-400">Submitted on {q.created_at}</p>
                 </div>
-
-                <p className="text-sm text-[#07152E] leading-relaxed">{q.message}</p>
-
-                {q.admin_reply && (
-                  <div className="p-3 rounded-xl bg-white border border-emerald-200 text-xs">
-                    <p className="font-bold text-emerald-700">
-                      Admin Reply {q.replied_by_name ? `(${q.replied_by_name})` : ''}:
-                    </p>
-                    <p className="text-[#07152E] mt-1">{q.admin_reply}</p>
-                  </div>
-                )}
-
-                <p className="text-[10px] text-slate-400">Submitted on {q.created_at}</p>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            <Pagination
+              page={qPag.page}
+              totalPages={qPag.totalPages}
+              totalItems={qPag.totalItems}
+              pageSize={qPag.pageSize}
+              onPageChange={qPag.setPage}
+              onPageSizeChange={qPag.setPageSize}
+            />
+          </>
         )}
       </div>
 

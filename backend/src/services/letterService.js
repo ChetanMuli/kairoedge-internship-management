@@ -338,9 +338,7 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
           'Program & Duration',
           `${student.internship_type} — ${student.duration_label || `${student.duration_months} Months`}`,
         ],
-        letterRecord.type === 'joining'
-          ? ['Joining Date', formatDateReadable(student.start_date)]
-          : ['Program Tenure', `${formatDateReadable(student.start_date)} to ${formatDateReadable(student.end_date)}`],
+        ['Starting Date', formatDateReadable(student.start_date)],
         ['Document Ref. No.', letterRecord.ref_no],
       ];
       const rowH = 19;
@@ -363,7 +361,7 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
           .text(`:  ${val}`, cardX + 152, cy, { width: cardW - 164 });
         cy += rowH;
       }
-      doc.y = cardY + cardH + 12;
+      doc.y = cardY + cardH + 14;
     };
 
     paragraphs.forEach((para, idx) => {
@@ -386,63 +384,34 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
       drawSummaryCard();
     }
 
-    // Dual Directors Signature, Official Seal & Compact QR Section
+    // Lowered Executive Signature Zone (Blank space above each Director's name for real sign + compact QR box)
     const sigBaseY = letterheadFile
-      ? Math.min(Math.max(doc.y + 14, 578), 626)
-      : Math.max(doc.y + 22, pageHeight - 195);
+      ? Math.min(Math.max(doc.y + 18, 636), 658)
+      : Math.max(doc.y + 24, pageHeight - 165);
 
     if (qrBuffer) {
       const qrBoxX = pageWidth - 134;
       doc
-        .roundedRect(qrBoxX - 4, sigBaseY - 2, 84, 76, 5)
+        .roundedRect(qrBoxX - 4, sigBaseY, 84, 76, 5)
         .lineWidth(0.6)
         .strokeColor('#CBD5E1')
         .fillAndStroke('#FFFFFF', '#CBD5E1');
-      doc.image(qrBuffer, qrBoxX + 11, sigBaseY + 2, { width: 54 });
+      doc.image(qrBuffer, qrBoxX + 11, sigBaseY + 4, { width: 54 });
       doc
         .font('Helvetica-Bold')
         .fontSize(6)
         .fillColor('#07152E')
-        .text(letterRecord.ref_no, qrBoxX - 2, sigBaseY + 57, {
+        .text(letterRecord.ref_no, qrBoxX - 2, sigBaseY + 59, {
           width: 80,
           align: 'center',
         })
         .font('Helvetica')
         .fontSize(5.5)
         .fillColor('#475D7D')
-        .text('Scan to verify', qrBoxX - 2, sigBaseY + 65, {
+        .text('Scan to verify', qrBoxX - 2, sigBaseY + 67, {
           width: 80,
           align: 'center',
         });
-    }
-
-    // Official Circular Seal placed neatly between signatures and QR
-    const sealX = 398;
-    const sealY = sigBaseY + 38;
-    if (stampFile) {
-      try {
-        doc.image(stampFile, sealX - 30, sigBaseY + 6, { height: 64 });
-      } catch {
-        // ignore
-      }
-    } else {
-      doc
-        .save()
-        .circle(sealX, sealY, 27)
-        .lineWidth(1.4)
-        .strokeColor('#0062E6')
-        .stroke()
-        .circle(sealX, sealY, 22)
-        .lineWidth(0.7)
-        .strokeColor('#0EC5F3')
-        .stroke()
-        .font('Helvetica-Bold')
-        .fontSize(6.5)
-        .fillColor('#0062E6')
-        .text('KAIROEDGE', sealX - 22, sealY - 7, { width: 44, align: 'center' })
-        .fontSize(5.5)
-        .text('VERIFIED', sealX - 22, sealY + 2, { width: 44, align: 'center' })
-        .restore();
     }
 
     // Company Signatory Label
@@ -450,45 +419,32 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
       .font('Helvetica-Bold')
       .fontSize(8.5)
       .fillColor('#475D7D')
-      .text(`For ${settings.company_name || 'KairoEdge Technologies Private Limited'}`, 54, sigBaseY - 2);
+      .text(`For ${settings.company_name || 'KairoEdge Technologies Private Limited'}`, 54, sigBaseY);
 
-    // Dual Directors Side-by-Side Signatures
+    // Dual Directors Side-by-Side (Clean blank space above line for physical/digital signature)
     const directors = [
       { name: 'Chetan Muli', role: 'Director & CEO', x: 54 },
-      { name: 'Tejas Walunjkar', role: 'Director & CTO', x: 204 },
+      { name: 'Tejas Walunjkar', role: 'Director & CTO', x: 224 },
     ];
 
-    directors.forEach((dir, idx) => {
-      if (idx === 0 && signatureFile) {
-        try {
-          doc.image(signatureFile, dir.x, sigBaseY + 12, { height: 28 });
-        } catch {
-          // ignore
-        }
-      } else {
-        doc
-          .font('Helvetica-Oblique')
-          .fontSize(13)
-          .fillColor('#0062E6')
-          .text(dir.name, dir.x, sigBaseY + 18, { width: 135 });
-      }
-
+    directors.forEach((dir) => {
+      // Blank space from sigBaseY+12 to sigBaseY+48 reserved for physical signature
       doc
-        .moveTo(dir.x, sigBaseY + 42)
-        .lineTo(dir.x + 122, sigBaseY + 42)
-        .lineWidth(0.7)
-        .strokeColor('#CBD5E1')
+        .moveTo(dir.x, sigBaseY + 50)
+        .lineTo(dir.x + 135, sigBaseY + 50)
+        .lineWidth(0.75)
+        .strokeColor('#94A3B8')
         .stroke();
 
       doc
         .font('Helvetica-Bold')
         .fontSize(9.5)
         .fillColor('#07152E')
-        .text(dir.name, dir.x, sigBaseY + 47, { width: 135 })
+        .text(dir.name, dir.x, sigBaseY + 55, { width: 145 })
         .font('Helvetica')
         .fontSize(8.3)
         .fillColor('#475D7D')
-        .text(dir.role, dir.x, sigBaseY + 59, { width: 135 });
+        .text(dir.role, dir.x, sigBaseY + 67, { width: 145 });
     });
 
     // Bottom bar

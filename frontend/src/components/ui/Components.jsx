@@ -1,10 +1,14 @@
-import React, { useEffect } from 'react';
-import { X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 const BADGE_STYLES = {
   active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   approved: 'bg-blue-50 text-blue-700 border-blue-200',
   completed: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+  Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'In Progress': 'bg-blue-50 text-blue-700 border-blue-200',
+  Planning: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  'On Hold': 'bg-amber-50 text-amber-700 border-amber-200',
   pending: 'bg-amber-50 text-amber-700 border-amber-200',
   rejected: 'bg-red-50 text-red-700 border-red-200',
   disabled: 'bg-slate-100 text-slate-600 border-slate-200',
@@ -153,6 +157,104 @@ export function LoadingSpinner({ label = 'Loading KairoEdge IMS...' }) {
     <div className="flex flex-col items-center justify-center py-16 gap-3">
       <div className="w-9 h-9 rounded-full border-[3px] border-[#E8F2FC] border-t-[#0062E6] animate-spin" />
       <p className="text-sm font-medium text-[#475D7D]">{label}</p>
+    </div>
+  );
+}
+
+export function usePagination(items = [], defaultPageSize = 10) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(defaultPageSize);
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [totalPages, page]);
+
+  const start = (safePage - 1) * pageSize;
+  const pagedItems = items.slice(start, start + pageSize);
+
+  return {
+    page: safePage,
+    setPage,
+    pageSize,
+    setPageSize: (nextSize) => {
+      setPageSize(nextSize);
+      setPage(1);
+    },
+    totalPages,
+    totalItems,
+    pagedItems,
+  };
+}
+
+export function Pagination({ page, totalPages, totalItems, pageSize, onPageChange, onPageSizeChange }) {
+  if (totalItems === 0) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(totalItems, page * pageSize);
+
+  const pages = [];
+  const winStart = Math.max(1, page - 2);
+  const winEnd = Math.min(totalPages, winStart + 4);
+  for (let p = Math.max(1, winEnd - 4); p <= winEnd; p++) pages.push(p);
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-4 border-t border-blue-600/10 text-xs">
+      <div className="flex items-center gap-3 text-[#475D7D]">
+        <span>
+          Showing <strong className="text-[#07152E]">{start}–{end}</strong> of{' '}
+          <strong className="text-[#07152E]">{totalItems}</strong>
+        </span>
+        {onPageSizeChange && (
+          <select
+            className="kairo-input w-auto py-1 px-2 text-xs"
+            value={pageSize}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          >
+            {[8, 10, 20, 50].map((n) => (
+              <option key={n} value={n}>
+                {n} / page
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          className="p-1.5 rounded-lg border border-blue-600/15 bg-white text-[#07152E] disabled:opacity-40 hover:bg-[#EFF6FF]"
+          aria-label="Previous page"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        {pages.map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onPageChange(p)}
+            className={`min-w-[28px] h-7 px-2 rounded-lg font-bold transition-colors ${
+              p === page
+                ? 'bg-[#0062E6] text-white shadow-sm'
+                : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-[#EFF6FF]'
+            }`}
+          >
+            {p}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+          className="p-1.5 rounded-lg border border-blue-600/15 bg-white text-[#07152E] disabled:opacity-40 hover:bg-[#EFF6FF]"
+          aria-label="Next page"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </div>
     </div>
   );
 }

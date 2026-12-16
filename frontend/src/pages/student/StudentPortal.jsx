@@ -3,6 +3,7 @@ import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
   Award,
   BookOpen,
+  Briefcase,
   Building2,
   CalendarCheck,
   CheckCircle2,
@@ -23,6 +24,7 @@ import toast from 'react-hot-toast';
 import api, { downloadFile } from '../../api/client';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import ProfileView from '../../components/shared/ProfileView';
+import ProjectsView from '../../components/shared/ProjectsView';
 import {
   AnnouncementsSection,
   SupportQueriesSection,
@@ -31,12 +33,15 @@ import {
   EmptyState,
   LoadingSpinner,
   Modal,
+  Pagination,
   PastelMetricTile,
   StatusBadge,
+  usePagination,
 } from '../../components/ui/Components';
 
 const NAV_ITEMS = [
   { path: '/student', label: 'Dashboard', icon: LayoutDashboard },
+  { path: '/student/projects', label: 'My Projects', icon: Briefcase },
   { path: '/student/tasks', label: 'My Tasks', icon: ClipboardList },
   { path: '/student/attendance', label: 'Attendance', icon: CalendarCheck },
   { path: '/student/letters', label: 'My Letters', icon: Award },
@@ -235,8 +240,7 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-[#07152E] truncate">{t.title}</p>
                     <p className="text-xs text-[#475D7D] mt-0.5">
-                      Due: {t.deadline} • Max Marks: {t.max_marks}
-                      {t.marks !== null && t.marks !== undefined ? ` • Scored: ${t.marks}` : ''}
+                      Due: {t.deadline} • Status: {t.computed_status}
                     </p>
                   </div>
                   <StatusBadge status={t.computed_status} />
@@ -357,14 +361,16 @@ function StudentTasksView({ search }) {
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-
   const filtered = tasks.filter(
     (t) =>
       !search ||
       t.title.toLowerCase().includes(search.toLowerCase()) ||
       (t.description || '').toLowerCase().includes(search.toLowerCase())
   );
+
+  const taskPag = usePagination(filtered, 6);
+
+  if (loading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-4">
@@ -377,101 +383,110 @@ function StudentTasksView({ search }) {
           />
         </div>
       ) : (
-        <div className="grid md:grid-cols-2 gap-5">
-          {filtered.map((t) => (
-            <div key={t.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#0062E6] bg-[#E8F2FC] px-2.5 py-0.5 rounded-full">
-                      {t.batch_name || t.domain_name}
-                    </span>
-                    <h3 className="text-lg font-display font-bold text-[#07152E] mt-2">{t.title}</h3>
+        <>
+          <div className="grid md:grid-cols-2 gap-5">
+            {taskPag.pagedItems.map((t) => (
+              <div key={t.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#0062E6] bg-[#E8F2FC] px-2.5 py-0.5 rounded-full">
+                        {t.batch_name || t.domain_name}
+                      </span>
+                      <h3 className="text-lg font-display font-bold text-[#07152E] mt-2">{t.title}</h3>
+                    </div>
+                    <StatusBadge status={t.computed_status} />
                   </div>
-                  <StatusBadge status={t.computed_status} />
-                </div>
 
-                <p className="text-sm text-[#475D7D] mt-2 leading-relaxed">{t.description}</p>
+                  <p className="text-sm text-[#475D7D] mt-2 leading-relaxed">{t.description}</p>
 
-                <div className="mt-3 flex flex-wrap gap-3 text-xs text-[#475D7D]">
-                  <span>
-                    Deadline: <strong className="text-[#07152E]">{t.deadline}</strong>
-                  </span>
-                  <span>
-                    Max Marks: <strong className="text-[#07152E]">{t.max_marks}</strong>
-                  </span>
-                  {t.mentor_name && (
+                  <div className="mt-3 flex flex-wrap gap-3 text-xs text-[#475D7D]">
                     <span>
-                      Mentor: <strong className="text-[#07152E]">{t.mentor_name}</strong>
+                      Deadline: <strong className="text-[#07152E]">{t.deadline}</strong>
                     </span>
+                    {t.mentor_name && (
+                      <span>
+                        Mentor: <strong className="text-[#07152E]">{t.mentor_name}</strong>
+                      </span>
+                    )}
+                  </div>
+
+                  {t.attachment_path && (
+                    <a
+                      href={t.attachment_path}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#0062E6] bg-[#F4F8FD] px-3 py-1.5 rounded-lg border border-blue-600/15 hover:bg-[#E8F2FC]"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {t.attachment_name || 'Download Task Brief'}
+                    </a>
+                  )}
+
+                  {t.screenshots?.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {t.screenshots.map((sc, idx) => (
+                        <a key={idx} href={sc.path} target="_blank" rel="noreferrer">
+                          <img
+                            src={sc.path}
+                            alt={sc.name}
+                            className="w-14 h-14 object-cover rounded-lg border border-blue-600/20 hover:scale-105 transition-transform"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+
+                  {t.computed_status === 'Reviewed' && (
+                    <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                      <p className="font-bold text-emerald-800">
+                        Verified by Mentor — Completed
+                      </p>
+                      {t.remark && <p className="text-emerald-700 mt-0.5">Remark: {t.remark}</p>}
+                    </div>
                   )}
                 </div>
 
-                {t.attachment_path && (
-                  <a
-                    href={t.attachment_path}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#0062E6] bg-[#F4F8FD] px-3 py-1.5 rounded-lg border border-blue-600/15 hover:bg-[#E8F2FC]"
+                <div className="flex items-center justify-between pt-3 border-t border-blue-600/10">
+                  <div className="text-xs text-[#475D7D] truncate max-w-[60%]">
+                    {t.submission_file_name ? (
+                      <span>File: {t.submission_file_name}</span>
+                    ) : t.screenshots?.length ? (
+                      <span>{t.screenshots.length} screenshot(s) uploaded</span>
+                    ) : (
+                      <span>Not submitted yet</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTask(t);
+                      setSubForm({
+                        notes: t.submission_notes || '',
+                        file: null,
+                        screenshots: [],
+                      });
+                    }}
+                    className="kairo-btn-primary text-xs px-4 py-2"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    {t.attachment_name || 'Download Task Brief'}
-                  </a>
-                )}
-
-                {t.screenshots?.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {t.screenshots.map((sc, idx) => (
-                      <a key={idx} href={sc.path} target="_blank" rel="noreferrer">
-                        <img
-                          src={sc.path}
-                          alt={sc.name}
-                          className="w-14 h-14 object-cover rounded-lg border border-blue-600/20 hover:scale-105 transition-transform"
-                        />
-                      </a>
-                    ))}
-                  </div>
-                )}
-
-                {t.computed_status === 'Reviewed' && (
-                  <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
-                    <p className="font-bold text-emerald-800">
-                      Verified Score: {t.marks} / {t.max_marks}
-                    </p>
-                    {t.remark && <p className="text-emerald-700 mt-0.5">Remark: {t.remark}</p>}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between pt-3 border-t border-blue-600/10">
-                <div className="text-xs text-[#475D7D] truncate max-w-[60%]">
-                  {t.submission_file_name ? (
-                    <span>File: {t.submission_file_name}</span>
-                  ) : t.screenshots?.length ? (
-                    <span>{t.screenshots.length} screenshot(s) uploaded</span>
-                  ) : (
-                    <span>Not submitted yet</span>
-                  )}
+                    <Upload className="w-3.5 h-3.5" />
+                    {t.submission_id ? 'Update Work' : 'Submit Work'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedTask(t);
-                    setSubForm({
-                      notes: t.submission_notes || '',
-                      file: null,
-                      screenshots: [],
-                    });
-                  }}
-                  className="kairo-btn-primary text-xs px-4 py-2"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  {t.submission_id ? 'Update Work' : 'Submit Work'}
-                </button>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+          <div className="kairo-card px-5 py-2">
+            <Pagination
+              page={taskPag.page}
+              totalPages={taskPag.totalPages}
+              totalItems={taskPag.totalItems}
+              pageSize={taskPag.pageSize}
+              onPageChange={taskPag.setPage}
+              onPageSizeChange={taskPag.setPageSize}
+            />
+          </div>
+        </>
       )}
 
       <Modal
@@ -584,6 +599,8 @@ function StudentAttendanceView() {
     }
   };
 
+  const sessPag = usePagination(data.sessions || [], 10);
+
   if (loading) return <LoadingSpinner />;
   const { sessions, openSessions, summary } = data;
 
@@ -663,7 +680,7 @@ function StudentAttendanceView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {sessions.map((s) => (
+                {sessPag.pagedItems.map((s) => (
                   <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
                     <td className="py-3 pr-4 font-semibold text-[#07152E]">{s.session_date}</td>
                     <td className="py-3 pr-4 text-[#475D7D]">{s.topic || 'Daily Session'}</td>
@@ -693,6 +710,14 @@ function StudentAttendanceView() {
                 ))}
               </tbody>
             </table>
+            <Pagination
+              page={sessPag.page}
+              totalPages={sessPag.totalPages}
+              totalItems={sessPag.totalItems}
+              pageSize={sessPag.pageSize}
+              onPageChange={sessPag.setPage}
+              onPageSizeChange={sessPag.setPageSize}
+            />
           </div>
         )}
       </div>
@@ -857,6 +882,7 @@ export default function StudentPortal() {
               />
             }
           />
+          <Route path="projects" element={<ProjectsView role="student" globalSearch={search} />} />
           <Route path="tasks" element={<StudentTasksView search={search} />} />
           <Route path="attendance" element={<StudentAttendanceView />} />
           <Route path="letters" element={<StudentLettersView studentId={dashData.user.id} />} />

@@ -10,6 +10,7 @@ const ENTITY_TABLES = {
   announcement: 'announcements',
   letter: 'letters',
   support: 'support_queries',
+  project: 'projects',
 };
 
 async function listRecycleBin(req, res) {
@@ -79,6 +80,16 @@ async function listRecycleBin(req, res) {
     const tasks = await query(taskSql, isTeacher ? [req.user.id] : []);
     for (const tk of tasks) items.push({ ...tk, entity: 'task', label: 'Task' });
 
+    // Projects
+    const projSql = isTeacher
+      ? `SELECT p.id, p.title, CONCAT('Status: ', p.status, COALESCE(CONCAT(' • Due: ', p.deadline), '')) AS subtitle, p.deleted_at
+         FROM projects p LEFT JOIN batches b ON b.id = p.batch_id
+         WHERE p.deleted_at IS NOT NULL AND (p.created_by = ? OR b.teacher_id = ?)`
+      : `SELECT p.id, p.title, CONCAT('Status: ', p.status, COALESCE(CONCAT(' • Due: ', p.deadline), '')) AS subtitle, p.deleted_at
+         FROM projects p WHERE p.deleted_at IS NOT NULL`;
+    const projects = await query(projSql, isTeacher ? [req.user.id, req.user.id] : []);
+    for (const pj of projects) items.push({ ...pj, entity: 'project', label: 'Project' });
+
     items.sort((a, b) => new Date(b.deleted_at) - new Date(a.deleted_at));
     res.json({ items });
   } catch (err) {
@@ -94,13 +105,13 @@ async function assertPermission(req, entity, id) {
     throw e;
   }
   if (req.user.role === 'teacher') {
-    if (!['task', 'internship'].includes(entity)) {
-      const e = new Error('Teachers can only restore/purge their own tasks and internships');
+    if (!['task', 'internship', 'project'].includes(entity)) {
+      const e = new Error('Teachers can only restore/purge their own tasks, internships, and projects');
       e.statusCode = 403;
       throw e;
     }
     const table = ENTITY_TABLES[entity];
-    const col = entity === 'task' ? 'created_by' : 'teacher_id';
+    const col = entity === 'internship' ? 'teacher_id' : 'created_by';
     const rows = await query(`SELECT id FROM ${table} WHERE id = ? AND ${col} = ?`, [id, req.user.id]);
     if (!rows.length) {
       const e = new Error('Item not found or unauthorized');
@@ -163,9 +174,10 @@ async function emptyRecycleBin(req, res) {
   try {
     if (req.user.role === 'teacher') {
       await query('DELETE FROM tasks WHERE deleted_at IS NOT NULL AND created_by = ?', [req.user.id]);
+      await query('DELETE FROM projects WHERE deleted_at IS NOT NULL AND created_by = ?', [req.user.id]);
       await query('DELETE FROM batches WHERE deleted_at IS NOT NULL AND teacher_id = ?', [req.user.id]);
     } else {
-      for (const table of ['support_queries', 'letters', 'announcements', 'tasks', 'batches', 'users']) {
+      for (const table of ['support_queries', 'letters', 'announcements', 'projects', 'tasks', 'batches', 'users']) {
         await query(`DELETE FROM ${table} WHERE deleted_at IS NOT NULL`);
       }
       const deletedDomains = await query('SELECT id FROM domains WHERE deleted_at IS NOT NULL');

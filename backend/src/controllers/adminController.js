@@ -290,7 +290,15 @@ async function approveStudent(req, res) {
       const [batches] = await conn.query('SELECT * FROM batches WHERE id = ?', [Number(chosenBatchId)]);
       if (!batches.length) return res.status(404).json({ error: 'Selected batch not found' });
       const b = batches[0];
-      assignedDomainId = domain_id ? Number(domain_id) : b.domain_id;
+      const [bdRows] = await conn.query('SELECT domain_id FROM batch_domains WHERE batch_id = ?', [b.id]);
+      const allowedDoms = new Set(bdRows.length ? bdRows.map((r) => Number(r.domain_id)) : [Number(b.domain_id)]);
+      if (domain_id) {
+        assignedDomainId = Number(domain_id);
+      } else if (prof.preferred_domain_id && allowedDoms.has(Number(prof.preferred_domain_id))) {
+        assignedDomainId = Number(prof.preferred_domain_id);
+      } else {
+        assignedDomainId = b.domain_id;
+      }
       startDate = startDate || b.start_date;
       endDate = b.end_date;
       durationLabel = b.duration_label || `${b.duration_months} Months`;
@@ -541,10 +549,57 @@ async function updateDomain(req, res) {
   }
 }
 
+async function syncBatchDomains(batchId, domainIds, primaryDomainId) {
+  const cleanIds = Array.from(
+    new Set(
+      (Array.isArray(domainIds) && domainIds.length ? domainIds : primaryDomainId ? [primaryDomainId] : [])
+        .map((x) => Number(x))
+        .filter((x) => Number.isFinite(x) && x > 0)
+    )
+  );
+  if (!cleanIds.length) return;
+  await query('DELETE FROM batch_domains WHERE batch_id = ?', [batchId]);
+  for (const dId of cleanIds) {
+    await query('INSERT IGNORE INTO batch_domains (batch_id, domain_id) VALUES (?, ?)', [batchId, dId]);
+  }
+}
+
+async function attachDomainsToBatches(batches) {
+  if (!batches.length) return [];
+  const ids = batches.map((b) => b.id);
+  const placeholders = ids.map(() => '?').join(',');
+  const bdRows = await query(
+    `SELECT bd.batch_id, d.id, d.name
+     FROM batch_domains bd
+     JOIN domains d ON d.id = bd.domain_id
+     WHERE bd.batch_id IN (${placeholders}) AND d.deleted_at IS NULL
+     ORDER BY d.name ASC`,
+    ids
+  );
+  const map = {};
+  for (const r of bdRows) {
+    if (!map[r.batch_id]) map[r.batch_id] = [];
+    map[r.batch_id].push({ id: r.id, name: r.name });
+  }
+  return batches.map((b) => {
+    const doms = map[b.id]?.length
+      ? map[b.id]
+      : b.domain_id && b.domain_name
+      ? [{ id: b.domain_id, name: b.domain_name }]
+      : [];
+    return {
+      ...b,
+      domains: doms,
+      domain_ids: doms.map((x) => x.id),
+      domain_names: doms.map((x) => x.name).join(', '),
+    };
+  });
+}
+
 async function listBatches(req, res) {
   try {
     await syncExpiredBatches(query);
-    const batches = await query(`
+    const raw = await query(`
       SELECT b.*, d.name AS domain_name, u.name AS teacher_name, u.email AS teacher_email,
              (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.batch_id = b.id AND su.deleted_at IS NULL) AS student_count,
              (SELECT id FROM attendance_sessions s WHERE s.batch_id = b.id AND s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to ORDER BY s.created_at DESC LIMIT 1) AS live_session_id
@@ -554,9 +609,10 @@ async function listBatches(req, res) {
       WHERE b.deleted_at IS NULL
       ORDER BY b.created_at DESC
     `);
+    const batches = await attachDomainsToBatches(raw);
     res.json({ batches });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to load batches' });
+    res.status(500).json({ error: 'Failed to load internships' });
   }
 }
 
@@ -616,9 +672,16 @@ async function getBatchWorkspace(req, res) {
 
 async function createBatch(req, res) {
   try {
-    const { name, domain_id, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, description } = req.body;
-    if (!name || !domain_id || !type || !start_date) {
-      return res.status(400).json({ error: 'Batch name, domain, type, and start date are required' });
+    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, description } = req.body;
+    const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
+      ? domain_ids.map(Number).filter(Boolean)
+      : domain_id
+      ? [Number(domain_id)]
+      : [];
+    const primaryDomainId = pickedDomainIds[0];
+
+    if (!name || !primaryDomainId || !type || !start_date) {
+      return res.status(400).json({ error: 'Internship name, at least 1 domain, type, and start date are required' });
     }
     const label = duration_label || (duration_months ? `${duration_months} Months` : '6 Months');
     const months = durationLabelToMonths(label);
@@ -630,7 +693,7 @@ async function createBatch(req, res) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         name.trim(),
-        Number(domain_id),
+        primaryDomainId,
         type,
         months,
         label,
@@ -642,26 +705,33 @@ async function createBatch(req, res) {
         status || 'active',
       ]
     );
+    await syncBatchDomains(resIns.insertId, pickedDomainIds, primaryDomainId);
 
     await logAudit({
       user: req.user,
       action: 'CREATE_BATCH',
       entityType: 'batch',
       entityId: resIns.insertId,
-      details: { name: name.trim(), type, duration_label: label, registration_open: regOpen },
+      details: { name: name.trim(), type, domain_ids: pickedDomainIds, duration_label: label, registration_open: regOpen },
       req,
     });
-    res.status(201).json({ id: resIns.insertId, message: 'Batch created successfully' });
+    res.status(201).json({ id: resIns.insertId, message: 'Internship created successfully' });
   } catch (err) {
     console.error('createBatch error:', err);
-    res.status(500).json({ error: 'Failed to create batch' });
+    res.status(500).json({ error: 'Failed to create internship' });
   }
 }
 
 async function updateBatch(req, res) {
   try {
     const batchId = Number(req.params.id);
-    const { name, domain_id, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, description } = req.body;
+    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, description } = req.body;
+    const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
+      ? domain_ids.map(Number).filter(Boolean)
+      : domain_id
+      ? [Number(domain_id)]
+      : null;
+    const primaryDomainId = pickedDomainIds ? pickedDomainIds[0] : null;
     const label = duration_label || (duration_months ? `${duration_months} Months` : null);
     const months = label ? durationLabelToMonths(label) : null;
     const computedEnd = end_date || (start_date && label ? computeEndDate(start_date, label) : null);
@@ -682,7 +752,7 @@ async function updateBatch(req, res) {
        WHERE id = ?`,
       [
         name ? name.trim() : null,
-        domain_id ? Number(domain_id) : null,
+        primaryDomainId,
         type || null,
         months,
         label,
@@ -695,18 +765,21 @@ async function updateBatch(req, res) {
         batchId,
       ]
     );
+    if (pickedDomainIds) {
+      await syncBatchDomains(batchId, pickedDomainIds, primaryDomainId);
+    }
 
     await logAudit({
       user: req.user,
       action: 'UPDATE_BATCH',
       entityType: 'batch',
       entityId: batchId,
-      details: { name, teacher_id, status, registration_open },
+      details: { name, domain_ids: pickedDomainIds, teacher_id, status, registration_open },
       req,
     });
-    res.json({ message: 'Batch updated successfully' });
+    res.json({ message: 'Internship updated successfully' });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to update batch' });
+    res.status(500).json({ error: 'Failed to update internship' });
   }
 }
 
@@ -928,6 +1001,30 @@ async function deleteAnnouncement(req, res) {
   }
 }
 
+async function toggleStudentStatus(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const { status } = req.body;
+    if (!['active', 'approved', 'disabled', 'completed'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status' });
+    }
+    const rows = await query("SELECT id, name FROM users WHERE id = ? AND role = 'student' AND deleted_at IS NULL", [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Student not found' });
+    await query('UPDATE users SET status = ? WHERE id = ?', [status, id]);
+    await logAudit({
+      user: req.user,
+      action: 'STUDENT_PANEL_STATUS_CHANGED',
+      entityType: 'student',
+      entityId: id,
+      details: { name: rows[0].name, status },
+      req,
+    });
+    res.json({ message: status === 'disabled' ? 'Student panel disabled' : `Student panel set to ${status}` });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update student status' });
+  }
+}
+
 async function softDeleteStudent(req, res) {
   try {
     const id = Number(req.params.id);
@@ -1015,6 +1112,7 @@ module.exports = {
   approveStudent,
   rejectStudent,
   updateStudent,
+  toggleStudentStatus,
   softDeleteStudent,
   listDomains,
   createDomain,

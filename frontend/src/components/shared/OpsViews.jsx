@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/client';
-import { EmptyState, LoadingSpinner, Modal, StatusBadge } from '../ui/Components';
+import { EmptyState, LoadingSpinner, Modal, Pagination, StatusBadge, usePagination } from '../ui/Components';
 
 export function TasksAndVerifyView() {
   const [tab, setTab] = useState('tasks'); // 'tasks' | 'verify'
@@ -146,10 +146,9 @@ export function TasksAndVerifyView() {
     try {
       const subId = gradeTarget.submission_id || gradeTarget.id;
       await api.put(`/ops/submissions/${subId}/review`, {
-        marks: Number(gradeForm.marks),
         remark: gradeForm.remark,
       });
-      toast.success('Submission verified & graded!');
+      toast.success('Submission verified & marked completed!');
       setGradeTarget(null);
       if (taskSubsModal) openTaskSubmissions(taskSubsModal);
       loadAll();
@@ -159,19 +158,16 @@ export function TasksAndVerifyView() {
   };
 
   const handleDeleteTask = async (id) => {
-    if (!window.confirm('Delete this task?')) return;
+    if (!window.confirm('Move this task to Recycle Bin?')) return;
     try {
       await api.delete(`/ops/tasks/${id}`);
-      toast.success('Task deleted');
+      toast.success('Task moved to Recycle Bin');
       loadAll();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to delete task');
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-
-  const unverifiedCount = queue.filter((q) => q.status === 'Submitted').length;
   const qLower = taskFilters.search.trim().toLowerCase();
 
   const filteredTasks = tasks.filter((t) => {
@@ -203,8 +199,38 @@ export function TasksAndVerifyView() {
     return true;
   });
 
+  const tasksPag = usePagination(filteredTasks, 8);
+  const queuePag = usePagination(filteredQueue, 10);
+
+  if (loading) return <LoadingSpinner />;
+
+  const unverifiedCount = queue.filter((q) => q.status === 'Submitted').length;
+  const totalAssignedTargets = tasks.reduce((sum, t) => sum + Number(t.assigned_count || 0), 0);
+  const totalSubmittedCount = tasks.reduce((sum, t) => sum + Number(t.submission_count || 0), 0);
+  const totalVerifiedCount = tasks.reduce((sum, t) => sum + Number(t.reviewed_count || 0), 0);
+  const totalPendingCount = Math.max(0, totalAssignedTargets - totalSubmittedCount);
+
   return (
     <div className="space-y-6">
+      {/* Task Completion Counts Overview */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="kairo-card p-4 border-l-4 border-l-[#0062E6]">
+          <p className="text-[11px] font-bold uppercase text-[#475D7D]">Tasks Assigned</p>
+          <p className="text-2xl font-display font-extrabold text-[#07152E] mt-1">{tasks.length}</p>
+        </div>
+        <div className="kairo-card p-4 border-l-4 border-l-[#0EC5F3]">
+          <p className="text-[11px] font-bold uppercase text-[#475D7D]">Completed / Submitted</p>
+          <p className="text-2xl font-display font-extrabold text-[#0062E6] mt-1">{totalSubmittedCount}</p>
+        </div>
+        <div className="kairo-card p-4 border-l-4 border-l-emerald-500">
+          <p className="text-[11px] font-bold uppercase text-[#475D7D]">Verified</p>
+          <p className="text-2xl font-display font-extrabold text-emerald-600 mt-1">{totalVerifiedCount}</p>
+        </div>
+        <div className="kairo-card p-4 border-l-4 border-l-amber-500">
+          <p className="text-[11px] font-bold uppercase text-[#475D7D]">Pending Across Interns</p>
+          <p className="text-2xl font-display font-extrabold text-amber-600 mt-1">{totalPendingCount}</p>
+        </div>
+      </div>
       {/* Header, Tabs & Filters */}
       <div className="kairo-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -297,60 +323,89 @@ export function TasksAndVerifyView() {
             />
           </div>
         ) : (
-          <div className="grid md:grid-cols-2 gap-4">
-            {filteredTasks.map((t) => (
-              <div key={t.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase text-[#0062E6] bg-[#E8F2FC] px-2.5 py-0.5 rounded-full">
-                      {t.student_name
-                        ? `Student: ${t.student_name}`
-                        : t.batch_name
-                        ? `Internship: ${t.batch_name}`
-                        : `Domain: ${t.domain_name}`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTask(t.id)}
-                      className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg"
-                      title="Move Task to Recycle Bin"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <h3 className="text-base font-display font-bold text-[#07152E] mt-2">{t.title}</h3>
-                  <p className="text-xs text-[#475D7D] mt-1">{t.description}</p>
-                  <p className="text-xs text-[#475D7D] mt-2">
-                    Deadline: <strong>{t.deadline}</strong> • Max Marks: <strong>{t.max_marks}</strong>
-                    {t.creator_name && <> • By {t.creator_name}</>}
-                  </p>
-                  {t.attachment_path && (
-                    <a
-                      href={t.attachment_path}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#0062E6] bg-[#EFF6FF] border border-blue-600/15 px-3 py-1.5 rounded-lg hover:bg-[#DBEAFE]"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      {t.attachment_name || 'View Task PDF'}
-                    </a>
-                  )}
-                </div>
+          <div className="space-y-4">
+            <div className="grid md:grid-cols-2 gap-4">
+              {tasksPag.pagedItems.map((t) => {
+                const assigned = Number(t.assigned_count || 0);
+                const submitted = Number(t.submission_count || 0);
+                const verified = Number(t.reviewed_count || 0);
+                const pending = Math.max(0, assigned - submitted);
+                return (
+                  <div key={t.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase text-[#0062E6] bg-[#E8F2FC] px-2.5 py-0.5 rounded-full">
+                          {t.student_name
+                            ? `Student: ${t.student_name}`
+                            : t.batch_name
+                            ? `Internship: ${t.batch_name}`
+                            : `Domain: ${t.domain_name}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTask(t.id)}
+                          className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg"
+                          title="Move Task to Recycle Bin"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <h3 className="text-base font-display font-bold text-[#07152E] mt-2">{t.title}</h3>
+                      <p className="text-xs text-[#475D7D] mt-1">{t.description}</p>
+                      <p className="text-xs text-[#475D7D] mt-2">
+                        Deadline: <strong>{t.deadline}</strong>
+                        {t.creator_name && <> • By {t.creator_name}</>}
+                      </p>
+                      {t.attachment_path && (
+                        <a
+                          href={t.attachment_path}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#0062E6] bg-[#EFF6FF] border border-blue-600/15 px-3 py-1.5 rounded-lg hover:bg-[#DBEAFE]"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          {t.attachment_name || 'View Task PDF'}
+                        </a>
+                      )}
+                    </div>
 
-                <div className="flex items-center justify-between pt-3 border-t border-blue-600/10">
-                  <span className="text-xs font-semibold text-[#475D7D]">
-                    {t.submission_count} Submitted • {t.reviewed_count} Verified
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => openTaskSubmissions(t)}
-                    className="kairo-btn-secondary text-xs py-2"
-                  >
-                    Verify &amp; Grade
-                  </button>
-                </div>
-              </div>
-            ))}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-blue-600/10">
+                      <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[#07152E]">
+                          Assigned: {assigned}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6]">
+                          Done: {submitted}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                          Verified: {verified}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">
+                          Pending: {pending}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openTaskSubmissions(t)}
+                        className="kairo-btn-secondary text-xs py-1.5 px-3"
+                      >
+                        Check &amp; Verify
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="kairo-card px-5 pb-4">
+              <Pagination
+                page={tasksPag.page}
+                totalPages={tasksPag.totalPages}
+                totalItems={tasksPag.totalItems}
+                pageSize={tasksPag.pageSize}
+                onPageChange={tasksPag.setPage}
+                onPageSizeChange={tasksPag.setPageSize}
+              />
+            </div>
           </div>
         )
       ) : (
@@ -361,63 +416,69 @@ export function TasksAndVerifyView() {
           {filteredQueue.length === 0 ? (
             <EmptyState icon={CheckCircle2} title="No matching student submissions" />
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
-                  <th className="py-2.5 pr-4">Student</th>
-                  <th className="py-2.5 pr-4">Task</th>
-                  <th className="py-2.5 pr-4">Work Submitted</th>
-                  <th className="py-2.5 pr-4">Status</th>
-                  <th className="py-2.5 pr-4">Score</th>
-                  <th className="py-2.5">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredQueue.map((q) => (
-                  <tr key={q.id} className="hover:bg-[#F4F8FD]/60">
-                    <td className="py-3 pr-4">
-                      <p className="font-bold text-[#07152E]">{q.student_name}</p>
-                      <p className="text-xs text-[#475D7D]">{q.batch_name || q.domain_name}</p>
-                    </td>
-                    <td className="py-3 pr-4 text-xs font-semibold text-[#07152E]">{q.task_title}</td>
-                    <td className="py-3 pr-4 text-xs">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {q.screenshots?.length > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 font-bold">
-                            <ImageIcon className="w-3 h-3" /> {q.screenshots.length} Screenshot(s)
-                          </span>
-                        )}
-                        {q.file_name && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6] font-bold">
-                            <FileText className="w-3 h-3" /> {q.file_name}
-                          </span>
-                        )}
-                      </div>
-                      {q.notes && <p className="text-[#475D7D] mt-1 truncate max-w-xs">{q.notes}</p>}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <StatusBadge
-                        status={q.status}
-                        label={q.status === 'Reviewed' ? 'Verified' : 'Awaiting Verification'}
-                      />
-                    </td>
-                    <td className="py-3 pr-4 font-bold text-[#07152E]">
-                      {q.marks !== null ? `${q.marks}/${q.max_marks}` : '—'}
-                    </td>
-                    <td className="py-3">
-                      <button
-                        type="button"
-                        onClick={() => openInspectAndVerify(q)}
-                        className="kairo-btn-primary text-xs py-1.5 px-3"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        {q.status === 'Reviewed' ? 'Inspect / Edit' : 'Check & Verify'}
-                      </button>
-                    </td>
+            <>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                    <th className="py-2.5 pr-4">Student</th>
+                    <th className="py-2.5 pr-4">Task</th>
+                    <th className="py-2.5 pr-4">Work Submitted</th>
+                    <th className="py-2.5 pr-4">Status</th>
+                    <th className="py-2.5">Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {queuePag.pagedItems.map((q) => (
+                    <tr key={q.id} className="hover:bg-[#F4F8FD]/60">
+                      <td className="py-3 pr-4">
+                        <p className="font-bold text-[#07152E]">{q.student_name}</p>
+                        <p className="text-xs text-[#475D7D]">{q.batch_name || q.domain_name}</p>
+                      </td>
+                      <td className="py-3 pr-4 text-xs font-semibold text-[#07152E]">{q.task_title}</td>
+                      <td className="py-3 pr-4 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {q.screenshots?.length > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 font-bold">
+                              <ImageIcon className="w-3 h-3" /> {q.screenshots.length} Screenshot(s)
+                            </span>
+                          )}
+                          {q.file_name && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6] font-bold">
+                              <FileText className="w-3 h-3" /> {q.file_name}
+                            </span>
+                          )}
+                        </div>
+                        {q.notes && <p className="text-[#475D7D] mt-1 truncate max-w-xs">{q.notes}</p>}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <StatusBadge
+                          status={q.status}
+                          label={q.status === 'Reviewed' ? 'Verified' : 'Awaiting Verification'}
+                        />
+                      </td>
+                      <td className="py-3">
+                        <button
+                          type="button"
+                          onClick={() => openInspectAndVerify(q)}
+                          className="kairo-btn-primary text-xs py-1.5 px-3"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          {q.status === 'Reviewed' ? 'Inspect / Edit' : 'Check & Verify'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <Pagination
+                page={queuePag.page}
+                totalPages={queuePag.totalPages}
+                totalItems={queuePag.totalItems}
+                pageSize={queuePag.pageSize}
+                onPageChange={queuePag.setPage}
+                onPageSizeChange={queuePag.setPageSize}
+              />
+            </>
           )}
         </div>
       )}
@@ -515,27 +576,15 @@ export function TasksAndVerifyView() {
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="kairo-label">Deadline *</label>
-              <input
-                type="datetime-local"
-                required
-                className="kairo-input"
-                value={form.deadline}
-                onChange={(e) => setForm({ ...form, deadline: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="kairo-label">Max Marks</label>
-              <input
-                type="number"
-                min={1}
-                className="kairo-input"
-                value={form.max_marks}
-                onChange={(e) => setForm({ ...form, max_marks: e.target.value })}
-              />
-            </div>
+          <div>
+            <label className="kairo-label">Deadline *</label>
+            <input
+              type="datetime-local"
+              required
+              className="kairo-input"
+              value={form.deadline}
+              onChange={(e) => setForm({ ...form, deadline: e.target.value })}
+            />
           </div>
           <div>
             <label className="kairo-label">Task Brief PDF / Reference File (PDF recommended)</label>
@@ -591,7 +640,7 @@ export function TasksAndVerifyView() {
                 )}
                 {s.status === 'Reviewed' && (
                   <p className="text-xs font-bold text-emerald-700 mt-1">
-                    Verified: {s.marks}/{taskSubsModal?.max_marks} — {s.remark}
+                    Verified — {s.remark || 'Completed'}
                   </p>
                 )}
               </div>
@@ -599,7 +648,7 @@ export function TasksAndVerifyView() {
               {s.submission_id && (
                 <button
                   type="button"
-                  onClick={() => openInspectAndVerify({ ...s, max_marks: taskSubsModal?.max_marks })}
+                  onClick={() => openInspectAndVerify(s)}
                   className="kairo-btn-primary text-xs shrink-0"
                 >
                   <Eye className="w-3.5 h-3.5" />
@@ -724,23 +773,11 @@ export function TasksAndVerifyView() {
               )}
             </div>
 
-            {/* Verification & Scoring Form */}
+            {/* Task Verification Form (Count-based, No Marks) */}
             <form onSubmit={handleVerifySave} className="lg:col-span-5 space-y-4 p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 h-fit">
               <h4 className="font-display font-bold text-base text-[#07152E]">
-                Verification &amp; Scoring
+                Task Verification
               </h4>
-              <div>
-                <label className="kairo-label">Marks (0 - {gradeTarget?.max_marks || 100})</label>
-                <input
-                  type="number"
-                  required
-                  min={0}
-                  max={gradeTarget?.max_marks || 100}
-                  className="kairo-input bg-white"
-                  value={gradeForm.marks}
-                  onChange={(e) => setGradeForm({ ...gradeForm, marks: e.target.value })}
-                />
-              </div>
               <div>
                 <label className="kairo-label">Verification Remarks / Feedback</label>
                 <textarea
@@ -899,12 +936,15 @@ export function LiveAttendanceView() {
     }
   };
 
+  const liveStudents = liveState?.students || [];
+  const presentCount = liveStudents.filter((st) => st.attendance_status === 'Present').length;
+  const liveRosterPag = usePagination(liveStudents, 10);
+  const sessionsPag = usePagination(sessions, 10);
+
   if (loading) return <LoadingSpinner />;
 
   const activeSession = liveState?.activeSession;
   const trackSession = activeSession || liveState?.latestSession;
-  const liveStudents = liveState?.students || [];
-  const presentCount = liveStudents.filter((st) => st.attendance_status === 'Present').length;
 
   return (
     <div className="space-y-6">
@@ -1087,7 +1127,7 @@ export function LiveAttendanceView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {liveStudents.map((st) => (
+                {liveRosterPag.pagedItems.map((st) => (
                   <tr key={st.student_id} className="hover:bg-[#F4F8FD]/70">
                     <td className="py-3 pr-4">
                       <p className="font-bold text-[#07152E]">{st.name}</p>
@@ -1161,6 +1201,14 @@ export function LiveAttendanceView() {
                 ))}
               </tbody>
             </table>
+            <Pagination
+              page={liveRosterPag.page}
+              totalPages={liveRosterPag.totalPages}
+              totalItems={liveRosterPag.totalItems}
+              pageSize={liveRosterPag.pageSize}
+              onPageChange={liveRosterPag.setPage}
+              onPageSizeChange={liveRosterPag.setPageSize}
+            />
           </div>
         )}
       </div>
@@ -1182,7 +1230,7 @@ export function LiveAttendanceView() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {sessions.map((s) => (
+            {sessionsPag.pagedItems.map((s) => (
               <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
                 <td className="py-3 pr-4 font-semibold text-[#07152E] whitespace-nowrap">{s.session_date}</td>
                 <td className="py-3 pr-4 font-bold text-[#0062E6]">{s.batch_name}</td>
@@ -1226,6 +1274,14 @@ export function LiveAttendanceView() {
             ))}
           </tbody>
         </table>
+        <Pagination
+          page={sessionsPag.page}
+          totalPages={sessionsPag.totalPages}
+          totalItems={sessionsPag.totalItems}
+          pageSize={sessionsPag.pageSize}
+          onPageChange={sessionsPag.setPage}
+          onPageSizeChange={sessionsPag.setPageSize}
+        />
       </div>
 
       <Modal

@@ -13,6 +13,7 @@ import {
 import {
   Archive,
   Award,
+  Ban,
   CheckCircle2,
   Download,
   Edit3,
@@ -42,8 +43,10 @@ import {
   EmptyState,
   LoadingSpinner,
   Modal,
+  Pagination,
   PastelMetricTile,
   StatusBadge,
+  usePagination,
 } from '../../components/ui/Components';
 
 const DURATIONS = ['120 Hours', '45 Days', '3 Months', '6 Months'];
@@ -407,6 +410,8 @@ export function AdminStudentsView({ globalSearch }) {
     }
   };
 
+  const stuPag = usePagination(students, 10);
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -462,6 +467,7 @@ export function AdminStudentsView({ globalSearch }) {
           <option value="approved">Approved</option>
           <option value="active">Active</option>
           <option value="completed">Completed</option>
+          <option value="disabled">Disabled</option>
           <option value="rejected">Rejected</option>
         </select>
       </div>
@@ -480,7 +486,7 @@ export function AdminStudentsView({ globalSearch }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {students.map((s) => (
+            {stuPag.pagedItems.map((s) => (
               <tr
                 key={s.id}
                 onClick={() => setDetailStudentId(s.id)}
@@ -557,6 +563,29 @@ export function AdminStudentsView({ globalSearch }) {
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
+                    {s.status !== 'pending' && s.status !== 'rejected' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const target = s.status === 'disabled' ? 'active' : 'disabled';
+                          try {
+                            await api.put(`/admin/students/${s.id}/status`, { status: target });
+                            toast.success(`${s.name} panel ${target === 'disabled' ? 'disabled' : 'enabled'}`);
+                            loadAll();
+                          } catch {
+                            toast.error('Failed to change panel access');
+                          }
+                        }}
+                        className={`p-1.5 rounded-lg ${
+                          s.status === 'disabled'
+                            ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
+                            : 'bg-amber-50 text-amber-600 hover:bg-amber-100'
+                        }`}
+                        title={s.status === 'disabled' ? 'Enable Student Panel' : 'Disable Student Panel'}
+                      >
+                        <Ban className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={async () => {
@@ -579,6 +608,14 @@ export function AdminStudentsView({ globalSearch }) {
             ))}
           </tbody>
         </table>
+        <Pagination
+          page={stuPag.page}
+          totalPages={stuPag.totalPages}
+          totalItems={stuPag.totalItems}
+          pageSize={stuPag.pageSize}
+          onPageChange={stuPag.setPage}
+          onPageSizeChange={stuPag.setPageSize}
+        />
       </div>
 
       {/* Approve Modal */}
@@ -800,6 +837,7 @@ export function AdminBatchesView() {
   const [form, setForm] = useState({
     name: '',
     domain_id: '',
+    domain_ids: [],
     type: 'OJT',
     duration_label: '6 Months',
     start_date: new Date().toISOString().slice(0, 10),
@@ -823,8 +861,12 @@ export function AdminBatchesView() {
       setDomains(dList);
       setTeachers(tRes.data.teachers || []);
       setStudents(sRes.data.students || []);
-      if (dList.length && !form.domain_id) {
-        setForm((p) => ({ ...p, domain_id: String(dList[0].id) }));
+      if (dList.length && (!form.domain_ids || form.domain_ids.length === 0)) {
+        setForm((p) => ({
+          ...p,
+          domain_id: String(dList[0].id),
+          domain_ids: [dList[0].id],
+        }));
       }
     } catch {
       toast.error('Failed to load batches');
@@ -839,19 +881,27 @@ export function AdminBatchesView() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (!form.domain_ids?.length && !form.domain_id) {
+      return toast.error('Please select at least 1 domain for this internship');
+    }
     try {
+      const payload = {
+        ...form,
+        domain_ids: form.domain_ids?.length ? form.domain_ids : [Number(form.domain_id)],
+        domain_id: form.domain_ids?.[0] || Number(form.domain_id),
+      };
       if (editing) {
-        await api.put(`/admin/batches/${editing.id}`, form);
-        toast.success('Batch updated!');
+        await api.put(`/admin/batches/${editing.id}`, payload);
+        toast.success('Internship updated!');
       } else {
-        await api.post('/admin/batches', form);
-        toast.success('Batch created!');
+        await api.post('/admin/batches', payload);
+        toast.success('Internship created!');
       }
       setModalOpen(false);
       setEditing(null);
       loadAll();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to save batch');
+      toast.error(err.response?.data?.error || 'Failed to save internship');
     }
   };
 
@@ -866,6 +916,8 @@ export function AdminBatchesView() {
       toast.error(err.response?.data?.error || 'Move failed');
     }
   };
+
+  const batchPag = usePagination(batches, 9);
 
   if (loading) return <LoadingSpinner />;
 
@@ -886,9 +938,11 @@ export function AdminBatchesView() {
             type="button"
             onClick={() => {
               setEditing(null);
+              const firstDom = domains.find((d) => d.active) || domains[0];
               setForm({
                 name: '',
-                domain_id: domains[0] ? String(domains[0].id) : '',
+                domain_id: firstDom ? String(firstDom.id) : '',
+                domain_ids: firstDom ? [firstDom.id] : [],
                 type: 'OJT',
                 duration_label: '6 Months',
                 start_date: new Date().toISOString().slice(0, 10),
@@ -908,7 +962,7 @@ export function AdminBatchesView() {
       </div>
 
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {batches.map((b) => (
+        {batchPag.pagedItems.map((b) => (
           <div key={b.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -928,7 +982,16 @@ export function AdminBatchesView() {
                   <StatusBadge status={b.status} />
                 </div>
               </div>
-              <p className="text-xs font-semibold text-[#07152E] mt-1">{b.domain_name}</p>
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {(b.domains?.length ? b.domains : b.domain_name ? [{ id: b.domain_id, name: b.domain_name }] : []).map((d) => (
+                  <span
+                    key={d.id}
+                    className="inline-block px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#0062E6] border border-[#0062E6]/15 text-[11px] font-semibold"
+                  >
+                    {d.name}
+                  </span>
+                ))}
+              </div>
               <div className="mt-3 space-y-1 text-xs text-[#475D7D]">
                 <p>Type: <strong className="text-[#07152E]">{b.type} ({b.duration_label || `${b.duration_months} Months`})</strong></p>
                 <p>Dates: <strong className="text-[#07152E]">{b.start_date} → {b.end_date}</strong></p>
@@ -965,9 +1028,11 @@ export function AdminBatchesView() {
                 type="button"
                 onClick={() => {
                   setEditing(b);
+                  const dIds = b.domain_ids?.length ? b.domain_ids : b.domain_id ? [b.domain_id] : [];
                   setForm({
                     name: b.name,
-                    domain_id: String(b.domain_id),
+                    domain_id: String(dIds[0] || b.domain_id || ''),
+                    domain_ids: dIds,
                     type: b.type,
                     duration_label: b.duration_label || `${b.duration_months} Months`,
                     start_date: b.start_date,
@@ -1004,6 +1069,17 @@ export function AdminBatchesView() {
         ))}
       </div>
 
+      <div className="kairo-card px-5 py-2">
+        <Pagination
+          page={batchPag.page}
+          totalPages={batchPag.totalPages}
+          totalItems={batchPag.totalItems}
+          pageSize={batchPag.pageSize}
+          onPageChange={batchPag.setPage}
+          onPageSizeChange={batchPag.setPageSize}
+        />
+      </div>
+
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -1021,36 +1097,56 @@ export function AdminBatchesView() {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
           </div>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="kairo-label">Domain *</label>
-              <select
-                className="kairo-input"
-                value={form.domain_id}
-                onChange={(e) => setForm({ ...form, domain_id: e.target.value })}
-              >
-                {domains.filter((d) => d.active).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+          <div>
+            <label className="kairo-label">
+              Allowed Domains * ({form.domain_ids?.length || 0} selected — students pick 1 during registration)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
+              {domains.filter((d) => d.active).map((d) => {
+                const checked = (form.domain_ids || []).includes(d.id);
+                return (
+                  <label
+                    key={d.id}
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer border transition-all ${
+                      checked
+                        ? 'bg-[#EFF6FF] border-[#0062E6] text-[#07152E] font-semibold'
+                        : 'bg-white border-transparent text-[#475D7D]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        const nextIds = e.target.checked
+                          ? [...(form.domain_ids || []), d.id]
+                          : (form.domain_ids || []).filter((id) => id !== d.id);
+                        setForm({
+                          ...form,
+                          domain_ids: nextIds,
+                          domain_id: nextIds[0] ? String(nextIds[0]) : '',
+                        });
+                      }}
+                    />
+                    <span className="truncate">{d.name}</span>
+                  </label>
+                );
+              })}
             </div>
-            <div>
-              <label className="kairo-label">Assign Mentor</label>
-              <select
-                className="kairo-input"
-                value={form.teacher_id}
-                onChange={(e) => setForm({ ...form, teacher_id: e.target.value })}
-              >
-                <option value="">— Select Teacher —</option>
-                {teachers.filter((t) => t.status === 'active').map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          </div>
+          <div>
+            <label className="kairo-label">Assign Mentor</label>
+            <select
+              className="kairo-input"
+              value={form.teacher_id}
+              onChange={(e) => setForm({ ...form, teacher_id: e.target.value })}
+            >
+              <option value="">— Select Teacher —</option>
+              {teachers.filter((t) => t.status === 'active').map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
@@ -1701,6 +1797,9 @@ export function AdminLettersView() {
     }
   };
 
+  const stuPag = usePagination(students, 10);
+  const regPag = usePagination(register, 10);
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -1831,13 +1930,18 @@ export function AdminLettersView() {
                 </th>
                 <th className="py-2.5 pr-4">Student</th>
                 <th className="py-2.5 pr-4">Batch / Domain</th>
-                <th className="py-2.5 pr-4">Status / Att %</th>
+                <th
+                  className="py-2.5 pr-4 whitespace-nowrap"
+                  title="Student enrollment status and cumulative attendance % (75%+ needed for Completion Certificate)"
+                >
+                  Student Status / Att %
+                </th>
                 <th className="py-2.5 pr-4">Assigned Letters</th>
                 <th className="py-2.5">Single Assign</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {students.map((s) => (
+              {stuPag.pagedItems.map((s) => (
                 <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
                   <td className="py-3 pr-3">
                     <input
@@ -1891,9 +1995,9 @@ export function AdminLettersView() {
                         setSingleAssignModal(s);
                         setSingleLetterType('offer');
                       }}
-                      className="kairo-btn-primary text-xs py-1.5 px-3"
+                      className="kairo-btn-primary text-xs py-1.5 px-3 whitespace-nowrap"
                     >
-                      <Send className="w-3.5 h-3.5" /> Assign Letter
+                      <Send className="w-3.5 h-3.5 shrink-0" /> Assign Letter
                     </button>
                   </td>
                 </tr>
@@ -1901,6 +2005,14 @@ export function AdminLettersView() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={stuPag.page}
+          totalPages={stuPag.totalPages}
+          totalItems={stuPag.totalItems}
+          pageSize={stuPag.pageSize}
+          onPageChange={stuPag.setPage}
+          onPageSizeChange={stuPag.setPageSize}
+        />
       </div>
 
       {/* Single Student Create & Assign Letter Modal */}
@@ -2030,7 +2142,7 @@ export function AdminLettersView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {register.map((l) => (
+              {regPag.pagedItems.map((l) => (
                 <tr key={l.id} className="hover:bg-[#F4F8FD]/60">
                   <td className="py-2.5 pr-4 font-mono font-bold text-[#0062E6]">{l.ref_no}</td>
                   <td className="py-2.5 pr-4">
@@ -2076,6 +2188,14 @@ export function AdminLettersView() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={regPag.page}
+          totalPages={regPag.totalPages}
+          totalItems={regPag.totalItems}
+          pageSize={regPag.pageSize}
+          onPageChange={regPag.setPage}
+          onPageSizeChange={regPag.setPageSize}
+        />
       </div>
     </div>
   );
@@ -2088,6 +2208,8 @@ export function AdminReportsView() {
   const [filters, setFilters] = useState({ batch_id: '', domain_id: '', mode: 'student-wise' });
   const [preview, setPreview] = useState({ columns: [], rows: [], title: '' });
   const [loading, setLoading] = useState(false);
+
+  const repPag = usePagination(preview.rows || [], 12);
 
   useEffect(() => {
     Promise.all([api.get('/admin/batches'), api.get('/admin/domains')]).then(([bRes, dRes]) => {
@@ -2125,6 +2247,7 @@ export function AdminReportsView() {
   const formatOptions = {
     attendance: ['xlsx', 'csv', 'pdf'],
     tasks: ['xlsx', 'csv', 'pdf'],
+    projects: ['xlsx', 'csv', 'pdf'],
     students: ['xlsx', 'csv'],
     letters: ['xlsx'],
   }[reportType];
@@ -2155,6 +2278,7 @@ export function AdminReportsView() {
           {[
             { id: 'attendance', label: 'Attendance Report' },
             { id: 'tasks', label: 'Tasks & Submissions' },
+            { id: 'projects', label: 'Projects & Teams' },
             { id: 'students', label: 'Student Master List' },
             { id: 'letters', label: 'Letter Register' },
           ].map((tab) => (
@@ -2174,13 +2298,13 @@ export function AdminReportsView() {
         </div>
 
         <div className="flex flex-wrap gap-3 pt-2">
-          {['attendance', 'tasks', 'demos'].includes(reportType) && (
+          {['attendance', 'tasks', 'demos', 'projects'].includes(reportType) && (
             <select
               className="kairo-input w-auto"
               value={filters.batch_id}
               onChange={(e) => setFilters({ ...filters, batch_id: e.target.value })}
             >
-              <option value="">All Batches</option>
+              <option value="">All Internships</option>
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -2188,7 +2312,7 @@ export function AdminReportsView() {
               ))}
             </select>
           )}
-          {['attendance', 'tasks', 'students'].includes(reportType) && (
+          {['attendance', 'tasks', 'students', 'projects'].includes(reportType) && (
             <select
               className="kairo-input w-auto"
               value={filters.domain_id}
@@ -2234,7 +2358,7 @@ export function AdminReportsView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {preview.rows.map((r, idx) => (
+                {repPag.pagedItems.map((r, idx) => (
                   <tr key={idx} className="hover:bg-[#F4F8FD]/60">
                     {preview.columns.map((c) => (
                       <td key={c.key} className="py-2.5 pr-4 text-xs text-[#07152E]">
@@ -2245,6 +2369,14 @@ export function AdminReportsView() {
                 ))}
               </tbody>
             </table>
+            <Pagination
+              page={repPag.page}
+              totalPages={repPag.totalPages}
+              totalItems={repPag.totalItems}
+              pageSize={repPag.pageSize}
+              onPageChange={repPag.setPage}
+              onPageSizeChange={repPag.setPageSize}
+            />
           </>
         )}
       </div>

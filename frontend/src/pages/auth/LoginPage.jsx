@@ -228,11 +228,13 @@ export default function LoginPage() {
             <div className="p-6 sm:p-7">
               {/* Centered Brand Logo */}
               <div className="flex flex-col items-center text-center pb-4 mb-5 border-b border-blue-600/10">
-                <img
-                  src="/images/kairoedge-logo-wide.jpg"
-                  alt="KairoEdge Technologies Private Limited"
-                  className="h-11 sm:h-12 w-auto object-contain mix-blend-multiply mb-3"
-                />
+                <div className="overflow-hidden h-14 flex items-center justify-center mb-2">
+                  <img
+                    src="/images/kairoedge-logo-wide.jpg"
+                    alt="KairoEdge Technologies Private Limited"
+                    className="h-16 w-auto object-contain scale-125 mix-blend-multiply"
+                  />
+                </div>
                 <h2 className="text-xl sm:text-2xl font-display font-extrabold text-[#07152E] tracking-tight">
                   Sign in to KairoEdge IMS
                 </h2>

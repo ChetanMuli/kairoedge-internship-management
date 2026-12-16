@@ -111,9 +111,9 @@ async function getTeacherBatchesAndStudents(req, res) {
     const teacherId = req.user.id;
     const { domain_id, batch_id, search } = req.query;
 
-    const batches = await query(
+    const batchesRaw = await query(
       `SELECT b.*, d.name AS domain_name,
-              (SELECT COUNT(*) FROM student_profiles sp WHERE sp.batch_id = b.id) AS student_count,
+              (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.batch_id = b.id AND su.deleted_at IS NULL) AS student_count,
               (SELECT id FROM attendance_sessions s WHERE s.batch_id = b.id AND s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to ORDER BY s.created_at DESC LIMIT 1) AS live_session_id
        FROM batches b
        LEFT JOIN domains d ON d.id = b.domain_id
@@ -121,6 +121,23 @@ async function getTeacherBatchesAndStudents(req, res) {
        ORDER BY b.created_at DESC`,
       [teacherId]
     );
+    const bIds = batchesRaw.map((b) => b.id);
+    const bdMap = {};
+    if (bIds.length) {
+      const ph = bIds.map(() => '?').join(',');
+      const bdRows = await query(
+        `SELECT bd.batch_id, d.id, d.name FROM batch_domains bd JOIN domains d ON d.id = bd.domain_id WHERE bd.batch_id IN (${ph}) AND d.deleted_at IS NULL ORDER BY d.name ASC`,
+        bIds
+      );
+      for (const r of bdRows) {
+        if (!bdMap[r.batch_id]) bdMap[r.batch_id] = [];
+        bdMap[r.batch_id].push({ id: r.id, name: r.name });
+      }
+    }
+    const batches = batchesRaw.map((b) => {
+      const doms = bdMap[b.id]?.length ? bdMap[b.id] : b.domain_id && b.domain_name ? [{ id: b.domain_id, name: b.domain_name }] : [];
+      return { ...b, domains: doms, domain_ids: doms.map((x) => x.id), domain_names: doms.map((x) => x.name).join(', ') };
+    });
 
     const domains = await query('SELECT id, name FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC');
 
@@ -170,11 +187,17 @@ async function createTeacherBatch(req, res) {
   try {
     const perms = await getTeacherPerms(req.user.id);
     if (!perms.can_create_batch) {
-      return res.status(403).json({ error: 'You do not have permission to create batches. Contact Admin.' });
+      return res.status(403).json({ error: 'You do not have permission to create internships. Contact Admin.' });
     }
-    const { name, domain_id, type, duration_label, duration_months, start_date, end_date, registration_open, description, status } = req.body;
-    if (!name || !domain_id || !type || !start_date) {
-      return res.status(400).json({ error: 'Batch name, domain, type, and start date are required' });
+    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, registration_open, description, status } = req.body;
+    const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
+      ? domain_ids.map(Number).filter(Boolean)
+      : domain_id
+      ? [Number(domain_id)]
+      : [];
+    const primaryDomainId = pickedDomainIds[0];
+    if (!name || !primaryDomainId || !type || !start_date) {
+      return res.status(400).json({ error: 'Internship name, at least 1 domain, type, and start date are required' });
     }
     const label = duration_label || (duration_months ? `${duration_months} Months` : '6 Months');
     const months = durationLabelToMonths(label);
@@ -186,7 +209,7 @@ async function createTeacherBatch(req, res) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         name.trim(),
-        Number(domain_id),
+        primaryDomainId,
         type,
         months,
         label,
@@ -198,18 +221,21 @@ async function createTeacherBatch(req, res) {
         status || 'active',
       ]
     );
+    for (const dId of Array.from(new Set(pickedDomainIds))) {
+      await query('INSERT IGNORE INTO batch_domains (batch_id, domain_id) VALUES (?, ?)', [resIns.insertId, dId]);
+    }
     await logAudit({
       user: req.user,
       action: 'TEACHER_CREATED_BATCH',
       entityType: 'batch',
       entityId: resIns.insertId,
-      details: { name: name.trim(), type, duration_label: label },
+      details: { name: name.trim(), type, domain_ids: pickedDomainIds, duration_label: label },
       req,
     });
-    res.status(201).json({ id: resIns.insertId, message: 'Batch created successfully!' });
+    res.status(201).json({ id: resIns.insertId, message: 'Internship created successfully!' });
   } catch (err) {
     console.error('createTeacherBatch error:', err);
-    res.status(500).json({ error: 'Failed to create batch' });
+    res.status(500).json({ error: 'Failed to create internship' });
   }
 }
 
@@ -273,10 +299,16 @@ async function updateTeacherBatch(req, res) {
       return res.status(403).json({ error: 'You do not have permission to edit batches' });
     }
     const batchId = Number(req.params.id);
-    const { name, start_date, end_date, status, registration_open } = req.body;
+    const { name, start_date, end_date, status, registration_open, domain_id, domain_ids } = req.body;
+    const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
+      ? Array.from(new Set(domain_ids.map(Number).filter(Boolean)))
+      : domain_id
+      ? [Number(domain_id)]
+      : null;
     await query(
       `UPDATE batches
        SET name = COALESCE(?, name),
+           domain_id = COALESCE(?, domain_id),
            start_date = COALESCE(?, start_date),
            end_date = COALESCE(?, end_date),
            status = COALESCE(?, status),
@@ -284,6 +316,7 @@ async function updateTeacherBatch(req, res) {
        WHERE id = ? AND teacher_id = ?`,
       [
         name?.trim() || null,
+        pickedDomainIds ? pickedDomainIds[0] : null,
         start_date || null,
         end_date || null,
         status || null,
@@ -292,6 +325,12 @@ async function updateTeacherBatch(req, res) {
         req.user.id,
       ]
     );
+    if (pickedDomainIds) {
+      await query('DELETE FROM batch_domains WHERE batch_id = ?', [batchId]);
+      for (const dId of pickedDomainIds) {
+        await query('INSERT IGNORE INTO batch_domains (batch_id, domain_id) VALUES (?, ?)', [batchId, dId]);
+      }
+    }
     res.json({ message: 'Batch updated successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update batch' });

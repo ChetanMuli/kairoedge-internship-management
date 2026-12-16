@@ -9,12 +9,13 @@ import {
 import toast from 'react-hot-toast';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { EmptyState, LoadingSpinner, Modal } from '../ui/Components';
+import { EmptyState, LoadingSpinner, Modal, Pagination, usePagination } from '../ui/Components';
 
 const CATEGORY_TABS = [
   { key: 'all', label: 'All Items' },
   { key: 'student', label: 'Students' },
   { key: 'internship', label: 'Internships' },
+  { key: 'project', label: 'Projects' },
   { key: 'teacher', label: 'Teachers' },
   { key: 'task', label: 'Tasks' },
   { key: 'announcement', label: 'Announcements' },
@@ -86,11 +87,9 @@ export default function RecycleBinView() {
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-
   const isTeacher = user?.role === 'teacher';
   const tabs = isTeacher
-    ? CATEGORY_TABS.filter((t) => ['all', 'internship', 'task'].includes(t.key))
+    ? CATEGORY_TABS.filter((t) => ['all', 'internship', 'project', 'task'].includes(t.key))
     : CATEGORY_TABS;
 
   const q = search.trim().toLowerCase();
@@ -102,6 +101,10 @@ export default function RecycleBinView() {
     }
     return true;
   });
+
+  const binPag = usePagination(visible, 10);
+
+  if (loading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-6">
@@ -182,44 +185,54 @@ export default function RecycleBinView() {
             subtitle="Deleted students, internships, tasks, announcements, letters, and queries will appear here."
           />
         ) : (
-          <div className="divide-y divide-slate-100 border-t border-blue-600/10">
-            {visible.map((item) => (
-              <div
-                key={`${item.entity}-${item.id}`}
-                className="py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[#F4F8FD]/50 px-2 rounded-xl"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#E8F2FC] text-[#0062E6]">
-                      {item.label}
-                    </span>
-                    <p className="font-bold text-sm text-[#07152E] truncate">{item.title}</p>
+          <>
+            <div className="divide-y divide-slate-100 border-t border-blue-600/10">
+              {binPag.pagedItems.map((item) => (
+                <div
+                  key={`${item.entity}-${item.id}`}
+                  className="py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[#F4F8FD]/50 px-2 rounded-xl"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#E8F2FC] text-[#0062E6]">
+                        {item.label}
+                      </span>
+                      <p className="font-bold text-sm text-[#07152E] truncate">{item.title}</p>
+                    </div>
+                    <p className="text-xs text-[#475D7D] mt-1 truncate">{item.subtitle}</p>
+                    <p className="text-[11px] text-[#475D7D]/80 mt-0.5 font-mono">
+                      Deleted: {String(item.deleted_at).slice(0, 19).replace('T', ' ')}
+                    </p>
                   </div>
-                  <p className="text-xs text-[#475D7D] mt-1 truncate">{item.subtitle}</p>
-                  <p className="text-[11px] text-[#475D7D]/80 mt-0.5 font-mono">
-                    Deleted: {String(item.deleted_at).slice(0, 19).replace('T', ' ')}
-                  </p>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleRestore(item)}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Restore
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmPermanent(item)}
-                    className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold inline-flex items-center gap-1.5"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete Forever
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleRestore(item)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Restore
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmPermanent(item)}
+                      className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete Forever
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            <Pagination
+              page={binPag.page}
+              totalPages={binPag.totalPages}
+              totalItems={binPag.totalItems}
+              pageSize={binPag.pageSize}
+              onPageChange={binPag.setPage}
+              onPageSizeChange={binPag.setPageSize}
+            />
+          </>
         )}
       </div>
 

@@ -3,6 +3,7 @@ import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Award,
+  Briefcase,
   Building2,
   CalendarCheck,
   ClipboardList,
@@ -26,13 +27,14 @@ import toast from 'react-hot-toast';
 import api, { downloadFile } from '../../api/client';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import ProfileView from '../../components/shared/ProfileView';
+import ProjectsView from '../../components/shared/ProjectsView';
 import RecycleBinView from '../../components/shared/RecycleBinView';
 import { LiveAttendanceView, TasksAndVerifyView } from '../../components/shared/OpsViews';
 import {
   AnnouncementsSection,
   SupportQueriesSection,
 } from '../../components/shared/AnnouncementsAndSupport';
-import { LoadingSpinner, Modal, StatusBadge } from '../../components/ui/Components';
+import { LoadingSpinner, Modal, Pagination, StatusBadge, usePagination } from '../../components/ui/Components';
 import {
   AdminBatchesView,
   AdminDomainsAndMentorsView,
@@ -51,6 +53,7 @@ const NAV_ITEMS = [
   { path: '/superadmin/backups', label: 'Backup & Restore', icon: DatabaseBackup },
   { path: '/superadmin/students', label: 'Students', icon: Users },
   { path: '/superadmin/batches', label: 'Internships', icon: FolderKanban },
+  { path: '/superadmin/projects', label: 'Projects & Teams', icon: Briefcase },
   { path: '/superadmin/tasks', label: 'Tasks & Verify', icon: ClipboardList },
   { path: '/superadmin/attendance', label: 'Live Attendance', icon: CalendarCheck },
   { path: '/superadmin/domains', label: 'Domains & Mentors', icon: Layers },
@@ -507,6 +510,8 @@ function StaffRolesView() {
     }
   };
 
+  const staffPag = usePagination(users, 10);
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -610,7 +615,7 @@ function StaffRolesView() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {users.map((u) => (
+            {staffPag.pagedItems.map((u) => (
               <tr key={u.id}>
                 <td className="py-3 pr-4">
                   <p className="font-bold text-[#07152E]">{u.name}</p>
@@ -650,6 +655,14 @@ function StaffRolesView() {
             ))}
           </tbody>
         </table>
+        <Pagination
+          page={staffPag.page}
+          totalPages={staffPag.totalPages}
+          totalItems={staffPag.totalItems}
+          pageSize={staffPag.pageSize}
+          onPageChange={staffPag.setPage}
+          onPageSizeChange={staffPag.setPageSize}
+        />
       </div>
 
       <Modal
@@ -700,6 +713,8 @@ function AuditLogsView({ globalSearch }) {
       .finally(() => setLoading(false));
   }, [roleFilter, globalSearch]);
 
+  const auditPag = usePagination(logs, 15);
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -734,7 +749,7 @@ function AuditLogsView({ globalSearch }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {logs.map((l) => (
+            {auditPag.pagedItems.map((l) => (
               <tr key={l.id} className="hover:bg-[#F4F8FD]/60">
                 <td className="py-2.5 pr-4 font-mono text-[#475D7D] whitespace-nowrap">
                   {l.created_at}
@@ -753,6 +768,14 @@ function AuditLogsView({ globalSearch }) {
           </tbody>
         </table>
       </div>
+      <Pagination
+        page={auditPag.page}
+        totalPages={auditPag.totalPages}
+        totalItems={auditPag.totalItems}
+        pageSize={auditPag.pageSize}
+        onPageChange={auditPag.setPage}
+        onPageSizeChange={auditPag.setPageSize}
+      />
     </div>
   );
 }
@@ -801,6 +824,8 @@ function BackupsView() {
     }
   };
 
+  const backPag = usePagination(backups, 10);
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -847,7 +872,7 @@ function BackupsView() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {backups.map((b) => (
+            {backPag.pagedItems.map((b) => (
               <tr key={b.id}>
                 <td className="py-2.5 pr-4 font-mono text-xs font-bold text-[#07152E]">{b.filename}</td>
                 <td className="py-2.5 pr-4 text-xs text-[#475D7D]">
@@ -868,6 +893,14 @@ function BackupsView() {
             ))}
           </tbody>
         </table>
+        <Pagination
+          page={backPag.page}
+          totalPages={backPag.totalPages}
+          totalItems={backPag.totalItems}
+          pageSize={backPag.pageSize}
+          onPageChange={backPag.setPage}
+          onPageSizeChange={backPag.setPageSize}
+        />
       </div>
     </div>
   );
@@ -896,6 +929,7 @@ export default function SuperAdminPortal() {
         <Route path="backups" element={<BackupsView />} />
         <Route path="students" element={<AdminStudentsView globalSearch={globalSearch} />} />
         <Route path="batches" element={<AdminBatchesView />} />
+        <Route path="projects" element={<ProjectsView role="super_admin" globalSearch={globalSearch} />} />
         <Route path="tasks" element={<TasksAndVerifyView />} />
         <Route path="attendance" element={<LiveAttendanceView />} />
         <Route path="domains" element={<AdminDomainsAndMentorsView />} />

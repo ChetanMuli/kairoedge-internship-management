@@ -97,6 +97,15 @@ export default function RegisterPage() {
     });
   }, [collegeCity, collegeQuery]);
 
+  const selectedBatch = useMemo(
+    () => openBatches.find((b) => String(b.id) === String(regForm.requested_batch_id)) || null,
+    [openBatches, regForm.requested_batch_id]
+  );
+  const availableDomains = useMemo(
+    () => (selectedBatch?.domains?.length ? selectedBatch.domains : domains),
+    [selectedBatch, domains]
+  );
+
   const handleBatchSelect = (batchId) => {
     if (!batchId) {
       setRegForm((prev) => ({ ...prev, requested_batch_id: '' }));
@@ -104,12 +113,13 @@ export default function RegisterPage() {
     }
     const chosen = openBatches.find((b) => String(b.id) === String(batchId));
     if (chosen) {
+      const firstDomId = chosen.domains?.[0]?.id || chosen.domain_id;
       setRegForm((prev) => ({
         ...prev,
         requested_batch_id: String(chosen.id),
         internship_type: chosen.type,
         duration_label: chosen.duration_label || `${chosen.duration_months} Months`,
-        preferred_domain_id: String(chosen.domain_id),
+        preferred_domain_id: firstDomId ? String(firstDomId) : prev.preferred_domain_id,
       }));
     }
   };
@@ -178,11 +188,21 @@ export default function RegisterPage() {
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-blue-600/10">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <Link to="/login" className="flex items-center gap-3">
-            <img
-              src="/images/kairoedge-logo-wide.jpg"
-              alt="KairoEdge Technologies Private Limited"
-              className="h-9 sm:h-10 w-auto object-contain"
-            />
+            <div className="w-10 h-10 rounded-xl bg-white p-0.5 border border-blue-600/15 shadow-xs flex items-center justify-center">
+              <img
+                src="/images/kairoedge-logo-circle.jpg"
+                alt="KairoEdge"
+                className="w-8 h-8 object-contain rounded-lg"
+              />
+            </div>
+            <div>
+              <p className="font-display font-extrabold text-lg text-[#07152E] leading-none">
+                Kairo<span className="text-[#0062E6]">Edge</span>
+              </p>
+              <p className="text-[10px] uppercase tracking-widest text-[#475D7D] font-bold mt-0.5">
+                Technologies Private Limited
+              </p>
+            </div>
           </Link>
           <Link
             to="/login"
@@ -272,7 +292,7 @@ export default function RegisterPage() {
                     </option>
                     {openBatches.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {b.name} — {b.domain_name} | {b.type} (
+                        {b.name} — {b.domain_names || b.domain_name} | {b.type} (
                         {b.duration_label || `${b.duration_months} Months`}) • Starts {b.start_date}
                       </option>
                     ))}
@@ -482,17 +502,24 @@ export default function RegisterPage() {
                   </div>
 
                   <div>
-                    <label className="kairo-label">Preferred Domain *</label>
+                    <label className="kairo-label">
+                      Preferred Domain *{' '}
+                      {selectedBatch?.domains?.length > 1 && (
+                        <span className="text-[#0062E6] font-normal">
+                          (Select 1 of {selectedBatch.domains.length} domains in {selectedBatch.name})
+                        </span>
+                      )}
+                    </label>
                     <select
                       required
-                      disabled={Boolean(regForm.requested_batch_id)}
+                      disabled={Boolean(regForm.requested_batch_id) && availableDomains.length <= 1}
                       className="kairo-input"
                       value={regForm.preferred_domain_id}
                       onChange={(e) =>
                         setRegForm({ ...regForm, preferred_domain_id: e.target.value })
                       }
                     >
-                      {domains.map((d) => (
+                      {availableDomains.map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.name}
                         </option>

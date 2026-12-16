@@ -24,39 +24,44 @@ const DEFAULT_TEMPLATES = [
     subject: 'Internship Offer Letter — {domain} ({ref_no})',
     body_html: `Dear {name},
 
-Following our selection review, we are pleased to offer you an internship position at {company_name} in the {domain} track under our {internship_type} program.
+Following our evaluation and selection process, we are pleased to extend an official offer to join {company_name} as an Intern in the {domain} track under our {internship_type} program, commencing on {start_date}.
 
-During your {duration} tenure, you will work directly with our engineering mentors on real-world software modules, structured deliverables, regular attendance sessions, and technical evaluations.
+During your {duration} internship tenure, you will collaborate with our engineering mentors on structured project modules, technical deliverables, daily attendance sessions, and team reviews.
 
-Please sign in to the KairoEdge IMS portal to acknowledge your onboarding schedule and commence your assigned deliverables. We look forward to a rewarding learning journey with you.`,
+Please sign in to the KairoEdge IMS portal to confirm your onboarding and access your assigned tasks. We look forward to welcoming you to {company_name}.`,
   },
   {
     type: 'joining',
     subject: 'Internship Joining Confirmation Letter ({ref_no})',
     body_html: `To Whomsoever It May Concern,
 
-This is to formally confirm that {name}, a student of {college} ({course}), has officially joined {company_name} for our {duration} {internship_type} program specializing in {domain}, effective from {start_date}.
+This is to formally confirm that {name}, a student of {college} ({course}), has officially joined {company_name} for our {duration} {internship_type} program in the {domain} domain, starting on {start_date}.
 
-The intern has completed onboarding formalities and is actively participating in mentor-led engineering sprints, project deliverables, and daily attendance tracking at our organization.
+The intern has completed all onboarding formalities and is actively participating in mentor-guided project sprints, deliverables, and regular attendance tracking at our organization.
 
-This confirmation is issued for official academic, departmental, and institutional records.`,
+This letter is issued upon request for official academic and institutional record purposes.`,
   },
   {
     type: 'completion',
     subject: 'Internship Completion Certificate ({ref_no})',
     body_html: `To Whomsoever It May Concern,
 
-This is to proudly certify that {name}, a student of {college} ({course}), has successfully completed a {duration} {internship_type} program in {domain} at {company_name} from {start_date} to {end_date}.
+This is to proudly certify that {name}, a student of {college} ({course}), has successfully completed a {duration} {internship_type} program specializing in {domain} at {company_name}, having commenced on {start_date}.
 
-Throughout the internship period, {name} demonstrated commendable technical aptitude, consistent professionalism, disciplined attendance, and timely delivery of assigned project work.
+Throughout the internship, {name} demonstrated strong technical competence, consistent professionalism, disciplined attendance, and timely execution of all assigned project milestones.
 
-We extend our best wishes to {name} for continued excellence in all future academic and career pursuits.`,
+We wish {name} continued growth and every success in future academic and professional endeavors.`,
   },
 ];
 
 async function seedDatabase() {
   await initSchema();
   const pool = getPool();
+
+  // Backfill multi-domain bridge table from existing batches cleanly
+  await pool.query(
+    'INSERT IGNORE INTO batch_domains (batch_id, domain_id) SELECT id, domain_id FROM batches WHERE domain_id IS NOT NULL'
+  );
 
   const [[{ userCount }]] = await pool.query('SELECT COUNT(*) AS userCount FROM users');
   if (userCount > 0) {
@@ -93,7 +98,7 @@ async function seedDatabase() {
       await pool.query(
         `UPDATE letter_templates
          SET subject = ?, body_html = ?
-         WHERE type = ? AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%')`,
+         WHERE type = ? AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%' OR body_html LIKE '%to {end_date}%' OR body_html LIKE '%selection review%')`,
         [tpl.subject, tpl.body_html, tpl.type]
       );
     }

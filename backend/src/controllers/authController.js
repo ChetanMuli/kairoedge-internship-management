@@ -27,7 +27,7 @@ async function getPublicMeta(req, res) {
     const domains = await query(
       'SELECT id, name, description FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC'
     );
-    const openBatches = await query(
+    const openBatchesRaw = await query(
       `SELECT b.id, b.name, b.domain_id, b.type, b.duration_months, b.duration_label,
               b.start_date, b.end_date, b.description, d.name AS domain_name
        FROM batches b
@@ -35,6 +35,32 @@ async function getPublicMeta(req, res) {
        WHERE b.registration_open = 1 AND b.deleted_at IS NULL AND b.status IN ('upcoming', 'active')
        ORDER BY b.start_date ASC, b.name ASC`
     );
+    const bdRows = openBatchesRaw.length
+      ? await query(
+          `SELECT bd.batch_id, d.id, d.name
+           FROM batch_domains bd
+           JOIN domains d ON d.id = bd.domain_id
+           WHERE d.active = 1 AND d.deleted_at IS NULL
+           ORDER BY d.name ASC`
+        )
+      : [];
+    const bdMap = {};
+    for (const r of bdRows) {
+      if (!bdMap[r.batch_id]) bdMap[r.batch_id] = [];
+      bdMap[r.batch_id].push({ id: r.id, name: r.name });
+    }
+    const openBatches = openBatchesRaw.map((b) => {
+      const doms = bdMap[b.id]?.length
+        ? bdMap[b.id]
+        : b.domain_id
+        ? [{ id: b.domain_id, name: b.domain_name }]
+        : [];
+      return {
+        ...b,
+        domains: doms,
+        domain_names: doms.map((x) => x.name).join(', '),
+      };
+    });
     const settingsRows = await query(
       'SELECT company_name, tagline, address, email, phone, website, logo_path, qr_verification_enabled FROM company_settings WHERE id = 1'
     );
@@ -91,15 +117,21 @@ async function registerStudent(req, res) {
 
     if (reqBatchId) {
       const [bRows] = await conn.query(
-        "SELECT * FROM batches WHERE id = ? AND registration_open = 1 AND status IN ('upcoming','active')",
+        "SELECT * FROM batches WHERE id = ? AND registration_open = 1 AND deleted_at IS NULL AND status IN ('upcoming','active')",
         [reqBatchId]
       );
       if (!bRows.length) {
-        return res.status(400).json({ error: 'Selected batch is no longer open for registration' });
+        return res.status(400).json({ error: 'Selected internship is no longer open for registration' });
       }
       finalType = bRows[0].type;
       finalDurationLabel = bRows[0].duration_label || `${bRows[0].duration_months} Months`;
-      finalDomainId = bRows[0].domain_id;
+      const [allowedDoms] = await conn.query('SELECT domain_id FROM batch_domains WHERE batch_id = ?', [reqBatchId]);
+      const allowedSet = new Set(
+        allowedDoms.length ? allowedDoms.map((r) => Number(r.domain_id)) : [Number(bRows[0].domain_id)]
+      );
+      if (!finalDomainId || !allowedSet.has(finalDomainId)) {
+        finalDomainId = bRows[0].domain_id;
+      }
     }
 
     if (!VALID_TYPES.includes(finalType)) return res.status(400).json({ error: 'Invalid Internship Type' });
