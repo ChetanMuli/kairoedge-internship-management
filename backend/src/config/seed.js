@@ -24,57 +24,33 @@ const DEFAULT_TEMPLATES = [
     subject: 'Internship Offer Letter — {domain} ({ref_no})',
     body_html: `Dear {name},
 
-We are pleased to offer you an opportunity to join {company_name} as an Intern in the {domain} track under our {internship_type} program.
+Following our selection review, we are pleased to offer you an internship position at {company_name} in the {domain} track under our {internship_type} program.
 
-Internship Details:
-• Student Name: {name}
-• College / Institution: {college} ({course})
-• Assigned Batch: {batch}
-• Internship Type & Duration: {internship_type} — {duration}
-• Program Dates: {start_date} to {end_date}
-• Reference Number: {ref_no}
+During your {duration} tenure, you will work directly with our engineering mentors on real-world software modules, structured deliverables, regular attendance sessions, and technical evaluations.
 
-During this internship, you will collaborate with our engineering mentors, complete weekly deliverables, maintain the required attendance threshold, and present periodic technical demos.
-
-Please sign in to the KairoEdge IMS portal to accept your schedule and access your onboarding tasks.
-
-We look forward to welcoming you to {company_name}.`,
+Please sign in to the KairoEdge IMS portal to acknowledge your onboarding schedule and commence your assigned deliverables. We look forward to a rewarding learning journey with you.`,
   },
   {
     type: 'joining',
     subject: 'Internship Joining Confirmation Letter ({ref_no})',
     body_html: `To Whomsoever It May Concern,
 
-This is to certify that {name}, a student of {college} ({course}), has officially joined {company_name} for their {duration} {internship_type} program in the {domain} domain.
+This is to formally confirm that {name}, a student of {college} ({course}), has officially joined {company_name} for our {duration} {internship_type} program specializing in {domain}, effective from {start_date}.
 
-Joining Summary:
-• Intern Name: {name}
-• Assigned Batch: {batch}
-• Domain / Track: {domain}
-• Start Date: {start_date}
-• Expected Completion Date: {end_date}
-• Reference Number: {ref_no}
+The intern has completed onboarding formalities and is actively participating in mentor-led engineering sprints, project deliverables, and daily attendance tracking at our organization.
 
-The intern is actively onboarding with their assigned mentor and participating in live project sprints, technical assessments, and daily attendance tracking.
-
-Issued by {company_name} for academic and institutional record purposes.`,
+This confirmation is issued for official academic, departmental, and institutional records.`,
   },
   {
     type: 'completion',
     subject: 'Internship Completion Certificate ({ref_no})',
-    body_html: `TO WHOMSOEVER IT MAY CONCERN
+    body_html: `To Whomsoever It May Concern,
 
-This is to proudly certify that {name}, from {college} ({course}), has successfully completed their {duration} {internship_type} program in {domain} at {company_name} from {start_date} to {end_date}.
+This is to proudly certify that {name}, a student of {college} ({course}), has successfully completed a {duration} {internship_type} program in {domain} at {company_name} from {start_date} to {end_date}.
 
-Performance & Program Record:
-• Program Track: {domain} ({internship_type})
-• Batch Code: {batch}
-• Duration: {duration} ({start_date} to {end_date})
-• Certificate Reference: {ref_no}
+Throughout the internship period, {name} demonstrated commendable technical aptitude, consistent professionalism, disciplined attendance, and timely delivery of assigned project work.
 
-Throughout the internship tenure, {name} demonstrated strong technical discipline, consistent attendance, timely task execution, and active participation in project demonstrations.
-
-We wish {name} continued success in all future academic and professional endeavors.`,
+We extend our best wishes to {name} for continued excellence in all future academic and career pursuits.`,
   },
 ];
 
@@ -113,6 +89,14 @@ async function seedDatabase() {
            default_attendance_window_mins = 10
        WHERE id = 1 AND (letterhead_path IS NULL OR letterhead_path = '')`
     );
+    for (const tpl of DEFAULT_TEMPLATES) {
+      await pool.query(
+        `UPDATE letter_templates
+         SET subject = ?, body_html = ?
+         WHERE type = ? AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%')`,
+        [tpl.subject, tpl.body_html, tpl.type]
+      );
+    }
     const [[{ sqCount }]] = await pool.query('SELECT COUNT(*) AS sqCount FROM support_queries');
     if (sqCount === 0) {
       const [rohanRows] = await pool.query("SELECT id FROM users WHERE email = 'rohan.intern@kairoedge.com'");

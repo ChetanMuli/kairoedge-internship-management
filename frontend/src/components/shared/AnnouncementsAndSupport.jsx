@@ -20,6 +20,7 @@ export function AnnouncementsSection() {
   const [batches, setBatches] = useState([]);
   const [domains, setDomains] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activeAnn, setActiveAnn] = useState(null);
   const [form, setForm] = useState({
     title: '',
     message: '',
@@ -197,9 +198,10 @@ export function AnnouncementsSection() {
             {announcements.map((a) => (
               <div
                 key={a.id}
-                className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 flex justify-between gap-4"
+                onClick={() => setActiveAnn(a)}
+                className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 hover:border-[#0062E6]/40 hover:bg-[#EFF6FF]/60 transition-all cursor-pointer flex justify-between gap-4"
               >
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="font-display font-bold text-base text-[#07152E]">{a.title}</h4>
                     <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6] border border-blue-200">
@@ -212,7 +214,7 @@ export function AnnouncementsSection() {
                     )}
                     {a.batch_name && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
-                        Batch: {a.batch_name}
+                        Internship: {a.batch_name}
                       </span>
                     )}
                     {a.domain_name && (
@@ -221,17 +223,25 @@ export function AnnouncementsSection() {
                       </span>
                     )}
                   </div>
-                  <p className="text-sm text-[#475D7D] mt-1.5 leading-relaxed">{a.message}</p>
-                  <p className="text-[11px] text-slate-400 mt-2">
-                    Posted by {a.author_name || 'Admin'} • {a.created_at}
+                  <p className="text-sm text-[#475D7D] mt-1.5 leading-relaxed line-clamp-2">
+                    {a.message}
                   </p>
+                  <div className="flex items-center justify-between gap-2 mt-2">
+                    <p className="text-[11px] text-slate-400">
+                      Posted by {a.author_name || 'Admin'} • {a.created_at}
+                    </p>
+                    <span className="text-xs font-bold text-[#0062E6]">Click to read full →</span>
+                  </div>
                 </div>
                 {isAdmin && (
                   <button
                     type="button"
-                    onClick={() => handleDelete(a.id)}
-                    className="p-2 rounded-xl text-red-500 hover:bg-red-50 self-start"
-                    title="Delete Announcement"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete(a.id);
+                    }}
+                    className="p-2 rounded-xl text-red-500 hover:bg-red-50 self-start shrink-0"
+                    title="Move Announcement to Recycle Bin"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -241,6 +251,47 @@ export function AnnouncementsSection() {
           </div>
         )}
       </div>
+
+      {/* Full Announcement Reader Modal */}
+      <Modal
+        open={Boolean(activeAnn)}
+        onClose={() => setActiveAnn(null)}
+        title={activeAnn?.title || 'Announcement'}
+        subtitle={`Posted by ${activeAnn?.author_name || 'KairoEdge Admin'} • ${activeAnn?.created_at || ''}`}
+      >
+        {activeAnn && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <span className="text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-blue-50 text-[#0062E6] border border-blue-200">
+                Target: {activeAnn.target_role === 'all' ? 'All Users' : activeAnn.target_role}
+              </span>
+              {activeAnn.internship_type && activeAnn.internship_type !== 'all' && (
+                <span className="text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200">
+                  {activeAnn.internship_type}
+                </span>
+              )}
+              {activeAnn.batch_name && (
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
+                  Internship: {activeAnn.batch_name}
+                </span>
+              )}
+              {activeAnn.domain_name && (
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                  {activeAnn.domain_name}
+                </span>
+              )}
+            </div>
+            <div className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 text-sm text-[#07152E] leading-relaxed whitespace-pre-line">
+              {activeAnn.message}
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setActiveAnn(null)} className="kairo-btn-primary text-xs">
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
   Award,
   BookOpen,
+  Building2,
   CalendarCheck,
   CheckCircle2,
   ClipboardList,
   Clock,
   Download,
-  ExternalLink,
   FileArchive,
   FileText,
+  Globe,
   Image as ImageIcon,
   LayoutDashboard,
   LifeBuoy,
@@ -43,16 +44,18 @@ const NAV_ITEMS = [
   { path: '/student/support', label: 'Support / Query', icon: LifeBuoy },
 ];
 
-function StudentOverview({ data, onMarkPresent, onRefresh }) {
+function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
   const { user, attendanceSummary, openSessions, taskStats, recentTasks, letters, announcements } = data;
   const prof = user?.profile || {};
+  const [bannerMode, setBannerMode] = useState('Offline');
+  const [activeAnn, setActiveAnn] = useState(null);
 
   return (
     <div className="space-y-6">
       {/* Live Attendance Check-In Banner (only visible when teacher opens a window) */}
       {openSessions.length > 0 && (
         <div
-          className="rounded-2xl p-5 text-white shadow-kairo-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="rounded-2xl p-5 text-white shadow-kairo-lg flex flex-col md:flex-row md:items-center justify-between gap-4"
           style={{ background: 'linear-gradient(135deg, #00B4D8, #0062E6)' }}
         >
           <div className="flex items-start gap-3.5">
@@ -77,24 +80,41 @@ function StudentOverview({ data, onMarkPresent, onRefresh }) {
               <CheckCircle2 className="w-5 h-5" /> Marked Present
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => onMarkPresent(openSessions[0].id)}
-              className="bg-white text-[#0062E6] hover:bg-blue-50 font-bold text-sm px-6 py-3 rounded-xl shadow transition-all active:scale-95 shrink-0"
-            >
-              Mark Present Now
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="inline-flex rounded-xl bg-white/15 p-1 border border-white/25">
+                {['Offline', 'Online'].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setBannerMode(m)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all ${
+                      bannerMode === m ? 'bg-white text-[#0062E6] shadow' : 'text-white/90 hover:text-white'
+                    }`}
+                  >
+                    {m === 'Online' ? <Globe className="w-3.5 h-3.5" /> : <Building2 className="w-3.5 h-3.5" />}
+                    {m}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => onMarkPresent(openSessions[0].id, bannerMode)}
+                className="bg-white text-[#0062E6] hover:bg-blue-50 font-bold text-sm px-5 py-2.5 rounded-xl shadow transition-all active:scale-95"
+              >
+                Mark Present ({bannerMode})
+              </button>
+            </div>
           )}
         </div>
       )}
 
-      {/* Top Row: Dabang-Style Summary + Profile Card */}
+      {/* Top Row: Summary + Profile Card */}
       <div className="grid lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 kairo-card p-6">
           <div className="flex items-center justify-between mb-5">
             <div>
               <h2 className="text-lg font-display font-bold text-[#07152E]">My Internship Summary</h2>
-              <p className="text-xs text-[#475D7D]">Live progress across attendance, tasks &amp; documents</p>
+              <p className="text-xs text-[#475D7D]">Click any metric card to open its full section</p>
             </div>
             <StatusBadge status={user.status} />
           </div>
@@ -106,6 +126,7 @@ function StudentOverview({ data, onMarkPresent, onRefresh }) {
               label="Attendance"
               sublabel={`${attendanceSummary.presentCount}/${attendanceSummary.totalSessions} sessions`}
               tone="blue"
+              onClick={() => onNavigate?.('attendance')}
             />
             <PastelMetricTile
               icon={ClipboardList}
@@ -113,20 +134,23 @@ function StudentOverview({ data, onMarkPresent, onRefresh }) {
               label="Pending Tasks"
               sublabel={`${taskStats.total} total assigned`}
               tone="amber"
+              onClick={() => onNavigate?.('tasks')}
             />
             <PastelMetricTile
               icon={CheckCircle2}
               value={taskStats.reviewed}
-              label="Reviewed"
-              sublabel={`${taskStats.submitted} awaiting review`}
+              label="Verified"
+              sublabel={`${taskStats.submitted} awaiting check`}
               tone="emerald"
+              onClick={() => onNavigate?.('tasks')}
             />
             <PastelMetricTile
               icon={Award}
               value={letters.length}
               label="Letters Issued"
-              sublabel="PDF & Word ready"
+              sublabel="Official PDF ready"
               tone="cyan"
+              onClick={() => onNavigate?.('letters')}
             />
           </div>
         </div>
@@ -150,7 +174,7 @@ function StudentOverview({ data, onMarkPresent, onRefresh }) {
                 <p className="font-bold text-[#07152E] mt-0.5">{prof.domain_name || 'Pending'}</p>
               </div>
               <div>
-                <p className="text-[#475D7D] font-medium">Assigned Batch</p>
+                <p className="text-[#475D7D] font-medium">Internship Cohort</p>
                 <p className="font-bold text-[#07152E] mt-0.5">{prof.batch_name || 'Not Allocated'}</p>
               </div>
               <div>
@@ -181,13 +205,22 @@ function StudentOverview({ data, onMarkPresent, onRefresh }) {
         <div className="lg:col-span-7 kairo-card p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-base font-display font-bold text-[#07152E]">Upcoming &amp; Recent Tasks</h3>
-            <button
-              type="button"
-              onClick={onRefresh}
-              className="text-xs font-semibold text-[#0062E6] hover:underline"
-            >
-              Refresh
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onRefresh}
+                className="text-xs font-semibold text-[#475D7D] hover:text-[#0062E6]"
+              >
+                Refresh
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate?.('tasks')}
+                className="text-xs font-bold text-[#0062E6] hover:underline"
+              >
+                Open All →
+              </button>
+            </div>
           </div>
           {recentTasks.length === 0 ? (
             <EmptyState icon={BookOpen} title="No tasks assigned yet" description="Tasks posted by your mentor will appear here." />
@@ -196,7 +229,8 @@ function StudentOverview({ data, onMarkPresent, onRefresh }) {
               {recentTasks.map((t) => (
                 <div
                   key={t.id}
-                  className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex items-center justify-between gap-3"
+                  onClick={() => onNavigate?.('tasks')}
+                  className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 hover:border-[#0062E6]/40 cursor-pointer flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-[#07152E] truncate">{t.title}</p>
@@ -213,18 +247,34 @@ function StudentOverview({ data, onMarkPresent, onRefresh }) {
         </div>
 
         <div className="lg:col-span-5 kairo-card p-6">
-          <div className="flex items-center gap-2 mb-4">
-            <Megaphone className="w-5 h-5 text-[#0062E6]" />
-            <h3 className="text-base font-display font-bold text-[#07152E]">Announcements</h3>
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <Megaphone className="w-5 h-5 text-[#0062E6]" />
+              <h3 className="text-base font-display font-bold text-[#07152E]">Announcements</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('announcements')}
+              className="text-xs font-bold text-[#0062E6] hover:underline"
+            >
+              View All →
+            </button>
           </div>
           {announcements.length === 0 ? (
             <p className="text-sm text-[#475D7D] py-6 text-center">No active announcements.</p>
           ) : (
             <div className="space-y-3">
               {announcements.map((a) => (
-                <div key={a.id} className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
-                  <p className="text-sm font-bold text-[#07152E]">{a.title}</p>
-                  <p className="text-xs text-[#475D7D] mt-1 leading-relaxed">{a.message}</p>
+                <div
+                  key={a.id}
+                  onClick={() => setActiveAnn(a)}
+                  className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 hover:border-[#0062E6]/40 cursor-pointer transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-[#07152E] truncate">{a.title}</p>
+                    <span className="text-[11px] font-bold text-[#0062E6] shrink-0">Read →</span>
+                  </div>
+                  <p className="text-xs text-[#475D7D] mt-1 leading-relaxed line-clamp-2">{a.message}</p>
                   <p className="text-[10px] text-slate-400 mt-1.5">
                     By {a.author_name || 'Admin'} • {a.created_at}
                   </p>
@@ -234,6 +284,26 @@ function StudentOverview({ data, onMarkPresent, onRefresh }) {
           )}
         </div>
       </div>
+
+      <Modal
+        open={Boolean(activeAnn)}
+        onClose={() => setActiveAnn(null)}
+        title={activeAnn?.title || 'Announcement'}
+        subtitle={`Posted by ${activeAnn?.author_name || 'Admin'} • ${activeAnn?.created_at || ''}`}
+      >
+        {activeAnn && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 text-sm text-[#07152E] leading-relaxed whitespace-pre-line">
+              {activeAnn.message}
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setActiveAnn(null)} className="kairo-btn-primary text-xs">
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -243,7 +313,6 @@ function StudentTasksView({ search }) {
   const [loading, setLoading] = useState(true);
   const [selectedTask, setSelectedTask] = useState(null);
   const [subForm, setSubForm] = useState({
-    submission_link: '',
     notes: '',
     file: null,
     screenshots: [],
@@ -270,7 +339,6 @@ function StudentTasksView({ search }) {
     setSaving(true);
     try {
       const fd = new FormData();
-      if (subForm.submission_link) fd.append('submission_link', subForm.submission_link);
       if (subForm.notes) fd.append('notes', subForm.notes);
       if (subForm.file) fd.append('file', subForm.file);
       for (const shot of subForm.screenshots) {
@@ -280,7 +348,7 @@ function StudentTasksView({ search }) {
       await api.post(`/student/tasks/${selectedTask.id}/submit`, fd);
       toast.success('Work submitted successfully!');
       setSelectedTask(null);
-      setSubForm({ submission_link: '', notes: '', file: null, screenshots: [] });
+      setSubForm({ notes: '', file: null, screenshots: [] });
       loadTasks();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Submission failed');
@@ -377,16 +445,7 @@ function StudentTasksView({ search }) {
 
               <div className="flex items-center justify-between pt-3 border-t border-blue-600/10">
                 <div className="text-xs text-[#475D7D] truncate max-w-[60%]">
-                  {t.submission_link ? (
-                    <a
-                      href={t.submission_link}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[#0062E6] hover:underline inline-flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" /> Submitted Link
-                    </a>
-                  ) : t.submission_file_name ? (
+                  {t.submission_file_name ? (
                     <span>File: {t.submission_file_name}</span>
                   ) : t.screenshots?.length ? (
                     <span>{t.screenshots.length} screenshot(s) uploaded</span>
@@ -399,7 +458,6 @@ function StudentTasksView({ search }) {
                   onClick={() => {
                     setSelectedTask(t);
                     setSubForm({
-                      submission_link: t.submission_link || '',
                       notes: t.submission_notes || '',
                       file: null,
                       screenshots: [],
@@ -473,16 +531,6 @@ function StudentTasksView({ search }) {
           </div>
 
           <div>
-            <label className="kairo-label">Project / GitHub / Drive URL</label>
-            <input
-              type="url"
-              placeholder="https://github.com/..."
-              className="kairo-input"
-              value={subForm.submission_link}
-              onChange={(e) => setSubForm({ ...subForm, submission_link: e.target.value })}
-            />
-          </div>
-          <div>
             <label className="kairo-label">Notes for Mentor</label>
             <textarea
               rows={3}
@@ -509,6 +557,7 @@ function StudentTasksView({ search }) {
 function StudentAttendanceView() {
   const [data, setData] = useState({ sessions: [], openSessions: [], summary: {} });
   const [loading, setLoading] = useState(true);
+  const [attMode, setAttMode] = useState('Offline');
 
   const load = async () => {
     try {
@@ -525,10 +574,10 @@ function StudentAttendanceView() {
     load();
   }, []);
 
-  const markPresent = async (sessionId) => {
+  const markPresent = async (sessionId, chosenMode = attMode) => {
     try {
-      await api.post(`/student/attendance/${sessionId}/mark`);
-      toast.success('Attendance marked Present!');
+      await api.post(`/student/attendance/${sessionId}/mark`, { mode: chosenMode });
+      toast.success(`Attendance marked Present (${chosenMode})!`);
       load();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Could not mark attendance');
@@ -543,7 +592,7 @@ function StudentAttendanceView() {
       {openSessions.map((os) => (
         <div
           key={os.id}
-          className="rounded-2xl p-5 text-white shadow-kairo flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="rounded-2xl p-5 text-white shadow-kairo flex flex-col md:flex-row md:items-center justify-between gap-4"
           style={{ background: 'linear-gradient(135deg, #00B4D8, #0062E6)' }}
         >
           <div>
@@ -557,16 +606,33 @@ function StudentAttendanceView() {
           </div>
           {os.already_marked ? (
             <span className="bg-white text-emerald-600 font-bold text-sm px-5 py-2.5 rounded-xl inline-flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5" /> Present Marked
+              <CheckCircle2 className="w-5 h-5" /> Present ({os.attendance_mode || 'Offline'})
             </span>
           ) : (
-            <button
-              type="button"
-              onClick={() => markPresent(os.id)}
-              className="bg-white text-[#0062E6] font-bold text-sm px-6 py-2.5 rounded-xl hover:bg-blue-50 transition-colors"
-            >
-              Mark Present
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="inline-flex rounded-xl bg-white/15 p-1 border border-white/25">
+                {['Offline', 'Online'].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setAttMode(m)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all ${
+                      attMode === m ? 'bg-white text-[#0062E6] shadow' : 'text-white/90 hover:text-white'
+                    }`}
+                  >
+                    {m === 'Online' ? <Globe className="w-3.5 h-3.5" /> : <Building2 className="w-3.5 h-3.5" />}
+                    {m}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => markPresent(os.id, attMode)}
+                className="bg-white text-[#0062E6] font-bold text-sm px-5 py-2.5 rounded-xl hover:bg-blue-50 transition-colors"
+              >
+                Mark Present ({attMode})
+              </button>
+            </div>
           )}
         </div>
       ))}
@@ -592,6 +658,7 @@ function StudentAttendanceView() {
                   <th className="py-3 pr-4">Topic</th>
                   <th className="py-3 pr-4">Window</th>
                   <th className="py-3 pr-4">Mentor</th>
+                  <th className="py-3 pr-4">Mode</th>
                   <th className="py-3">Status</th>
                 </tr>
               </thead>
@@ -604,6 +671,21 @@ function StudentAttendanceView() {
                       {s.open_from?.slice(11, 16)} - {s.open_to?.slice(11, 16)}
                     </td>
                     <td className="py-3 pr-4 text-[#475D7D]">{s.teacher_name}</td>
+                    <td className="py-3 pr-4">
+                      {s.effective_status === 'Present' ? (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                            s.attendance_mode === 'Online'
+                              ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                              : 'bg-slate-100 text-[#07152E] border border-slate-200'
+                          }`}
+                        >
+                          {s.attendance_mode === 'Online' ? 'Online' : 'Offline'}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
+                    </td>
                     <td className="py-3">
                       <StatusBadge status={s.effective_status} />
                     </td>
@@ -665,24 +747,15 @@ function StudentLettersView({ studentId }) {
                 <p className="text-xs text-[#475D7D] mt-3">Issued: {l.generated_at}</p>
                 <p className="text-xs text-[#475D7D]">Issued by: {l.generated_by_name || 'Admin'}</p>
               </div>
-              <div className="flex gap-2">
+              <div className="pt-1">
                 <button
                   type="button"
                   onClick={() =>
                     downloadFile(`/letters/${studentId}/${l.type}?format=pdf`, `${titleByType[l.type]}.pdf`)
                   }
-                  className="kairo-btn-primary flex-1 text-xs py-2"
+                  className="kairo-btn-primary w-full text-xs py-2.5"
                 >
-                  <Download className="w-3.5 h-3.5" /> PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadFile(`/letters/${studentId}/${l.type}?format=docx`, `${titleByType[l.type]}.docx`)
-                  }
-                  className="kairo-btn-secondary flex-1 text-xs py-2"
-                >
-                  <FileText className="w-3.5 h-3.5" /> Word
+                  <Download className="w-3.5 h-3.5" /> Download PDF
                 </button>
               </div>
             </div>
@@ -700,6 +773,8 @@ export default function StudentPortal() {
   const [livePopup, setLivePopup] = useState(null);
   const [dismissedSessionId, setDismissedSessionId] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [popupMode, setPopupMode] = useState('Offline');
+  const navigate = useNavigate();
 
   const loadDashboard = async () => {
     try {
@@ -742,10 +817,10 @@ export default function StudentPortal() {
     return () => clearInterval(timer);
   }, [livePopup]);
 
-  const handleMarkPresent = async (sessionId) => {
+  const handleMarkPresent = async (sessionId, mode = 'Offline') => {
     try {
-      await api.post(`/student/attendance/${sessionId}/mark`);
-      toast.success('Attendance marked Present!');
+      await api.post(`/student/attendance/${sessionId}/mark`, { mode });
+      toast.success(`Attendance marked Present (${mode})!`);
       setLivePopup(null);
       setDismissedSessionId(sessionId);
       loadDashboard();
@@ -778,6 +853,7 @@ export default function StudentPortal() {
                 data={dashData}
                 onMarkPresent={handleMarkPresent}
                 onRefresh={loadDashboard}
+                onNavigate={(sub) => navigate(`/student/${sub}`)}
               />
             }
           />
@@ -798,7 +874,7 @@ export default function StudentPortal() {
           setLivePopup(null);
         }}
         title="Live Attendance Open Now!"
-        subtitle={`${livePopup?.batch_name || 'Your Batch'} • Opened by ${livePopup?.teacher_name || 'Mentor'}`}
+        subtitle={`${livePopup?.batch_name || 'Your Internship'} • Opened by ${livePopup?.teacher_name || 'Mentor'}`}
         maxWidth="max-w-md"
       >
         {livePopup && (
@@ -815,12 +891,40 @@ export default function StudentPortal() {
               </p>
             </div>
 
+            <div className="text-left">
+              <label className="kairo-label">Select Attendance Mode *</label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { val: 'Offline', label: 'Offline (In Office)', icon: Building2 },
+                  { val: 'Online', label: 'Online (Live Session)', icon: Globe },
+                ].map((opt) => {
+                  const Icon = opt.icon;
+                  const active = popupMode === opt.val;
+                  return (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() => setPopupMode(opt.val)}
+                      className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        active
+                          ? 'bg-[#0062E6] text-white border-[#0062E6] shadow'
+                          : 'bg-[#F4F8FD] text-[#07152E] border-blue-600/15 hover:bg-[#E8F2FC]'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <button
               type="button"
-              onClick={() => handleMarkPresent(livePopup.id)}
+              onClick={() => handleMarkPresent(livePopup.id, popupMode)}
               className="kairo-btn-primary w-full py-3.5 text-sm"
             >
-              <CheckCircle2 className="w-5 h-5" /> Mark Present Now
+              <CheckCircle2 className="w-5 h-5" /> Mark Present ({popupMode})
             </button>
           </div>
         )}

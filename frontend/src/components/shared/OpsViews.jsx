@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Building2,
   CalendarCheck,
   CheckCircle2,
   ClipboardCheck,
@@ -9,11 +10,13 @@ import {
   Eye,
   FileArchive,
   FileText,
+  Globe,
   Image as ImageIcon,
   Plus,
   Power,
   Radio,
   RefreshCw,
+  Search,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -27,6 +30,12 @@ export function TasksAndVerifyView() {
   const [queue, setQueue] = useState([]);
   const [ctx, setCtx] = useState({ batches: [], domains: [], students: [] });
   const [loading, setLoading] = useState(true);
+  const [taskFilters, setTaskFilters] = useState({
+    batch_id: '',
+    domain_id: '',
+    status: '',
+    search: '',
+  });
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({
@@ -163,54 +172,133 @@ export function TasksAndVerifyView() {
   if (loading) return <LoadingSpinner />;
 
   const unverifiedCount = queue.filter((q) => q.status === 'Submitted').length;
+  const qLower = taskFilters.search.trim().toLowerCase();
+
+  const filteredTasks = tasks.filter((t) => {
+    if (taskFilters.batch_id && String(t.batch_id || '') !== String(taskFilters.batch_id)) return false;
+    if (taskFilters.domain_id && String(t.domain_id || '') !== String(taskFilters.domain_id)) return false;
+    if (taskFilters.status === 'Submitted' && Number(t.submission_count || 0) <= Number(t.reviewed_count || 0)) return false;
+    if (taskFilters.status === 'Reviewed' && Number(t.reviewed_count || 0) === 0) return false;
+    if (qLower) {
+      const hay = `${t.title} ${t.description || ''} ${t.batch_name || ''} ${t.domain_name || ''} ${t.student_name || ''}`.toLowerCase();
+      if (!hay.includes(qLower)) return false;
+    }
+    return true;
+  });
+
+  const filteredQueue = queue.filter((q) => {
+    if (taskFilters.status && q.status !== taskFilters.status) return false;
+    if (taskFilters.batch_id) {
+      const targetBatch = ctx.batches.find((b) => String(b.id) === String(taskFilters.batch_id));
+      if (targetBatch && q.batch_name !== targetBatch.name) return false;
+    }
+    if (taskFilters.domain_id) {
+      const targetDom = ctx.domains.find((d) => String(d.id) === String(taskFilters.domain_id));
+      if (targetDom && q.domain_name !== targetDom.name) return false;
+    }
+    if (qLower) {
+      const hay = `${q.student_name} ${q.task_title} ${q.batch_name || ''} ${q.domain_name || ''}`.toLowerCase();
+      if (!hay.includes(qLower)) return false;
+    }
+    return true;
+  });
 
   return (
     <div className="space-y-6">
-      {/* Header & Tabs */}
-      <div className="kairo-card p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setTab('tasks')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all ${
-              tab === 'tasks' ? 'bg-[#0062E6] text-white shadow' : 'bg-[#F4F8FD] text-[#475D7D]'
-            }`}
-          >
-            <ClipboardList className="w-4 h-4" /> Assigned Tasks ({tasks.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('verify')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all ${
-              tab === 'verify' ? 'bg-[#0062E6] text-white shadow' : 'bg-[#F4F8FD] text-[#475D7D]'
-            }`}
-          >
-            <ClipboardCheck className="w-4 h-4" /> Verify Submissions
-            {unverifiedCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-[#07152E] text-[10px] font-extrabold">
-                {unverifiedCount} Pending
-              </span>
-            )}
+      {/* Header, Tabs & Filters */}
+      <div className="kairo-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab('tasks')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all ${
+                tab === 'tasks' ? 'bg-[#0062E6] text-white shadow' : 'bg-[#F4F8FD] text-[#475D7D]'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4" /> Assigned Tasks ({filteredTasks.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('verify')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all ${
+                tab === 'verify' ? 'bg-[#0062E6] text-white shadow' : 'bg-[#F4F8FD] text-[#475D7D]'
+              }`}
+            >
+              <ClipboardCheck className="w-4 h-4" /> Verify Submissions ({filteredQueue.length})
+              {unverifiedCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-[#07152E] text-[10px] font-extrabold">
+                  {unverifiedCount} Pending
+                </span>
+              )}
+            </button>
+          </div>
+
+          <button type="button" onClick={() => setCreateOpen(true)} className="kairo-btn-primary text-xs">
+            <Plus className="w-4 h-4" /> Assign New Task
           </button>
         </div>
 
-        <button type="button" onClick={() => setCreateOpen(true)} className="kairo-btn-primary text-xs">
-          <Plus className="w-4 h-4" /> Assign New Task
-        </button>
+        {/* Clean Filters Row */}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-blue-600/10">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search task or student..."
+              className="kairo-input pl-9 text-xs py-2"
+              value={taskFilters.search}
+              onChange={(e) => setTaskFilters({ ...taskFilters, search: e.target.value })}
+            />
+          </div>
+          <select
+            className="kairo-input text-xs py-2"
+            value={taskFilters.batch_id}
+            onChange={(e) => setTaskFilters({ ...taskFilters, batch_id: e.target.value })}
+          >
+            <option value="">All Internships</option>
+            {ctx.batches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          <select
+            className="kairo-input text-xs py-2"
+            value={taskFilters.domain_id}
+            onChange={(e) => setTaskFilters({ ...taskFilters, domain_id: e.target.value })}
+          >
+            <option value="">All Domains</option>
+            {ctx.domains.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+          <select
+            className="kairo-input text-xs py-2"
+            value={taskFilters.status}
+            onChange={(e) => setTaskFilters({ ...taskFilters, status: e.target.value })}
+          >
+            <option value="">All Verification Status</option>
+            <option value="Submitted">Awaiting Verification</option>
+            <option value="Reviewed">Verified</option>
+          </select>
+        </div>
       </div>
 
       {tab === 'tasks' ? (
-        tasks.length === 0 ? (
+        filteredTasks.length === 0 ? (
           <div className="kairo-card">
             <EmptyState
               icon={ClipboardList}
-              title="No tasks assigned yet"
-              description="Click 'Assign New Task' to create an assignment for a batch, domain, or student."
+              title="No matching tasks found"
+              description="Try clearing filters or click 'Assign New Task' to upload a task PDF for an internship."
             />
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-4">
-            {tasks.map((t) => (
+            {filteredTasks.map((t) => (
               <div key={t.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -218,14 +306,14 @@ export function TasksAndVerifyView() {
                       {t.student_name
                         ? `Student: ${t.student_name}`
                         : t.batch_name
-                        ? `Batch: ${t.batch_name}`
+                        ? `Internship: ${t.batch_name}`
                         : `Domain: ${t.domain_name}`}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleDeleteTask(t.id)}
                       className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg"
-                      title="Delete Task"
+                      title="Move Task to Recycle Bin"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -236,6 +324,17 @@ export function TasksAndVerifyView() {
                     Deadline: <strong>{t.deadline}</strong> • Max Marks: <strong>{t.max_marks}</strong>
                     {t.creator_name && <> • By {t.creator_name}</>}
                   </p>
+                  {t.attachment_path && (
+                    <a
+                      href={t.attachment_path}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#0062E6] bg-[#EFF6FF] border border-blue-600/15 px-3 py-1.5 rounded-lg hover:bg-[#DBEAFE]"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      {t.attachment_name || 'View Task PDF'}
+                    </a>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between pt-3 border-t border-blue-600/10">
@@ -259,8 +358,8 @@ export function TasksAndVerifyView() {
           <h3 className="text-base font-display font-bold text-[#07152E] mb-4">
             Student Task Verification Queue
           </h3>
-          {queue.length === 0 ? (
-            <EmptyState icon={CheckCircle2} title="No student submissions yet" />
+          {filteredQueue.length === 0 ? (
+            <EmptyState icon={CheckCircle2} title="No matching student submissions" />
           ) : (
             <table className="w-full text-sm">
               <thead>
@@ -274,7 +373,7 @@ export function TasksAndVerifyView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {queue.map((q) => (
+                {filteredQueue.map((q) => (
                   <tr key={q.id} className="hover:bg-[#F4F8FD]/60">
                     <td className="py-3 pr-4">
                       <p className="font-bold text-[#07152E]">{q.student_name}</p>
@@ -291,11 +390,6 @@ export function TasksAndVerifyView() {
                         {q.file_name && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6] font-bold">
                             <FileText className="w-3 h-3" /> {q.file_name}
-                          </span>
-                        )}
-                        {q.submission_link && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-[#07152E] font-bold">
-                            <ExternalLink className="w-3 h-3" /> Link
                           </span>
                         )}
                       </div>
@@ -444,9 +538,10 @@ export function TasksAndVerifyView() {
             </div>
           </div>
           <div>
-            <label className="kairo-label">Attachment (PDF / Doc / ZIP)</label>
+            <label className="kairo-label">Task Brief PDF / Reference File (PDF recommended)</label>
             <input
               type="file"
+              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.zip"
               className="kairo-input"
               onChange={(e) => setForm({ ...form, attachment: e.target.files?.[0] || null })}
             />
@@ -484,22 +579,12 @@ export function TasksAndVerifyView() {
                   />
                 </div>
                 <p className="text-xs text-[#475D7D]">{s.student_email}</p>
-                {s.submission_link && (
-                  <a
-                    href={s.submission_link}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs font-semibold text-[#0062E6] hover:underline inline-flex items-center gap-1 mt-1"
-                  >
-                    <ExternalLink className="w-3 h-3" /> {s.submission_link}
-                  </a>
-                )}
                 {s.file_path && (
                   <a
                     href={s.file_path}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-xs font-semibold text-[#0062E6] hover:underline inline-flex items-center gap-1 mt-1 ml-3"
+                    className="text-xs font-semibold text-[#0062E6] hover:underline inline-flex items-center gap-1 mt-1"
                   >
                     <Download className="w-3 h-3" /> {s.file_name}
                   </a>
@@ -628,20 +713,6 @@ export function TasksAndVerifyView() {
                       Use &quot;Open Full Tab&quot; above to inspect this file format.
                     </p>
                   )}
-                </div>
-              )}
-
-              {gradeTarget.submission_link && (
-                <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/15 text-xs">
-                  <p className="font-bold text-[#07152E] mb-1">Submitted Project Link</p>
-                  <a
-                    href={gradeTarget.submission_link}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[#0062E6] font-semibold hover:underline break-all inline-flex items-center gap-1"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" /> {gradeTarget.submission_link}
-                  </a>
                 </div>
               )}
 
@@ -1027,19 +1098,37 @@ export function LiveAttendanceView() {
                       <p>{st.mobile}</p>
                     </td>
                     <td className="py-3 pr-4">
-                      {st.attendance_status === 'Present' ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Present
-                        </span>
-                      ) : st.attendance_status === 'Leave' ? (
-                        <StatusBadge status="Leave" />
-                      ) : st.attendance_status === 'Waiting' ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                          <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" /> Waiting Check-In
-                        </span>
-                      ) : (
-                        <StatusBadge status={st.attendance_status === 'Absent' ? 'Absent' : 'pending'} label={st.attendance_status} />
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {st.attendance_status === 'Present' ? (
+                          <>
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Present
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                st.attendance_mode === 'Online'
+                                  ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                                  : 'bg-slate-100 text-[#07152E] border border-slate-200'
+                              }`}
+                            >
+                              {st.attendance_mode === 'Online' ? (
+                                <Globe className="w-3 h-3" />
+                              ) : (
+                                <Building2 className="w-3 h-3" />
+                              )}
+                              {st.attendance_mode === 'Online' ? 'Online' : 'Offline'}
+                            </span>
+                          </>
+                        ) : st.attendance_status === 'Leave' ? (
+                          <StatusBadge status="Leave" />
+                        ) : st.attendance_status === 'Waiting' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" /> Waiting Check-In
+                          </span>
+                        ) : (
+                          <StatusBadge status={st.attendance_status === 'Absent' ? 'Absent' : 'pending'} label={st.attendance_status} />
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 pr-4 text-xs font-mono text-[#475D7D]">
                       {st.marked_at ? String(st.marked_at).slice(11, 19) : '—'}
@@ -1152,7 +1241,20 @@ export function LiveAttendanceView() {
               className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex flex-wrap items-center justify-between gap-3"
             >
               <div>
-                <p className="font-bold text-sm text-[#07152E]">{r.name}</p>
+                <div className="flex items-center gap-2">
+                  <p className="font-bold text-sm text-[#07152E]">{r.name}</p>
+                  {r.status === 'Present' && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        r.attendance_mode === 'Online'
+                          ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                          : 'bg-slate-100 text-[#07152E] border border-slate-200'
+                      }`}
+                    >
+                      {r.attendance_mode === 'Online' ? 'Online' : 'Offline'}
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-[#475D7D]">{r.email}</p>
               </div>
               <div className="flex items-center gap-1.5">

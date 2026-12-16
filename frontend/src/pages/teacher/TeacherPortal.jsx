@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
   Archive,
   Award,
@@ -42,28 +42,62 @@ import {
 
 const DURATIONS = ['120 Hours', '45 Days', '3 Months', '6 Months'];
 
-function TeacherOverview({ data }) {
+function TeacherOverview({ data, onNavigate }) {
   const { stats, batches, recentSubmissions, announcements } = data;
+  const [selectedAnn, setSelectedAnn] = useState(null);
   return (
     <div className="space-y-6">
       <div className="kairo-card p-6">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-lg font-display font-bold text-[#07152E]">Mentor Operations Summary</h2>
-            <p className="text-xs text-[#475D7D]">Live snapshot across your assigned batches</p>
+            <p className="text-xs text-[#475D7D]">Click any summary card below to jump directly to that section</p>
           </div>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <PastelMetricTile icon={FolderKanban} value={stats.batchCount} label="My Batches" tone="blue" />
-          <PastelMetricTile icon={Users} value={stats.totalStudents} label="Assigned Interns" tone="cyan" />
-          <PastelMetricTile icon={ClipboardList} value={stats.pendingReviews} label="Pending Verifications" tone="amber" />
-          <PastelMetricTile icon={CalendarCheck} value={stats.openSessionsCount} label="Live Attendance Windows" tone="emerald" />
+          <PastelMetricTile
+            icon={FolderKanban}
+            value={stats.batchCount}
+            label="My Internships"
+            tone="blue"
+            onClick={() => onNavigate?.('batches')}
+          />
+          <PastelMetricTile
+            icon={Users}
+            value={stats.totalStudents}
+            label="Assigned Interns"
+            tone="cyan"
+            onClick={() => onNavigate?.('students')}
+          />
+          <PastelMetricTile
+            icon={ClipboardList}
+            value={stats.pendingReviews}
+            label="Pending Verifications"
+            tone="amber"
+            onClick={() => onNavigate?.('tasks')}
+          />
+          <PastelMetricTile
+            icon={CalendarCheck}
+            value={stats.openSessionsCount}
+            label="Live Attendance Windows"
+            tone="emerald"
+            onClick={() => onNavigate?.('attendance')}
+          />
         </div>
       </div>
 
       <div className="grid lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 kairo-card p-6">
-          <h3 className="text-base font-display font-bold text-[#07152E] mb-4">Recent Student Submissions</h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-display font-bold text-[#07152E]">Recent Student Submissions</h3>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('tasks')}
+              className="text-xs font-bold text-[#0062E6] hover:underline"
+            >
+              Open Tasks &amp; Verify →
+            </button>
+          </div>
           {recentSubmissions.length === 0 ? (
             <EmptyState icon={ClipboardList} title="No submissions yet" />
           ) : (
@@ -71,14 +105,15 @@ function TeacherOverview({ data }) {
               {recentSubmissions.map((s) => (
                 <div
                   key={s.id}
-                  className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex items-center justify-between gap-3"
+                  onClick={() => onNavigate?.('tasks')}
+                  className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 hover:border-[#0062E6]/40 cursor-pointer flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-[#07152E] truncate">
                       {s.student_name} — {s.task_title}
                     </p>
                     <p className="text-xs text-[#475D7D]">
-                      Batch: {s.batch_name || 'Domain'} • Submitted: {s.submitted_at}
+                      Internship: {s.batch_name || 'Domain'} • Submitted: {s.submitted_at}
                     </p>
                   </div>
                   <StatusBadge status={s.status} label={s.status === 'Reviewed' ? 'Verified' : 'Submitted'} />
@@ -89,13 +124,26 @@ function TeacherOverview({ data }) {
         </div>
 
         <div className="lg:col-span-5 kairo-card p-6">
-          <h3 className="text-base font-display font-bold text-[#07152E] mb-4">Assigned Batches</h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-display font-bold text-[#07152E]">Assigned Internships</h3>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('batches')}
+              className="text-xs font-bold text-[#0062E6] hover:underline"
+            >
+              View All →
+            </button>
+          </div>
           {batches.length === 0 ? (
-            <p className="text-sm text-[#475D7D]">No batches assigned yet.</p>
+            <p className="text-sm text-[#475D7D]">No internships assigned yet.</p>
           ) : (
             <div className="space-y-3">
               {batches.map((b) => (
-                <div key={b.id} className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
+                <div
+                  key={b.id}
+                  onClick={() => onNavigate?.('batches')}
+                  className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 hover:border-[#0062E6]/40 cursor-pointer"
+                >
                   <div className="flex items-center justify-between">
                     <p className="font-bold text-sm text-[#07152E]">{b.name}</p>
                     <StatusBadge status={b.status} />
@@ -108,14 +156,40 @@ function TeacherOverview({ data }) {
             </div>
           )}
           {announcements.length > 0 && (
-            <div className="mt-5 pt-4 border-t border-blue-600/10">
-              <p className="text-xs font-bold uppercase text-[#475D7D] mb-2">Latest Announcement</p>
+            <div
+              onClick={() => setSelectedAnn(announcements[0])}
+              className="mt-5 pt-4 border-t border-blue-600/10 cursor-pointer group"
+            >
+              <div className="flex items-center justify-between mb-1">
+                <p className="text-xs font-bold uppercase text-[#475D7D]">Latest Announcement</p>
+                <span className="text-[11px] font-bold text-[#0062E6] group-hover:underline">Read Full →</span>
+              </div>
               <p className="text-sm font-bold text-[#07152E]">{announcements[0].title}</p>
-              <p className="text-xs text-[#475D7D] mt-1">{announcements[0].message}</p>
+              <p className="text-xs text-[#475D7D] mt-1 line-clamp-2">{announcements[0].message}</p>
             </div>
           )}
         </div>
       </div>
+
+      <Modal
+        open={Boolean(selectedAnn)}
+        onClose={() => setSelectedAnn(null)}
+        title={selectedAnn?.title || 'Announcement'}
+        subtitle={`By ${selectedAnn?.author_name || 'Admin'} • ${selectedAnn?.created_at || ''}`}
+      >
+        {selectedAnn && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 text-sm text-[#07152E] leading-relaxed whitespace-pre-line">
+              {selectedAnn.message}
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setSelectedAnn(null)} className="kairo-btn-primary text-xs">
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -879,6 +953,7 @@ export default function TeacherPortal() {
   const [dash, setDash] = useState(null);
   const [loading, setLoading] = useState(true);
   const [globalSearch, setGlobalSearch] = useState('');
+  const navigate = useNavigate();
 
   useEffect(() => {
     api
@@ -913,7 +988,7 @@ export default function TeacherPortal() {
         <LoadingSpinner />
       ) : (
         <Routes>
-          <Route index element={<TeacherOverview data={dash} />} />
+          <Route index element={<TeacherOverview data={dash} onNavigate={(sub) => navigate(`/teacher/${sub}`)} />} />
           <Route path="batches" element={<TeacherBatchesOnlyView globalSearch={globalSearch} />} />
           <Route path="students" element={<TeacherStudentsOnlyView globalSearch={globalSearch} />} />
           <Route path="tasks" element={<TasksAndVerifyView />} />

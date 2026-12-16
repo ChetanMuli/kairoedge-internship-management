@@ -320,110 +320,176 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
 
     doc.moveDown(0.75);
 
-    // Body paragraphs
-    const paragraphs = body.split(/\n+/);
-    for (const para of paragraphs) {
-      const trimmed = para.trim();
-      if (!trimmed) continue;
-      const isBullet = trimmed.startsWith('•');
+    // Body paragraphs (filter out legacy bullet lines if present) + insert Executive Program Summary Card
+    const paragraphs = body
+      .split(/\n+/)
+      .map((p) => p.trim())
+      .filter((p) => p && !p.startsWith('•') && !/^Internship Details:|^Joining Summary:|^Performance & Program Record:/i.test(p));
+
+    const drawSummaryCard = () => {
+      const cardX = 54;
+      const cardY = doc.y + 4;
+      const cardW = pageWidth - 108;
+      const rows = [
+        ['Intern Name', student.name],
+        ['College / Institution', `${student.college} (${student.course})`],
+        ['Domain / Track', student.domain_name || 'Software Engineering'],
+        [
+          'Program & Duration',
+          `${student.internship_type} — ${student.duration_label || `${student.duration_months} Months`}`,
+        ],
+        letterRecord.type === 'joining'
+          ? ['Joining Date', formatDateReadable(student.start_date)]
+          : ['Program Tenure', `${formatDateReadable(student.start_date)} to ${formatDateReadable(student.end_date)}`],
+        ['Document Ref. No.', letterRecord.ref_no],
+      ];
+      const rowH = 19;
+      const cardH = rows.length * rowH + 14;
+
+      doc.roundedRect(cardX, cardY, cardW, cardH, 6).fillAndStroke('#F4F8FD', '#DBEAFE');
+      doc.rect(cardX, cardY, 4, cardH).fill('#0062E6');
+
+      let cy = cardY + 9;
+      for (const [lbl, val] of rows) {
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(8.8)
+          .fillColor('#475D7D')
+          .text(lbl, cardX + 14, cy, { width: 135 });
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(9.2)
+          .fillColor('#07152E')
+          .text(`:  ${val}`, cardX + 152, cy, { width: cardW - 164 });
+        cy += rowH;
+      }
+      doc.y = cardY + cardH + 12;
+    };
+
+    paragraphs.forEach((para, idx) => {
       doc
-        .font(isBullet ? 'Helvetica' : 'Helvetica')
+        .font('Helvetica')
         .fontSize(9.8)
         .fillColor('#1E293B')
-        .text(trimmed, isBullet ? 68 : 54, doc.y, {
-          width: isBullet ? pageWidth - 122 : pageWidth - 108,
-          lineGap: 2.2,
-          align: isBullet || trimmed.startsWith('TO WHOM') ? 'left' : 'justify',
+        .text(para, 54, doc.y, {
+          width: pageWidth - 108,
+          lineGap: 2.4,
+          align: /^Dear |^To Whomsoever/i.test(para) ? 'left' : 'justify',
         });
-      doc.moveDown(0.35);
+      doc.moveDown(0.45);
+      // Place clean summary card right after the primary opening paragraph
+      if (idx === 1) {
+        drawSummaryCard();
+      }
+    });
+    if (paragraphs.length < 2) {
+      drawSummaryCard();
     }
 
-    // Footer Signature, Stamp & Compact QR Section (safely above letterhead footer)
+    // Dual Directors Signature, Official Seal & Compact QR Section
     const sigBaseY = letterheadFile
-      ? Math.min(Math.max(doc.y + 16, 580), 628)
-      : Math.max(doc.y + 24, pageHeight - 195);
+      ? Math.min(Math.max(doc.y + 14, 578), 626)
+      : Math.max(doc.y + 22, pageHeight - 195);
 
     if (qrBuffer) {
-      const qrBoxX = pageWidth - 126;
+      const qrBoxX = pageWidth - 134;
       doc
-        .roundedRect(qrBoxX - 6, sigBaseY - 4, 84, 78, 5)
+        .roundedRect(qrBoxX - 4, sigBaseY - 2, 84, 76, 5)
         .lineWidth(0.6)
         .strokeColor('#CBD5E1')
         .fillAndStroke('#FFFFFF', '#CBD5E1');
-      doc.image(qrBuffer, qrBoxX + 9, sigBaseY + 1, { width: 54 });
+      doc.image(qrBuffer, qrBoxX + 11, sigBaseY + 2, { width: 54 });
       doc
         .font('Helvetica-Bold')
         .fontSize(6)
         .fillColor('#07152E')
-        .text(letterRecord.ref_no, qrBoxX - 4, sigBaseY + 57, {
+        .text(letterRecord.ref_no, qrBoxX - 2, sigBaseY + 57, {
           width: 80,
           align: 'center',
         })
         .font('Helvetica')
         .fontSize(5.5)
         .fillColor('#475D7D')
-        .text('Scan to verify', qrBoxX - 4, sigBaseY + 65, {
+        .text('Scan to verify', qrBoxX - 2, sigBaseY + 65, {
           width: 80,
           align: 'center',
         });
     }
 
+    // Official Circular Seal placed neatly between signatures and QR
+    const sealX = 398;
+    const sealY = sigBaseY + 38;
     if (stampFile) {
       try {
-        doc.image(stampFile, 240, sigBaseY + 6, { height: 68 });
+        doc.image(stampFile, sealX - 30, sigBaseY + 6, { height: 64 });
       } catch {
         // ignore
       }
     } else {
-      // Clean vector seal
       doc
         .save()
-        .circle(275, sigBaseY + 42, 32)
-        .lineWidth(1.5)
+        .circle(sealX, sealY, 27)
+        .lineWidth(1.4)
         .strokeColor('#0062E6')
         .stroke()
-        .circle(275, sigBaseY + 42, 27)
+        .circle(sealX, sealY, 22)
         .lineWidth(0.7)
         .strokeColor('#0EC5F3')
         .stroke()
         .font('Helvetica-Bold')
-        .fontSize(7)
+        .fontSize(6.5)
         .fillColor('#0062E6')
-        .text('KAIROEDGE', 248, sigBaseY + 33, { width: 54, align: 'center' })
-        .fontSize(6)
-        .text('VERIFIED', 248, sigBaseY + 43, { width: 54, align: 'center' })
+        .text('KAIROEDGE', sealX - 22, sealY - 7, { width: 44, align: 'center' })
+        .fontSize(5.5)
+        .text('VERIFIED', sealX - 22, sealY + 2, { width: 44, align: 'center' })
         .restore();
     }
 
-    doc
-      .font('Helvetica')
-      .fontSize(9.5)
-      .fillColor('#475D7D')
-      .text(`For ${settings.company_name || 'KairoEdge Technologies Private Limited'}`, 54, sigBaseY);
-
-    if (signatureFile) {
-      try {
-        doc.image(signatureFile, 54, sigBaseY + 14, { height: 38 });
-      } catch {
-        // ignore
-      }
-    } else {
-      doc
-        .font('Helvetica-Oblique')
-        .fontSize(15)
-        .fillColor('#0062E6')
-        .text(settings.signatory_name || 'Authorized Signatory', 54, sigBaseY + 24);
-    }
-
+    // Company Signatory Label
     doc
       .font('Helvetica-Bold')
-      .fontSize(10)
-      .fillColor('#07152E')
-      .text(settings.signatory_name || 'Authorized Signatory', 54, sigBaseY + 58)
-      .font('Helvetica')
-      .fontSize(9)
+      .fontSize(8.5)
       .fillColor('#475D7D')
-      .text(settings.signatory_designation || 'Director', 54, sigBaseY + 72);
+      .text(`For ${settings.company_name || 'KairoEdge Technologies Private Limited'}`, 54, sigBaseY - 2);
+
+    // Dual Directors Side-by-Side Signatures
+    const directors = [
+      { name: 'Chetan Muli', role: 'Director & CEO', x: 54 },
+      { name: 'Tejas Walunjkar', role: 'Director & CTO', x: 204 },
+    ];
+
+    directors.forEach((dir, idx) => {
+      if (idx === 0 && signatureFile) {
+        try {
+          doc.image(signatureFile, dir.x, sigBaseY + 12, { height: 28 });
+        } catch {
+          // ignore
+        }
+      } else {
+        doc
+          .font('Helvetica-Oblique')
+          .fontSize(13)
+          .fillColor('#0062E6')
+          .text(dir.name, dir.x, sigBaseY + 18, { width: 135 });
+      }
+
+      doc
+        .moveTo(dir.x, sigBaseY + 42)
+        .lineTo(dir.x + 122, sigBaseY + 42)
+        .lineWidth(0.7)
+        .strokeColor('#CBD5E1')
+        .stroke();
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(9.5)
+        .fillColor('#07152E')
+        .text(dir.name, dir.x, sigBaseY + 47, { width: 135 })
+        .font('Helvetica')
+        .fontSize(8.3)
+        .fillColor('#475D7D')
+        .text(dir.role, dir.x, sigBaseY + 59, { width: 135 });
+    });
 
     // Bottom bar
     if (!letterheadFile) {

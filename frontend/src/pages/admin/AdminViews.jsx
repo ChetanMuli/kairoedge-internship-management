@@ -135,7 +135,10 @@ export function AdminOverview({ onNavigate }) {
           </div>
         </div>
 
-        <div className="lg:col-span-5 kairo-card p-6 flex flex-col">
+        <div
+          onClick={() => onNavigate?.('attendance')}
+          className="lg:col-span-5 kairo-card p-6 flex flex-col cursor-pointer hover:border-[#0062E6]/40 transition-colors"
+        >
           <div className="flex items-center justify-between mb-3">
             <div>
               <h3 className="text-base font-display font-bold text-[#07152E]">Attendance Insights</h3>
@@ -143,6 +146,7 @@ export function AdminOverview({ onNavigate }) {
                 Today&apos;s Attendance: <strong className="text-[#0062E6]">{cards.todayAttendancePct}%</strong>
               </p>
             </div>
+            <span className="text-xs font-bold text-[#0062E6]">Open →</span>
           </div>
           <div className="flex-1 min-h-[180px]">
             <ResponsiveContainer width="100%" height={190}>
@@ -173,10 +177,16 @@ export function AdminOverview({ onNavigate }) {
 
       {/* Row 2: Domain Bar Chart + Pending Approvals Queue */}
       <div className="grid lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 kairo-card p-6">
-          <h3 className="text-base font-display font-bold text-[#07152E] mb-1">
-            Interns by Domain
-          </h3>
+        <div
+          onClick={() => onNavigate?.('domains')}
+          className="lg:col-span-7 kairo-card p-6 cursor-pointer hover:border-[#0062E6]/40 transition-colors"
+        >
+          <div className="flex items-center justify-between mb-1">
+            <h3 className="text-base font-display font-bold text-[#07152E]">
+              Interns by Domain
+            </h3>
+            <span className="text-xs font-bold text-[#0062E6]">Manage Domains →</span>
+          </div>
           <p className="text-xs text-[#475D7D] mb-4">Distribution across active engineering &amp; business tracks</p>
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={domainStats}>
@@ -237,15 +247,24 @@ export function AdminOverview({ onNavigate }) {
         </div>
       </div>
 
-      {/* Row 3: Top Active Batches (Dabang Top Products Style) */}
+      {/* Row 3: Top Active Internships (Clickable to open section) */}
       <div className="kairo-card p-6">
-        <h3 className="text-base font-display font-bold text-[#07152E] mb-4">Active Batches Overview</h3>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-base font-display font-bold text-[#07152E]">Active Internships Overview</h3>
+          <button
+            type="button"
+            onClick={() => onNavigate?.('batches')}
+            className="text-xs font-bold text-[#0062E6] hover:underline"
+          >
+            View All Internships →
+          </button>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
                 <th className="py-3 pr-4">#</th>
-                <th className="py-3 pr-4">Batch</th>
+                <th className="py-3 pr-4">Internship</th>
                 <th className="py-3 pr-4">Domain</th>
                 <th className="py-3 pr-4">Mentor</th>
                 <th className="py-3 pr-4">Capacity Fill</th>
@@ -256,7 +275,11 @@ export function AdminOverview({ onNavigate }) {
               {topBatches.map((b, idx) => {
                 const pct = Math.round((Number(b.student_count || 0) / maxBatchStudents) * 100);
                 return (
-                  <tr key={b.id} className="hover:bg-[#F4F8FD]/60">
+                  <tr
+                    key={b.id}
+                    onClick={() => onNavigate?.('batches')}
+                    className="hover:bg-[#F4F8FD] cursor-pointer"
+                  >
                     <td className="py-3 pr-4 font-mono text-xs text-[#475D7D]">0{idx + 1}</td>
                     <td className="py-3 pr-4 font-bold text-[#07152E]">{b.name}</td>
                     <td className="py-3 pr-4 text-xs text-[#475D7D]">{b.domain_name}</td>
@@ -1940,22 +1963,13 @@ export function AdminLettersView() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blue-600/10">
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'pdf')}
-                  className="kairo-btn-secondary text-xs py-2"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Preview PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'docx')}
-                  className="kairo-btn-secondary text-xs py-2"
-                >
-                  <FileText className="w-3.5 h-3.5" /> Word (.docx)
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'pdf')}
+                className="kairo-btn-secondary text-xs py-2"
+              >
+                <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Download PDF
+              </button>
               <button
                 type="button"
                 onClick={async () => {

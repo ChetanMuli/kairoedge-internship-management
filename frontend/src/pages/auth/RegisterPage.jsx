@@ -195,35 +195,27 @@ export default function RegisterPage() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-9">
-        {/* Top Hero Strip */}
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        {/* Clean Header Banner */}
         <div
-          className="rounded-3xl p-6 sm:p-8 text-white mb-6 relative overflow-hidden shadow-kairo-lg"
+          className="rounded-3xl p-6 sm:p-7 text-white mb-6 relative overflow-hidden shadow-kairo-lg"
           style={{
             background:
               'radial-gradient(420px 260px at 95% 15%, rgba(14, 197, 243, 0.35), transparent 65%), linear-gradient(135deg, #050F24 0%, #091E4A 55%, #0055D4 100%)',
           }}
         >
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-400/15 border border-cyan-300/30 text-[11px] font-bold text-cyan-200 mb-2.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#0EC5F3]" />
-                INTERN ENROLLMENT APPLICATION
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight">
-                Register for KairoEdge Internship &amp; OJT
-              </h1>
-              <p className="text-xs sm:text-sm text-blue-100/85 mt-1.5 max-w-2xl">
-                Choose an open cohort below, select your Pune / Ahilyanagar college, and create your
-                intern portal account.
-              </p>
+          <div className="relative z-10">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-400/15 border border-cyan-300/30 text-[11px] font-bold text-cyan-200 mb-2.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#0EC5F3]" />
+              INTERN ENROLLMENT APPLICATION
             </div>
-            <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-2.5 text-center backdrop-blur-sm">
-              <p className="text-xl font-display font-extrabold text-[#0EC5F3]">
-                {openBatches.length}
-              </p>
-              <p className="text-[11px] font-semibold text-blue-100">Open Internships</p>
-            </div>
+            <h1 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight">
+              Register for KairoEdge Internship &amp; OJT
+            </h1>
+            <p className="text-xs sm:text-sm text-blue-100/85 mt-1.5 max-w-2xl">
+              Select your preferred internship track, choose your Pune or Ahilyanagar college, and
+              create your intern portal credentials.
+            </p>
           </div>
         </div>
 
@@ -264,11 +256,11 @@ export default function RegisterPage() {
               </div>
             ) : (
               <form onSubmit={handleRegister} className="space-y-6">
-                {/* Step 1: Open Internship */}
+                {/* Step 1: Internship Program */}
                 <div className="p-4 sm:p-5 rounded-2xl bg-[#EFF6FF]/80 border border-blue-200 space-y-2">
                   <label className="kairo-label text-[#0062E6] flex items-center gap-1.5 mb-1">
                     <FolderKanban className="w-4 h-4" />
-                    1. Select Open Internship Program (Registrations Open)
+                    1. Select Internship Program / Track
                   </label>
                   <select
                     className="kairo-input bg-white"
@@ -276,7 +268,7 @@ export default function RegisterPage() {
                     onChange={(e) => handleBatchSelect(e.target.value)}
                   >
                     <option value="">
-                      — Custom / General Track (Admin Will Assign Internship) —
+                      — General Track (Choose Track, Duration &amp; Domain Below) —
                     </option>
                     {openBatches.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -286,8 +278,9 @@ export default function RegisterPage() {
                     ))}
                   </select>
                   <p className="text-[11px] text-[#475D7D]">
-                    Selecting an open internship automatically fills your track type, duration, and
-                    technology domain.
+                    {openBatches.length > 0
+                      ? 'Choose an active internship cohort to auto-fill your track, duration, and domain, or keep General Track to select manually below.'
+                      : 'Choose your internship type, duration, and preferred technology domain in Section 3 below.'}
                   </p>
                 </div>
 

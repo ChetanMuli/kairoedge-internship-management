@@ -261,7 +261,7 @@ async function getStudentAttendance(req, res) {
     }
 
     const sessions = await query(
-      `SELECT s.*, u.name AS teacher_name, ar.status AS record_status, ar.marked_at,
+      `SELECT s.*, u.name AS teacher_name, ar.status AS record_status, ar.mode AS attendance_mode, ar.marked_at,
               TIMESTAMPDIFF(SECOND, NOW(), s.open_to) AS seconds_remaining
        FROM attendance_sessions s
        LEFT JOIN users u ON u.id = s.teacher_id
@@ -323,6 +323,7 @@ async function getStudentAttendance(req, res) {
 async function markStudentAttendance(req, res) {
   try {
     const sessionId = Number(req.params.sessionId);
+    const mode = req.body?.mode === 'Online' ? 'Online' : 'Offline';
     const profRows = await query('SELECT batch_id FROM student_profiles WHERE user_id = ?', [req.user.id]);
     const batchId = profRows[0]?.batch_id;
 
@@ -343,10 +344,10 @@ async function markStudentAttendance(req, res) {
     }
 
     await query(
-      `INSERT INTO attendance_records (session_id, student_id, status, marked_by, marked_at)
-       VALUES (?, ?, 'Present', ?, NOW())
-       ON DUPLICATE KEY UPDATE status = 'Present', marked_by = VALUES(marked_by), marked_at = NOW()`,
-      [sessionId, req.user.id, req.user.id]
+      `INSERT INTO attendance_records (session_id, student_id, status, mode, marked_by, marked_at)
+       VALUES (?, ?, 'Present', ?, ?, NOW())
+       ON DUPLICATE KEY UPDATE status = 'Present', mode = VALUES(mode), marked_by = VALUES(marked_by), marked_at = NOW()`,
+      [sessionId, req.user.id, mode, req.user.id]
     );
 
     await logAudit({
@@ -354,11 +355,11 @@ async function markStudentAttendance(req, res) {
       action: 'ATTENDANCE_MARKED_SELF',
       entityType: 'attendance_session',
       entityId: sessionId,
-      details: { date: sess.session_date },
+      details: { date: sess.session_date, mode },
       req,
     });
 
-    res.json({ message: 'Attendance marked Present!' });
+    res.json({ message: `Attendance marked Present (${mode})!`, mode });
   } catch (err) {
     console.error('markStudentAttendance error:', err);
     res.status(500).json({ error: 'Failed to mark attendance' });

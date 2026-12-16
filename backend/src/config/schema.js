@@ -309,6 +309,7 @@ const MIGRATIONS = [
   ['announcements', 'deleted_at', 'ALTER TABLE announcements ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
   ['letters', 'deleted_at', 'ALTER TABLE letters ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
   ['support_queries', 'deleted_at', 'ALTER TABLE support_queries ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
+  ['attendance_records', 'mode', "ALTER TABLE attendance_records ADD COLUMN mode ENUM('Online','Offline') NOT NULL DEFAULT 'Offline'"],
 ];
 
 async function initSchema() {

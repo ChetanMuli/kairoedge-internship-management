@@ -110,7 +110,7 @@ function CompanySettingsView() {
               Company Profile &amp; Branding Assets
             </h2>
             <p className="text-xs text-[#475D7D]">
-              Used automatically on generated PDF/DOCX Offer, Joining, and Completion letters
+              Used automatically on generated PDF Offer, Joining, and Completion letters
             </p>
           </div>
           <button type="submit" disabled={saving} className="kairo-btn-primary text-sm">

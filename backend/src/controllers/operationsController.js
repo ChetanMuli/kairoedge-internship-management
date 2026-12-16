@@ -539,11 +539,11 @@ async function getSessionRoster(req, res) {
 
     const roster = await query(
       `SELECT u.id AS student_id, u.name, u.email, u.mobile,
-              COALESCE(ar.status, 'Absent') AS status, ar.marked_at
+              COALESCE(ar.status, 'Absent') AS status, ar.mode AS attendance_mode, ar.marked_at
        FROM users u
        JOIN student_profiles sp ON sp.user_id = u.id
        LEFT JOIN attendance_records ar ON ar.session_id = ? AND ar.student_id = u.id
-       WHERE sp.batch_id = ? AND u.status IN ('approved','active','completed')
+       WHERE sp.batch_id = ? AND u.deleted_at IS NULL AND u.status IN ('approved','active','completed')
        ORDER BY u.name ASC`,
       [sessionId, sess.batch_id]
     );
@@ -558,7 +558,8 @@ async function overrideAttendance(req, res) {
   try {
     await assertTeacherPerm(req.user, 'can_manage_attendance');
     const sessionId = Number(req.params.sessionId);
-    const { student_id, status } = req.body;
+    const { student_id, status, mode } = req.body;
+    const cleanMode = mode === 'Online' ? 'Online' : 'Offline';
     if (!['Present', 'Absent', 'Leave'].includes(status)) {
       return res.status(400).json({ error: 'Status must be Present, Absent, or Leave' });
     }
@@ -576,10 +577,10 @@ async function overrideAttendance(req, res) {
     }
 
     await query(
-      `INSERT INTO attendance_records (session_id, student_id, status, marked_by, marked_at)
-       VALUES (?, ?, ?, ?, NOW())
-       ON DUPLICATE KEY UPDATE status = VALUES(status), marked_by = VALUES(marked_by), marked_at = NOW()`,
-      [sessionId, Number(student_id), status, req.user.id]
+      `INSERT INTO attendance_records (session_id, student_id, status, mode, marked_by, marked_at)
+       VALUES (?, ?, ?, ?, ?, NOW())
+       ON DUPLICATE KEY UPDATE status = VALUES(status), mode = VALUES(mode), marked_by = VALUES(marked_by), marked_at = NOW()`,
+      [sessionId, Number(student_id), status, cleanMode, req.user.id]
     );
 
     await logAudit({
@@ -636,7 +637,7 @@ async function getBatchLiveState(req, res) {
 
     const students = await query(
       `SELECT u.id AS student_id, u.name, u.email, u.mobile, sp.college,
-              ar.status AS record_status, ar.marked_at
+              ar.status AS record_status, ar.mode AS attendance_mode, ar.marked_at
        FROM users u
        JOIN student_profiles sp ON sp.user_id = u.id
        LEFT JOIN attendance_records ar ON ar.session_id = ? AND ar.student_id = u.id
