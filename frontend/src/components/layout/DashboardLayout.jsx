@@ -451,19 +451,49 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
       <Modal
         open={signOutConfirmOpen}
         onClose={() => setSignOutConfirmOpen(false)}
-        title="Confirm Sign Out"
-        subtitle="Are you sure you want to end your current session?"
-        maxWidth="max-w-sm"
+        title="Sign Out"
+        subtitle="Confirm before ending your active workspace session"
+        maxWidth="max-w-md"
       >
-        <div className="space-y-5">
-          <p className="text-sm text-[#475D7D]">
-            You are currently signed in as <strong className="text-[#07152E]">{user?.name}</strong>.
+        <div className="space-y-5 text-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-rose-50 to-red-100 border border-red-200/80 text-red-600 flex items-center justify-center shadow-xs">
+            <LogOut className="w-6 h-6" />
+          </div>
+
+          <div className="rounded-2xl border border-blue-600/10 bg-[#F4F8FD]/90 px-4 py-3 flex items-center gap-3 text-left">
+            {user?.avatar_url ? (
+              <img
+                src={user.avatar_url}
+                alt={user.name}
+                className="w-10 h-10 rounded-xl object-cover border border-blue-600/20 shrink-0"
+              />
+            ) : (
+              <div
+                className="w-10 h-10 rounded-xl text-white font-display font-bold text-sm flex items-center justify-center shrink-0"
+                style={{ background: 'linear-gradient(135deg, #00B4D8, #0062E6)' }}
+              >
+                {user?.name?.charAt(0)?.toUpperCase() || 'K'}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-[#07152E] truncate">{user?.name}</p>
+              <p className="text-xs text-[#475D7D] truncate">{user?.email || roleLabel}</p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-white border border-blue-600/15 text-[10px] font-bold uppercase tracking-wider text-[#0062E6] shrink-0">
+              {roleLabel}
+            </span>
+          </div>
+
+          <p className="text-xs sm:text-sm text-[#475D7D] leading-relaxed px-1">
+            All saved records stay safe. Are you sure you want to sign out of{' '}
+            <strong className="text-[#07152E]">KairoEdge IMS</strong>?
           </p>
-          <div className="flex justify-end gap-2.5">
+
+          <div className="grid grid-cols-2 gap-3 pt-1">
             <button
               type="button"
               onClick={() => setSignOutConfirmOpen(false)}
-              className="kairo-btn-secondary text-xs"
+              className="kairo-btn-secondary w-full justify-center text-xs sm:text-sm py-2.5"
             >
               Stay Signed In
             </button>
@@ -474,9 +504,9 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                 logout();
                 navigate('/login');
               }}
-              className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              className="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm hover:shadow-md transition-all cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" /> Yes, Sign Out
+              <LogOut className="w-4 h-4" /> Yes, Sign Out
             </button>
           </div>
         </div>
