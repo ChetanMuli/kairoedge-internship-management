@@ -155,8 +155,8 @@ export default function CollegesView({ readOnly = false }) {
         )}
       </div>
 
-      <div className="kairo-card p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
+      <div className="kairo-card p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -166,7 +166,7 @@ export default function CollegesView({ readOnly = false }) {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <div className="w-56">
+        <div className="w-full sm:w-56">
           <CustomSelect
             value={cityFilter}
             onChange={(val) => setCityFilter(val || 'All')}

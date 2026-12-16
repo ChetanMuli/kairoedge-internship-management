@@ -93,7 +93,16 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-xl', c
   useEffect(() => {
     if (!open) return;
     window.__kairoModalCount = (window.__kairoModalCount || 0) + 1;
+    document.documentElement.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
+
+    const scrollContainers = Array.from(document.querySelectorAll('[data-scroll-container]'));
+    scrollContainers.forEach((el) => {
+      if (window.__kairoModalCount === 1) {
+        el.dataset.prevOverflow = el.style.overflow || '';
+      }
+      el.style.overflow = 'hidden';
+    });
 
     const handleKey = (e) => {
       if (e.key === 'Escape') onClose?.();
@@ -103,7 +112,12 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-xl', c
       window.removeEventListener('keydown', handleKey);
       window.__kairoModalCount = Math.max(0, (window.__kairoModalCount || 1) - 1);
       if (window.__kairoModalCount === 0) {
+        document.documentElement.style.overflow = '';
         document.body.style.overflow = '';
+        document.querySelectorAll('[data-scroll-container]').forEach((el) => {
+          el.style.overflow = el.dataset.prevOverflow || '';
+          delete el.dataset.prevOverflow;
+        });
       }
     };
   }, [open, onClose]);
@@ -114,15 +128,15 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-xl', c
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#07152E]/50 backdrop-blur-sm overscroll-contain"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#07152E]/50 backdrop-blur-sm overscroll-none touch-none"
     >
       <div
-        className={`bg-white rounded-2xl border border-blue-600/15 shadow-kairo-lg w-full ${maxWidth} max-h-[92dvh] flex flex-col overflow-hidden`}
+        className={`bg-white rounded-2xl border border-blue-600/15 shadow-kairo-lg w-full ${maxWidth} max-h-[90dvh] flex flex-col overflow-hidden touch-auto`}
       >
         <div className="flex items-start justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-blue-600/10 bg-[#F4F8FD]/70 shrink-0">
           <div className="min-w-0 pr-2">
-            <h3 className="text-base sm:text-lg font-display font-bold text-[#07152E] truncate">{title}</h3>
-            {subtitle && <p className="text-xs text-[#475D7D] mt-0.5 truncate">{subtitle}</p>}
+            <h3 className="text-base sm:text-lg font-display font-bold text-[#07152E] leading-snug">{title}</h3>
+            {subtitle && <p className="text-xs text-[#475D7D] mt-0.5 leading-snug">{subtitle}</p>}
           </div>
           <button
             type="button"
@@ -133,7 +147,7 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-xl', c
             <X className="w-5 h-5" />
           </button>
         </div>
-        <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain">{children}</div>
+        <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain touch-pan-y">{children}</div>
       </div>
     </div>
   );

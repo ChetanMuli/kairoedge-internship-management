@@ -351,6 +351,9 @@ const CREATE_STATEMENTS = [
 ];
 
 const MIGRATIONS = [
+  ['company_settings', 'signatory2_name', "ALTER TABLE company_settings ADD COLUMN signatory2_name VARCHAR(150) NULL DEFAULT 'Tejas Walunjkar'"],
+  ['company_settings', 'signatory2_designation', "ALTER TABLE company_settings ADD COLUMN signatory2_designation VARCHAR(150) NULL DEFAULT 'Director & CTO'"],
+  ['company_settings', 'signature2_path', 'ALTER TABLE company_settings ADD COLUMN signature2_path VARCHAR(255) NULL'],
   ['projects', 'team_id', 'ALTER TABLE projects ADD COLUMN team_id INT NULL'],
   ['users', 'designation', 'ALTER TABLE users ADD COLUMN designation VARCHAR(150) NULL'],
   ['users', 'department', 'ALTER TABLE users ADD COLUMN department VARCHAR(150) NULL'],

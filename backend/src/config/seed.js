@@ -99,12 +99,16 @@ async function seedDatabase() {
     );
     await pool.query(
       `UPDATE company_settings
-       SET letterhead_path = '/uploads/company/kairoedge-letterhead.jpg',
+       SET letterhead_path = COALESCE(NULLIF(letterhead_path, ''), '/uploads/company/kairoedge-letterhead.jpg'),
            address = 'Swami Samarth Society, F-14, Sai Chowk, Pashan Sus-road, Pune 411021 | Branch: Ahilyanagar, MH',
            email = 'info@kairoedge.com',
            phone = '+91 7083642355',
+           signatory_name = IF(signatory_name IS NULL OR signatory_name = '' OR signatory_name = 'Rajesh Deshmukh', 'Chetan Muli', signatory_name),
+           signatory_designation = IF(signatory_designation IS NULL OR signatory_designation = '' OR signatory_designation LIKE '%Engineering & Internship Programs%', 'Director & CEO', signatory_designation),
+           signatory2_name = IF(signatory2_name IS NULL OR signatory2_name = '', 'Tejas Walunjkar', signatory2_name),
+           signatory2_designation = IF(signatory2_designation IS NULL OR signatory2_designation = '', 'Director & CTO', signatory2_designation),
            default_attendance_window_mins = 10
-       WHERE id = 1 AND (letterhead_path IS NULL OR letterhead_path = '')`
+       WHERE id = 1`
     );
     for (const tpl of DEFAULT_TEMPLATES) {
       await pool.query(
@@ -143,8 +147,9 @@ async function seedDatabase() {
     `INSERT INTO company_settings (
       id, company_name, tagline, address, email, phone, website,
       logo_path, letterhead_path, signatory_name, signatory_designation,
+      signatory2_name, signatory2_designation,
       min_attendance_percent, default_attendance_window_mins, ref_format, qr_verification_enabled
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 75, 10, '{PREFIX}/{YEAR}/{SEQ}', 1)`,
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 75, 10, '{PREFIX}/{YEAR}/{SEQ}', 1)`,
     [
       'KairoEdge Technologies Private Limited',
       'Your Business, Our Technology',
@@ -154,8 +159,10 @@ async function seedDatabase() {
       'https://kairoedge.com',
       '/uploads/company/kairoedge-logo-wide.jpg',
       '/uploads/company/kairoedge-letterhead.jpg',
-      'Rajesh Deshmukh',
-      'Director — Engineering & Internship Programs',
+      'Chetan Muli',
+      'Director & CEO',
+      'Tejas Walunjkar',
+      'Director & CTO',
     ]
   );
 

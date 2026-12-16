@@ -698,8 +698,8 @@ function TeacherStudentsOnlyView({ globalSearch }) {
               Click any student row to inspect their complete profile and uploaded documents
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <div className="w-48">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+            <div className="w-full sm:w-48">
               <CustomSelect
                 compact
                 value={filters.batch_id}
@@ -710,7 +710,7 @@ function TeacherStudentsOnlyView({ globalSearch }) {
                 ]}
               />
             </div>
-            <div className="w-48">
+            <div className="w-full sm:w-48">
               <CustomSelect
                 compact
                 searchable={data.domains.length > 6}

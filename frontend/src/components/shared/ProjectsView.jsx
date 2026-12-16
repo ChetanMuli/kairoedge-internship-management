@@ -401,9 +401,9 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
       </div>
 
       {/* Tabs + Filters */}
-      <div className="kairo-card p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="kairo-card p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         {canManage && (
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {[
               { id: 'projects', label: `Projects (${filteredProjects.length})`, icon: Briefcase },
               { id: 'teams', label: `Teams (${filteredTeams.length})`, icon: Users },
@@ -427,8 +427,8 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 justify-end min-w-[260px]">
-          <div className="relative flex-1 min-w-[190px] max-w-xs">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2.5 w-full lg:w-auto lg:flex-1 lg:justify-end">
+          <div className="relative w-full sm:flex-1 sm:min-w-[190px] sm:max-w-xs">
             <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -439,7 +439,7 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
             />
           </div>
           {canManage && (
-            <div className="w-48">
+            <div className="w-full sm:w-48">
               <CustomSelect
                 compact
                 value={filterBatch}
@@ -454,7 +454,7 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
             </div>
           )}
           {activeTab === 'projects' && (
-            <div className="w-40">
+            <div className="w-full sm:w-40">
               <CustomSelect
                 compact
                 value={filterStatus}

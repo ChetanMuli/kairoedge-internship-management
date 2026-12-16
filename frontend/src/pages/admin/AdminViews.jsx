@@ -236,7 +236,7 @@ export function AdminOverview({ onNavigate }) {
                     <YAxis
                       type="category"
                       dataKey="name"
-                      width={195}
+                      width={typeof window !== 'undefined' && window.innerWidth < 640 ? 115 : 195}
                       axisLine={false}
                       tickLine={false}
                       tick={{ fontSize: 11.5, fontWeight: 600, fill: '#07152E' }}
@@ -487,15 +487,15 @@ export function AdminStudentsView({ globalSearch }) {
 
   return (
     <div className="space-y-5">
-      <div className="kairo-card p-4 flex flex-wrap items-center gap-3">
+      <div className="kairo-card p-4 grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
         <input
           type="text"
           placeholder="Filter by college..."
-          className="kairo-input w-48"
+          className="kairo-input w-full sm:w-48"
           value={filters.college}
           onChange={(e) => setFilters({ ...filters, college: e.target.value })}
         />
-        <div className="w-48">
+        <div className="w-full sm:w-48">
           <CustomSelect
             compact
             searchable={domains.length > 6}
@@ -507,7 +507,7 @@ export function AdminStudentsView({ globalSearch }) {
             ]}
           />
         </div>
-        <div className="w-44">
+        <div className="w-full sm:w-44">
           <CustomSelect
             compact
             value={filters.internship_type}
@@ -519,7 +519,7 @@ export function AdminStudentsView({ globalSearch }) {
             ]}
           />
         </div>
-        <div className="w-40">
+        <div className="w-full sm:w-40">
           <CustomSelect
             compact
             value={filters.duration_label}
@@ -530,7 +530,7 @@ export function AdminStudentsView({ globalSearch }) {
             ]}
           />
         </div>
-        <div className="w-40">
+        <div className="w-full sm:w-40">
           <CustomSelect
             compact
             value={filters.status}

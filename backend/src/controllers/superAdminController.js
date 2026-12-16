@@ -26,6 +26,10 @@ async function updateCompanySettings(req, res) {
       website,
       signatory_name,
       signatory_designation,
+      signatory2_name,
+      signatory2_designation,
+      clear_signature,
+      clear_signature2,
       min_attendance_percent,
       default_attendance_window_mins,
       ref_format,
@@ -40,6 +44,9 @@ async function updateCompanySettings(req, res) {
     const signaturePath = files.signature?.[0]
       ? `/uploads/company/${files.signature[0].filename}`
       : null;
+    const signature2Path = files.signature2?.[0]
+      ? `/uploads/company/${files.signature2[0].filename}`
+      : null;
     const stampPath = files.stamp?.[0] ? `/uploads/company/${files.stamp[0].filename}` : null;
 
     await query(
@@ -52,13 +59,16 @@ async function updateCompanySettings(req, res) {
            website = COALESCE(?, website),
            signatory_name = COALESCE(?, signatory_name),
            signatory_designation = COALESCE(?, signatory_designation),
+           signatory2_name = COALESCE(?, signatory2_name),
+           signatory2_designation = COALESCE(?, signatory2_designation),
            min_attendance_percent = COALESCE(?, min_attendance_percent),
            default_attendance_window_mins = COALESCE(?, default_attendance_window_mins),
            ref_format = COALESCE(?, ref_format),
            qr_verification_enabled = COALESCE(?, qr_verification_enabled),
            logo_path = COALESCE(?, logo_path),
            letterhead_path = COALESCE(?, letterhead_path),
-           signature_path = COALESCE(?, signature_path),
+           signature_path = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, signature_path) END,
+           signature2_path = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, signature2_path) END,
            stamp_path = COALESCE(?, stamp_path)
        WHERE id = 1`,
       [
@@ -70,6 +80,8 @@ async function updateCompanySettings(req, res) {
         website || null,
         signatory_name || null,
         signatory_designation || null,
+        signatory2_name || null,
+        signatory2_designation || null,
         min_attendance_percent !== undefined ? Number(min_attendance_percent) : null,
         default_attendance_window_mins !== undefined ? Number(default_attendance_window_mins) : null,
         ref_format || null,
@@ -80,7 +92,10 @@ async function updateCompanySettings(req, res) {
           : null,
         logoPath,
         letterheadPath,
+        clear_signature === '1' || clear_signature === 'true' ? 1 : 0,
         signaturePath,
+        clear_signature2 === '1' || clear_signature2 === 'true' ? 1 : 0,
+        signature2Path,
         stampPath,
       ]
     );

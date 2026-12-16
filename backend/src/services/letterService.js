@@ -216,6 +216,7 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
     const letterheadFile = resolveAssetPath(settings.letterhead_path);
     const logoFile = resolveAssetPath(settings.logo_path);
     const signatureFile = resolveAssetPath(settings.signature_path);
+    const signature2File = resolveAssetPath(settings.signature2_path);
     const stampFile = resolveAssetPath(settings.stamp_path);
 
     if (letterheadFile) {
@@ -421,14 +422,30 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
       .fillColor('#475D7D')
       .text(`For ${settings.company_name || 'KairoEdge Technologies Private Limited'}`, 54, sigBaseY);
 
-    // Dual Directors Side-by-Side (Clean blank space above line for physical/digital signature)
+    // Dual Directors Side-by-Side (Draws uploaded signature image if present in Settings, else blank space for physical sign)
     const directors = [
-      { name: 'Chetan Muli', role: 'Director & CEO', x: 54 },
-      { name: 'Tejas Walunjkar', role: 'Director & CTO', x: 224 },
+      {
+        name: settings.signatory_name || 'Chetan Muli',
+        role: settings.signatory_designation || 'Director & CEO',
+        sigFile: signatureFile,
+        x: 54,
+      },
+      {
+        name: settings.signatory2_name || 'Tejas Walunjkar',
+        role: settings.signatory2_designation || 'Director & CTO',
+        sigFile: signature2File,
+        x: 224,
+      },
     ];
 
     directors.forEach((dir) => {
-      // Blank space from sigBaseY+12 to sigBaseY+48 reserved for physical signature
+      if (dir.sigFile) {
+        try {
+          doc.image(dir.sigFile, dir.x + 8, sigBaseY + 12, { fit: [115, 34] });
+        } catch {
+          // leave blank space if uploaded signature cannot be read
+        }
+      }
       doc
         .moveTo(dir.x, sigBaseY + 50)
         .lineTo(dir.x + 135, sigBaseY + 50)

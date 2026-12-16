@@ -14,6 +14,7 @@ router.put(
     { name: 'logo', maxCount: 1 },
     { name: 'letterhead', maxCount: 1 },
     { name: 'signature', maxCount: 1 },
+    { name: 'signature2', maxCount: 1 },
     { name: 'stamp', maxCount: 1 },
   ]),
   ctrl.updateCompanySettings

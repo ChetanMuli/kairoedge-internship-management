@@ -3,6 +3,13 @@
 @tailwind utilities;
 
 @layer base {
+  html,
+  body {
+    overflow-x: hidden;
+    max-width: 100%;
+    overscroll-behavior-x: none;
+  }
+
   body {
     font-family: 'Instrument Sans', 'Segoe UI', system-ui, sans-serif;
     background-color: #F4F8FD;

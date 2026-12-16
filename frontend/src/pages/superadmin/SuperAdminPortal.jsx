@@ -65,6 +65,7 @@ function CompanySettingsView() {
   const [settings, setSettings] = useState(null);
   const [files, setFiles] = useState({});
   const [saving, setSaving] = useState(false);
+  const [savedBanner, setSavedBanner] = useState('');
 
   useEffect(() => {
     api
@@ -76,21 +77,27 @@ function CompanySettingsView() {
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
+    setSavedBanner('');
     try {
       const fd = new FormData();
       Object.entries(settings).forEach(([k, v]) => {
-        if (v !== null && v !== undefined && !['logo_path', 'letterhead_path', 'signature_path', 'stamp_path', 'updated_at', 'id'].includes(k)) {
+        if (v !== null && v !== undefined && !['logo_path', 'letterhead_path', 'signature_path', 'signature2_path', 'stamp_path', 'updated_at', 'id'].includes(k)) {
           fd.append(k, String(v));
         }
       });
       if (files.logo) fd.append('logo', files.logo);
       if (files.letterhead) fd.append('letterhead', files.letterhead);
       if (files.signature) fd.append('signature', files.signature);
+      if (files.signature2) fd.append('signature2', files.signature2);
       if (files.stamp) fd.append('stamp', files.stamp);
+      if (files.clear_signature) fd.append('clear_signature', '1');
+      if (files.clear_signature2) fd.append('clear_signature2', '1');
 
       const res = await api.put('/superadmin/settings', fd);
       setSettings(res.data.settings);
       setFiles({});
+      setSavedBanner('Company profile, dual director signatories, and branding assets saved.');
+      setTimeout(() => setSavedBanner(''), 5000);
       toast.success('Company profile & system settings updated!');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to save settings');
@@ -103,8 +110,16 @@ function CompanySettingsView() {
 
   return (
     <form onSubmit={handleSave} className="space-y-6">
-      <div className="kairo-card p-6 space-y-5">
-        <div className="flex items-center justify-between">
+      {savedBanner && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 flex items-center justify-between gap-3">
+          <span>{savedBanner}</span>
+          <button type="button" onClick={() => setSavedBanner('')} className="text-xs underline shrink-0">
+            Dismiss
+          </button>
+        </div>
+      )}
+      <div className="kairo-card p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-display font-bold text-[#07152E]">
               Company Profile &amp; Branding Assets
@@ -113,7 +128,7 @@ function CompanySettingsView() {
               Used automatically on generated PDF Offer, Joining, and Completion letters
             </p>
           </div>
-          <button type="submit" disabled={saving} className="kairo-btn-primary text-sm">
+          <button type="submit" disabled={saving} className="kairo-btn-primary text-sm w-full sm:w-auto justify-center">
             <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Settings'}
           </button>
         </div>
@@ -156,7 +171,7 @@ function CompanySettingsView() {
             />
           </div>
           <div>
-            <label className="kairo-label">Phone Numbers</label>
+            <label className="kairo-label">Phone / Support Number</label>
             <input
               type="text"
               className="kairo-input"
@@ -164,47 +179,111 @@ function CompanySettingsView() {
               onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
             />
           </div>
+        </div>
+
+        {/* Dual Director Signatories on Official Letters */}
+        <div className="pt-3 border-t border-blue-600/10 space-y-3">
           <div>
-            <label className="kairo-label">Signatory Name</label>
-            <input
-              type="text"
-              className="kairo-input"
-              value={settings.signatory_name || ''}
-              onChange={(e) => setSettings({ ...settings, signatory_name: e.target.value })}
-            />
+            <h3 className="text-sm font-display font-bold text-[#07152E]">
+              Letter Signatories (2 Directors Shown Side-by-Side on Letters)
+            </h3>
+            <p className="text-xs text-[#475D7D]">
+              Set both Directors&apos; names, designations, and optional digital signatures (clear to leave blank space for manual signing)
+            </p>
           </div>
-          <div>
-            <label className="kairo-label">Signatory Designation</label>
-            <input
-              type="text"
-              className="kairo-input"
-              value={settings.signatory_designation || ''}
-              onChange={(e) => setSettings({ ...settings, signatory_designation: e.target.value })}
-            />
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#0062E6]">Director 1 Signatory</p>
+              <div>
+                <label className="kairo-label">Director 1 Name</label>
+                <input
+                  type="text"
+                  className="kairo-input bg-white"
+                  placeholder="e.g. Chetan Muli"
+                  value={settings.signatory_name || ''}
+                  onChange={(e) => setSettings({ ...settings, signatory_name: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="kairo-label">Director 1 Designation</label>
+                <input
+                  type="text"
+                  className="kairo-input bg-white"
+                  placeholder="e.g. Director & CEO"
+                  value={settings.signatory_designation || ''}
+                  onChange={(e) => setSettings({ ...settings, signatory_designation: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#0062E6]">Director 2 Signatory</p>
+              <div>
+                <label className="kairo-label">Director 2 Name</label>
+                <input
+                  type="text"
+                  className="kairo-input bg-white"
+                  placeholder="e.g. Tejas Walunjkar"
+                  value={settings.signatory2_name || ''}
+                  onChange={(e) => setSettings({ ...settings, signatory2_name: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="kairo-label">Director 2 Designation</label>
+                <input
+                  type="text"
+                  className="kairo-input bg-white"
+                  placeholder="e.g. Director & CTO"
+                  value={settings.signatory2_designation || ''}
+                  onChange={(e) => setSettings({ ...settings, signatory2_designation: e.target.value })}
+                />
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-blue-600/10">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-3 border-t border-blue-600/10">
           {[
             { key: 'logo', pathKey: 'logo_path', label: 'Company Logo' },
             { key: 'letterhead', pathKey: 'letterhead_path', label: 'A4 Letterhead Image' },
-            { key: 'signature', pathKey: 'signature_path', label: 'Signatory Signature' },
+            { key: 'signature', pathKey: 'signature_path', clearKey: 'clear_signature', label: 'Director 1 Signature' },
+            { key: 'signature2', pathKey: 'signature2_path', clearKey: 'clear_signature2', label: 'Director 2 Signature' },
             { key: 'stamp', pathKey: 'stamp_path', label: 'Company Seal / Stamp' },
           ].map((asset) => (
-            <div key={asset.key} className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
-              <label className="kairo-label">{asset.label}</label>
-              {settings[asset.pathKey] && (
-                <img
-                  src={settings[asset.pathKey]}
-                  alt={asset.label}
-                  className="h-14 w-auto object-contain mb-2 rounded bg-white p-1 border"
-                />
-              )}
+            <div key={asset.key} className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex flex-col justify-between gap-2">
+              <div>
+                <label className="kairo-label">{asset.label}</label>
+                {settings[asset.pathKey] && (
+                  <div className="mb-2">
+                    <img
+                      src={settings[asset.pathKey]}
+                      alt={asset.label}
+                      className="h-14 w-auto object-contain rounded bg-white p-1 border"
+                    />
+                    {asset.clearKey && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettings({ ...settings, [asset.pathKey]: null });
+                          setFiles({ ...files, [asset.key]: null, [asset.clearKey]: true });
+                        }}
+                        className="mt-1 text-[11px] font-bold text-red-600 hover:underline"
+                      >
+                        Remove Signature
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
               <input
                 type="file"
                 accept="image/*"
                 className="text-xs w-full"
-                onChange={(e) => setFiles({ ...files, [asset.key]: e.target.files?.[0] })}
+                onChange={(e) => {
+                  const nextFiles = { ...files, [asset.key]: e.target.files?.[0] };
+                  if (asset.clearKey) nextFiles[asset.clearKey] = false;
+                  setFiles(nextFiles);
+                }}
               />
             </div>
           ))}

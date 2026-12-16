@@ -173,16 +173,35 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
     );
   };
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    const containers = Array.from(document.querySelectorAll('[data-scroll-container]'));
+    containers.forEach((el) => {
+      el.style.overflow = 'hidden';
+    });
+    return () => {
+      if (!window.__kairoModalCount) {
+        document.documentElement.style.overflow = '';
+        document.body.style.overflow = '';
+        containers.forEach((el) => {
+          el.style.overflow = '';
+        });
+      }
+    };
+  }, [mobileOpen]);
+
   const sidebarBody = (
-    <div className="flex flex-col h-full bg-white border-r border-blue-600/10">
+    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-white border-r border-blue-600/10">
       {/* Crisp Brand Logo Header */}
-      <div className="px-5 pt-5 pb-4 border-b border-blue-600/10">
+      <div className="px-4 sm:px-5 pt-4 sm:pt-5 pb-3.5 border-b border-blue-600/10 shrink-0">
         <Link to={roleBase} className="flex items-center gap-3 group">
-          <div className="w-11 h-11 rounded-2xl bg-white p-1 border border-blue-600/15 shadow-sm shrink-0 flex items-center justify-center">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white p-1 border border-blue-600/15 shadow-sm shrink-0 flex items-center justify-center">
             <img
               src="/images/kairoedge-logo-circle.jpg"
               alt="KairoEdge Logo"
-              className="w-9 h-9 object-contain rounded-xl"
+              className="w-8 h-8 sm:w-9 sm:h-9 object-contain rounded-xl"
             />
           </div>
           <div className="min-w-0">
@@ -194,7 +213,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
             </p>
           </div>
         </Link>
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-2.5 flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#E8F2FC] text-[#0062E6]">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             {roleLabel}
@@ -202,8 +221,8 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         </div>
       </div>
 
-      {/* Main Navigation Section (isolated scroll) */}
-      <nav className="flex-1 px-3.5 py-4 space-y-5 overflow-y-auto overscroll-contain">
+      {/* Main Navigation Section (min-h-0 keeps Sign Out footer pinned at bottom on all viewports) */}
+      <nav className="flex-1 min-h-0 px-3 sm:px-3.5 py-3.5 space-y-4 overflow-y-auto overscroll-contain">
         <div>
           <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-widest text-[#475D7D]/70">
             Workspace
@@ -220,7 +239,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         </div>
       </nav>
 
-      {/* Polished Compact Sign Out Footer */}
+      {/* Polished Compact Sign Out Footer (Always Visible, Pinned Bottom) */}
       <div className="p-3 border-t border-blue-600/10 bg-[#F4F8FD]/90 shrink-0">
         <button
           type="button"
@@ -245,7 +264,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
   );
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[#F4F8FD] text-[#07152E]">
+    <div className="h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden flex bg-[#F4F8FD] text-[#07152E]">
       {/* Desktop Sidebar (Isolated Vertical Scroll) */}
       <aside className="hidden lg:block w-64 shrink-0 h-full overflow-hidden">
         {sidebarBody}
@@ -253,13 +272,14 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex overscroll-none">
           <div className="fixed inset-0 bg-[#07152E]/50" onClick={() => setMobileOpen(false)} />
-          <div className="relative w-72 max-w-[85vw] h-full z-10">
+          <div className="relative w-72 max-w-[85vw] h-[100dvh] max-h-[100dvh] z-10 overflow-hidden">
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              className="absolute top-4 right-3 z-20 p-1.5 rounded-lg bg-slate-100 text-slate-600"
+              className="absolute top-3.5 right-3 z-20 p-1.5 rounded-lg bg-slate-100 text-slate-600"
+              aria-label="Close navigation menu"
             >
               <X className="w-5 h-5" />
             </button>
@@ -268,30 +288,36 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         </div>
       )}
 
-      {/* Main Column (Independent Scroll Container) */}
-      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain">
+      {/* Main Column (Independent Scroll Container, zero horizontal overflow) */}
+      <div
+        data-scroll-container
+        className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-y-auto overflow-x-hidden overscroll-contain"
+      >
         {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-blue-600/10 px-4 sm:px-7 py-3.5">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-blue-600/10 px-3.5 sm:px-7 py-3 sm:py-3.5 shrink-0">
+          <div className="flex items-center justify-between gap-2 sm:gap-4">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileOpen(true)}
-                className="lg:hidden p-2 rounded-xl border border-blue-600/15 bg-white text-[#07152E]"
+                aria-label="Open navigation menu"
+                className="lg:hidden p-2 rounded-xl border border-blue-600/15 bg-white text-[#07152E] shrink-0"
               >
                 <Menu className="w-5 h-5" />
               </button>
               <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-display font-bold text-[#07152E] truncate">
+                <h1 className="text-base sm:text-2xl font-display font-bold text-[#07152E] truncate">
                   {title}
                 </h1>
-                {subtitle && <p className="text-xs text-[#475D7D] truncate">{subtitle}</p>}
+                {subtitle && (
+                  <p className="hidden sm:block text-xs text-[#475D7D] truncate">{subtitle}</p>
+                )}
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               {onGlobalSearch && (
-                <div className="hidden md:flex items-center bg-[#F4F8FD] border border-blue-600/10 rounded-xl px-3 py-2 w-64 focus-within:border-[#0062E6] focus-within:bg-white transition-all">
+                <div className="hidden md:flex items-center bg-[#F4F8FD] border border-blue-600/10 rounded-xl px-3 py-2 w-60 focus-within:border-[#0062E6] focus-within:bg-white transition-all">
                   <Search className="w-4 h-4 text-[#475D7D] mr-2 shrink-0" />
                   <input
                     type="text"
@@ -312,7 +338,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                   type="button"
                   onClick={() => setNotifOpen((p) => !p)}
                   aria-label="Notifications"
-                  className="relative p-2.5 rounded-xl bg-[#F4F8FD] hover:bg-[#E8F2FC] text-[#07152E] border border-blue-600/10 transition-colors"
+                  className="relative p-2 sm:p-2.5 rounded-xl bg-[#F4F8FD] hover:bg-[#E8F2FC] text-[#07152E] border border-blue-600/10 transition-colors"
                 >
                   <Bell className="w-5 h-5 text-[#0062E6]" />
                   {unreadNotifications > 0 && (
@@ -323,7 +349,13 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-blue-600/15 shadow-[0_20px_50px_-12px_rgba(7,21,46,0.22)] z-50 overflow-hidden">
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setNotifOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-auto sm:mt-2 sm:w-96 bg-white rounded-2xl border border-blue-600/15 shadow-[0_20px_50px_-12px_rgba(7,21,46,0.22)] z-50 overflow-hidden">
                     <div className="px-4 py-3 border-b border-blue-600/10 flex items-center justify-between bg-[#F4F8FD]">
                       <span className="font-display font-bold text-sm">Notifications</span>
                       <div className="flex items-center gap-3">
@@ -373,6 +405,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                       )}
                     </div>
                   </div>
+                  </>
                 )}
               </div>
 
