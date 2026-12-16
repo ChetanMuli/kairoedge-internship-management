@@ -16,6 +16,7 @@ import {
   Plus,
   Radio,
   Send,
+  Trash2,
   Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -23,6 +24,7 @@ import api, { downloadFile } from '../../api/client';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import BatchWorkspaceModal from '../../components/shared/BatchWorkspaceModal';
 import ProfileView from '../../components/shared/ProfileView';
+import RecycleBinView from '../../components/shared/RecycleBinView';
 import StartPresentyModal from '../../components/shared/StartPresentyModal';
 import StudentDetailModal from '../../components/shared/StudentDetailModal';
 import { LiveAttendanceView, TasksAndVerifyView } from '../../components/shared/OpsViews';
@@ -197,14 +199,14 @@ function TeacherBatchesOnlyView({ globalSearch }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-display font-bold text-[#07152E]">My Assigned Batches</h2>
+          <h2 className="text-lg font-display font-bold text-[#07152E]">My Assigned Internships</h2>
           <p className="text-xs text-[#475D7D]">
-            Open any batch to view all enrolled interns and its topic calendar, or start live presenty directly
+            Open any internship to view enrolled students &amp; topic calendar, or start live presenty directly
           </p>
         </div>
         {canCreateBatch && (
           <button type="button" onClick={() => setCreateOpen(true)} className="kairo-btn-primary text-xs">
-            <Plus className="w-4 h-4" /> Create Batch
+            <Plus className="w-4 h-4" /> Create Internship
           </button>
         )}
       </div>
@@ -271,25 +273,43 @@ function TeacherBatchesOnlyView({ globalSearch }) {
                   <Radio className="w-3.5 h-3.5" /> Start Presenty
                 </button>
                 {canCreateBatch && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditingBatch({
-                        id: b.id,
-                        name: b.name,
-                        type: b.type || 'OJT',
-                        duration_label: b.duration_label || '6 Months',
-                        start_date: b.start_date ? String(b.start_date).slice(0, 10) : '',
-                        end_date: b.end_date ? String(b.end_date).slice(0, 10) : '',
-                        status: b.status || 'active',
-                        registration_open: Boolean(b.registration_open),
-                      })
-                    }
-                    className="kairo-btn-secondary text-xs py-1.5 px-2.5 ml-auto"
-                    title="Edit Dates / Reactivate"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingBatch({
+                          id: b.id,
+                          name: b.name,
+                          type: b.type || 'OJT',
+                          duration_label: b.duration_label || '6 Months',
+                          start_date: b.start_date ? String(b.start_date).slice(0, 10) : '',
+                          end_date: b.end_date ? String(b.end_date).slice(0, 10) : '',
+                          status: b.status || 'active',
+                          registration_open: Boolean(b.registration_open),
+                        })
+                      }
+                      className="kairo-btn-secondary text-xs py-1.5 px-2.5 ml-auto"
+                      title="Edit Dates / Reactivate"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await api.delete(`/teacher/batches/${b.id}`);
+                          toast.success(`${b.name} moved to Recycle Bin`);
+                          load();
+                        } catch {
+                          toast.error('Failed to delete internship');
+                        }
+                      }}
+                      className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                      title="Move to Recycle Bin"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -871,21 +891,22 @@ export default function TeacherPortal() {
   const perms = dash?.permissions || {};
   const navItems = [
     { path: '/teacher', label: 'Dashboard', icon: LayoutDashboard },
-    { path: '/teacher/batches', label: 'Batches', icon: FolderKanban },
+    { path: '/teacher/batches', label: 'Internships', icon: FolderKanban },
     { path: '/teacher/students', label: 'Students', icon: Users },
     { path: '/teacher/tasks', label: 'Tasks & Verify', icon: ClipboardList },
     { path: '/teacher/attendance', label: 'Live Attendance', icon: CalendarCheck },
     ...(perms.can_assign_letters ? [{ path: '/teacher/letters', label: 'Assign Letters', icon: Award }] : []),
-    { path: '/teacher/reports', label: 'Batch Exports', icon: FileSpreadsheet },
+    { path: '/teacher/reports', label: 'Exports', icon: FileSpreadsheet },
     { path: '/teacher/announcements', label: 'Announcements', icon: Megaphone },
     { path: '/teacher/support', label: 'Support / Query', icon: LifeBuoy },
+    { path: '/teacher/recycle-bin', label: 'Recycle Bin', icon: Trash2 },
   ];
 
   return (
     <DashboardLayout
       navItems={navItems}
       title="Mentor / Teacher Workspace"
-      subtitle="Manage batches, topic calendars, 10-min live attendance, task verification, and letters"
+      subtitle="Manage internships, topic calendars, live presenty, task verification, and letters"
       onGlobalSearch={setGlobalSearch}
     >
       {loading || !dash ? (
@@ -901,6 +922,7 @@ export default function TeacherPortal() {
           <Route path="reports" element={<TeacherReportsView />} />
           <Route path="announcements" element={<AnnouncementsSection />} />
           <Route path="support" element={<SupportQueriesSection />} />
+          <Route path="recycle-bin" element={<RecycleBinView />} />
           <Route path="profile" element={<ProfileView />} />
         </Routes>
       )}

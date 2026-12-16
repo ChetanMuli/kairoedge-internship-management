@@ -10,10 +10,12 @@ import {
   LayoutDashboard,
   LifeBuoy,
   Megaphone,
+  Trash2,
   Users,
 } from 'lucide-react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import ProfileView from '../../components/shared/ProfileView';
+import RecycleBinView from '../../components/shared/RecycleBinView';
 import { LiveAttendanceView, TasksAndVerifyView } from '../../components/shared/OpsViews';
 import {
   AnnouncementsSection,
@@ -31,7 +33,7 @@ import {
 const NAV_ITEMS = [
   { path: '/admin', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/admin/students', label: 'Students', icon: Users },
-  { path: '/admin/batches', label: 'Batches', icon: FolderKanban },
+  { path: '/admin/batches', label: 'Internships', icon: FolderKanban },
   { path: '/admin/tasks', label: 'Tasks & Verify', icon: ClipboardList },
   { path: '/admin/attendance', label: 'Live Attendance', icon: CalendarCheck },
   { path: '/admin/domains', label: 'Domains & Mentors', icon: Layers },
@@ -39,6 +41,7 @@ const NAV_ITEMS = [
   { path: '/admin/reports', label: 'Reports & Exports', icon: FileSpreadsheet },
   { path: '/admin/announcements', label: 'Announcements', icon: Megaphone },
   { path: '/admin/support', label: 'Support Inbox', icon: LifeBuoy },
+  { path: '/admin/recycle-bin', label: 'Recycle Bin', icon: Trash2 },
 ];
 
 export default function AdminPortal() {
@@ -66,6 +69,7 @@ export default function AdminPortal() {
         <Route path="reports" element={<AdminReportsView />} />
         <Route path="announcements" element={<AnnouncementsSection />} />
         <Route path="support" element={<SupportQueriesSection />} />
+        <Route path="recycle-bin" element={<RecycleBinView />} />
         <Route path="profile" element={<ProfileView />} />
       </Routes>
     </DashboardLayout>

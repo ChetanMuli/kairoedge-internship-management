@@ -25,14 +25,14 @@ async function getPublicMeta(req, res) {
   try {
     await syncExpiredBatches(query);
     const domains = await query(
-      'SELECT id, name, description FROM domains WHERE active = 1 ORDER BY name ASC'
+      'SELECT id, name, description FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC'
     );
     const openBatches = await query(
       `SELECT b.id, b.name, b.domain_id, b.type, b.duration_months, b.duration_label,
               b.start_date, b.end_date, b.description, d.name AS domain_name
        FROM batches b
        LEFT JOIN domains d ON d.id = b.domain_id
-       WHERE b.registration_open = 1 AND b.status IN ('upcoming', 'active')
+       WHERE b.registration_open = 1 AND b.deleted_at IS NULL AND b.status IN ('upcoming', 'active')
        ORDER BY b.start_date ASC, b.name ASC`
     );
     const settingsRows = await query(
@@ -220,7 +220,7 @@ async function login(req, res) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
     const cleanEmail = email.trim().toLowerCase();
-    const users = await query('SELECT * FROM users WHERE email = ?', [cleanEmail]);
+    const users = await query('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL', [cleanEmail]);
     if (!users.length) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }

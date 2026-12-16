@@ -20,7 +20,7 @@ async function getAdminDashboard(req, res) {
           SUM(status = 'approved') AS approvedStudents,
           SUM(status = 'completed') AS completedStudents,
           SUM(status = 'pending') AS pendingApprovals
-        FROM users WHERE role = 'student'
+        FROM users WHERE role = 'student' AND deleted_at IS NULL
       `),
     ];
 
@@ -44,7 +44,7 @@ async function getAdminDashboard(req, res) {
       SELECT d.id, d.name, COUNT(sp.id) AS student_count
       FROM domains d
       LEFT JOIN student_profiles sp ON sp.domain_id = d.id
-      WHERE d.active = 1
+      WHERE d.active = 1 AND d.deleted_at IS NULL
       GROUP BY d.id, d.name
       ORDER BY student_count DESC, d.name ASC
       LIMIT 8
@@ -70,6 +70,7 @@ async function getAdminDashboard(req, res) {
       LEFT JOIN domains d ON d.id = b.domain_id
       LEFT JOIN users u ON u.id = b.teacher_id
       LEFT JOIN student_profiles sp ON sp.batch_id = b.id
+      WHERE b.deleted_at IS NULL
       GROUP BY b.id
       ORDER BY student_count DESC, b.created_at DESC
       LIMIT 5
@@ -84,15 +85,15 @@ async function getAdminDashboard(req, res) {
       JOIN student_profiles sp ON sp.user_id = u.id
       LEFT JOIN domains d ON d.id = sp.preferred_domain_id
       LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
-      WHERE u.role = 'student' AND u.status = 'pending'
+      WHERE u.role = 'student' AND u.status = 'pending' AND u.deleted_at IS NULL
       ORDER BY u.created_at DESC
       LIMIT 6
     `);
 
-    const [[letterCount]] = [await query('SELECT COUNT(*) AS totalLetters FROM letters')];
-    const [[batchCount]] = [await query("SELECT COUNT(*) AS activeBatches FROM batches WHERE status = 'active'")];
+    const [[letterCount]] = [await query('SELECT COUNT(*) AS totalLetters FROM letters WHERE deleted_at IS NULL')];
+    const [[batchCount]] = [await query("SELECT COUNT(*) AS activeBatches FROM batches WHERE status = 'active' AND deleted_at IS NULL")];
     const [[openQueriesCount]] = [
-      await query("SELECT COUNT(*) AS openQueries FROM support_queries WHERE status != 'Resolved'"),
+      await query("SELECT COUNT(*) AS openQueries FROM support_queries WHERE status != 'Resolved' AND deleted_at IS NULL"),
     ];
 
     res.json({
@@ -141,7 +142,7 @@ async function listStudents(req, res) {
       LEFT JOIN batches b ON b.id = sp.batch_id
       LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
       LEFT JOIN users t ON t.id = b.teacher_id
-      WHERE u.role = 'student'
+      WHERE u.role = 'student' AND u.deleted_at IS NULL
     `;
     const params = [];
 
@@ -477,9 +478,10 @@ async function listDomains(req, res) {
   try {
     const domains = await query(`
       SELECT d.*,
-             (SELECT COUNT(*) FROM student_profiles sp WHERE sp.domain_id = d.id) AS student_count,
-             (SELECT COUNT(*) FROM batches b WHERE b.domain_id = d.id) AS batch_count
+             (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.domain_id = d.id AND su.deleted_at IS NULL) AS student_count,
+             (SELECT COUNT(*) FROM batches b WHERE b.domain_id = d.id AND b.deleted_at IS NULL) AS batch_count
       FROM domains d
+      WHERE d.deleted_at IS NULL
       ORDER BY d.name ASC
     `);
     res.json({ domains });
@@ -544,11 +546,12 @@ async function listBatches(req, res) {
     await syncExpiredBatches(query);
     const batches = await query(`
       SELECT b.*, d.name AS domain_name, u.name AS teacher_name, u.email AS teacher_email,
-             (SELECT COUNT(*) FROM student_profiles sp WHERE sp.batch_id = b.id) AS student_count,
+             (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.batch_id = b.id AND su.deleted_at IS NULL) AS student_count,
              (SELECT id FROM attendance_sessions s WHERE s.batch_id = b.id AND s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to ORDER BY s.created_at DESC LIMIT 1) AS live_session_id
       FROM batches b
       LEFT JOIN domains d ON d.id = b.domain_id
       LEFT JOIN users u ON u.id = b.teacher_id
+      WHERE b.deleted_at IS NULL
       ORDER BY b.created_at DESC
     `);
     res.json({ batches });
@@ -566,10 +569,10 @@ async function getBatchWorkspace(req, res) {
        FROM batches b
        LEFT JOIN domains d ON d.id = b.domain_id
        LEFT JOIN users u ON u.id = b.teacher_id
-       WHERE b.id = ?`,
+       WHERE b.id = ? AND b.deleted_at IS NULL`,
       [batchId]
     );
-    if (!bRows.length) return res.status(404).json({ error: 'Batch not found' });
+    if (!bRows.length) return res.status(404).json({ error: 'Internship not found' });
 
     const students = await query(
       `SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url,
@@ -579,7 +582,7 @@ async function getBatchWorkspace(req, res) {
               (SELECT COUNT(*) FROM attendance_sessions s WHERE s.batch_id = sp.batch_id AND (s.open_to <= NOW() OR EXISTS (SELECT 1 FROM attendance_records ar2 WHERE ar2.session_id = s.id AND ar2.student_id = u.id))) AS total_sessions
        FROM users u
        JOIN student_profiles sp ON sp.user_id = u.id
-       WHERE sp.batch_id = ? AND u.role = 'student'
+       WHERE sp.batch_id = ? AND u.role = 'student' AND u.deleted_at IS NULL
        ORDER BY u.name ASC`,
       [batchId]
     );
@@ -742,7 +745,7 @@ async function listTeachers(req, res) {
       SELECT u.id, u.name, u.email, u.mobile, u.status, u.designation, u.department, u.permissions, u.created_at,
              (SELECT COUNT(*) FROM batches b WHERE b.teacher_id = u.id) AS batch_count
       FROM users u
-      WHERE u.role = 'teacher'
+      WHERE u.role = 'teacher' AND u.deleted_at IS NULL
       ORDER BY u.name ASC
     `);
     res.json({
@@ -863,6 +866,7 @@ async function listAnnouncements(req, res) {
       LEFT JOIN users u ON u.id = a.created_by
       LEFT JOIN batches b ON b.id = a.batch_id
       LEFT JOIN domains d ON d.id = a.domain_id
+      WHERE a.deleted_at IS NULL
       ORDER BY a.created_at DESC
     `);
     res.json({ announcements: rows });
@@ -906,10 +910,101 @@ async function createAnnouncement(req, res) {
 
 async function deleteAnnouncement(req, res) {
   try {
-    await query('DELETE FROM announcements WHERE id = ?', [Number(req.params.id)]);
-    res.json({ message: 'Announcement removed' });
+    const id = Number(req.params.id);
+    const rows = await query('SELECT id, title FROM announcements WHERE id = ? AND deleted_at IS NULL', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Announcement not found' });
+    await query('UPDATE announcements SET deleted_at = NOW() WHERE id = ?', [id]);
+    await logAudit({
+      user: req.user,
+      action: 'ANNOUNCEMENT_MOVED_TO_RECYCLE_BIN',
+      entityType: 'announcement',
+      entityId: id,
+      details: { title: rows[0].title },
+      req,
+    });
+    res.json({ message: 'Announcement moved to Recycle Bin' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to remove announcement' });
+  }
+}
+
+async function softDeleteStudent(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const rows = await query("SELECT id, name FROM users WHERE id = ? AND role = 'student' AND deleted_at IS NULL", [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Student not found' });
+    await query('UPDATE users SET deleted_at = NOW() WHERE id = ?', [id]);
+    await logAudit({
+      user: req.user,
+      action: 'STUDENT_MOVED_TO_RECYCLE_BIN',
+      entityType: 'student',
+      entityId: id,
+      details: { name: rows[0].name },
+      req,
+    });
+    res.json({ message: 'Student moved to Recycle Bin' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete student' });
+  }
+}
+
+async function softDeleteDomain(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const rows = await query('SELECT id, name FROM domains WHERE id = ? AND deleted_at IS NULL', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Domain not found' });
+    await query('UPDATE domains SET deleted_at = NOW() WHERE id = ?', [id]);
+    await logAudit({
+      user: req.user,
+      action: 'DOMAIN_MOVED_TO_RECYCLE_BIN',
+      entityType: 'domain',
+      entityId: id,
+      details: { name: rows[0].name },
+      req,
+    });
+    res.json({ message: 'Domain moved to Recycle Bin' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete domain' });
+  }
+}
+
+async function softDeleteBatch(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const rows = await query('SELECT id, name FROM batches WHERE id = ? AND deleted_at IS NULL', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Internship not found' });
+    await query('UPDATE batches SET deleted_at = NOW() WHERE id = ?', [id]);
+    await logAudit({
+      user: req.user,
+      action: 'INTERNSHIP_MOVED_TO_RECYCLE_BIN',
+      entityType: 'internship',
+      entityId: id,
+      details: { name: rows[0].name },
+      req,
+    });
+    res.json({ message: 'Internship moved to Recycle Bin' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete internship' });
+  }
+}
+
+async function softDeleteTeacher(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const rows = await query("SELECT id, name FROM users WHERE id = ? AND role = 'teacher' AND deleted_at IS NULL", [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Teacher not found' });
+    await query('UPDATE users SET deleted_at = NOW() WHERE id = ?', [id]);
+    await logAudit({
+      user: req.user,
+      action: 'TEACHER_MOVED_TO_RECYCLE_BIN',
+      entityType: 'teacher',
+      entityId: id,
+      details: { name: rows[0].name },
+      req,
+    });
+    res.json({ message: 'Teacher moved to Recycle Bin' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete teacher' });
   }
 }
 
@@ -920,18 +1015,22 @@ module.exports = {
   approveStudent,
   rejectStudent,
   updateStudent,
+  softDeleteStudent,
   listDomains,
   createDomain,
   updateDomain,
+  softDeleteDomain,
   listBatches,
   getBatchWorkspace,
   createBatch,
   updateBatch,
+  softDeleteBatch,
   moveStudentBatch,
   listTeachers,
   createTeacher,
   updateTeacherPermissions,
   toggleTeacherStatus,
+  softDeleteTeacher,
   listAnnouncements,
   createAnnouncement,
   deleteAnnouncement,

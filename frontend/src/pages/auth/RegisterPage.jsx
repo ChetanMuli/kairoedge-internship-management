@@ -222,7 +222,7 @@ export default function RegisterPage() {
               <p className="text-xl font-display font-extrabold text-[#0EC5F3]">
                 {openBatches.length}
               </p>
-              <p className="text-[11px] font-semibold text-blue-100">Open Batches</p>
+              <p className="text-[11px] font-semibold text-blue-100">Open Internships</p>
             </div>
           </div>
         </div>
@@ -264,11 +264,11 @@ export default function RegisterPage() {
               </div>
             ) : (
               <form onSubmit={handleRegister} className="space-y-6">
-                {/* Step 1: Open Batch */}
+                {/* Step 1: Open Internship */}
                 <div className="p-4 sm:p-5 rounded-2xl bg-[#EFF6FF]/80 border border-blue-200 space-y-2">
                   <label className="kairo-label text-[#0062E6] flex items-center gap-1.5 mb-1">
                     <FolderKanban className="w-4 h-4" />
-                    1. Select Open Batch (Registrations Currently Open)
+                    1. Select Open Internship Program (Registrations Open)
                   </label>
                   <select
                     className="kairo-input bg-white"
@@ -276,7 +276,7 @@ export default function RegisterPage() {
                     onChange={(e) => handleBatchSelect(e.target.value)}
                   >
                     <option value="">
-                      — Custom / General Track (Admin Will Assign Batch) —
+                      — Custom / General Track (Admin Will Assign Internship) —
                     </option>
                     {openBatches.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -286,7 +286,7 @@ export default function RegisterPage() {
                     ))}
                   </select>
                   <p className="text-[11px] text-[#475D7D]">
-                    Selecting an open batch automatically fills your internship track, duration, and
+                    Selecting an open internship automatically fills your track type, duration, and
                     technology domain.
                   </p>
                 </div>

@@ -302,6 +302,13 @@ const MIGRATIONS = [
   ['tasks', 'student_id', 'ALTER TABLE tasks ADD COLUMN student_id INT NULL'],
   ['attendance_sessions', 'is_active', 'ALTER TABLE attendance_sessions ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1'],
   ['task_submissions', 'screenshots_json', 'ALTER TABLE task_submissions ADD COLUMN screenshots_json TEXT NULL'],
+  ['users', 'deleted_at', 'ALTER TABLE users ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
+  ['batches', 'deleted_at', 'ALTER TABLE batches ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
+  ['domains', 'deleted_at', 'ALTER TABLE domains ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
+  ['tasks', 'deleted_at', 'ALTER TABLE tasks ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
+  ['announcements', 'deleted_at', 'ALTER TABLE announcements ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
+  ['letters', 'deleted_at', 'ALTER TABLE letters ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
+  ['support_queries', 'deleted_at', 'ALTER TABLE support_queries ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
 ];
 
 async function initSchema() {

@@ -64,7 +64,7 @@ async function listLettersRegister(req, res) {
       LEFT JOIN domains d ON d.id = sp.domain_id
       LEFT JOIN batches b ON b.id = sp.batch_id
       LEFT JOIN users g ON g.id = l.generated_by
-      WHERE 1=1
+      WHERE l.deleted_at IS NULL AND u.deleted_at IS NULL
     `;
     const params = [];
 
@@ -451,7 +451,7 @@ async function verifyLetterPublic(req, res) {
        LEFT JOIN domains d ON d.id = sp.domain_id
        LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
        LEFT JOIN batches b ON b.id = sp.batch_id
-       WHERE l.ref_no = ?`,
+       WHERE l.ref_no = ? AND l.deleted_at IS NULL AND u.deleted_at IS NULL`,
       [refNo]
     );
 
@@ -473,6 +473,26 @@ async function verifyLetterPublic(req, res) {
   }
 }
 
+async function softDeleteLetter(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const rows = await query('SELECT id, ref_no, type FROM letters WHERE id = ? AND deleted_at IS NULL', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Letter not found' });
+    await query('UPDATE letters SET deleted_at = NOW() WHERE id = ?', [id]);
+    await logAudit({
+      user: req.user,
+      action: 'LETTER_MOVED_TO_RECYCLE_BIN',
+      entityType: 'letter',
+      entityId: id,
+      details: rows[0],
+      req,
+    });
+    res.json({ message: 'Letter moved to Recycle Bin' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete letter' });
+  }
+}
+
 module.exports = {
   listLettersRegister,
   checkCompletionEligibility,
@@ -481,4 +501,5 @@ module.exports = {
   downloadSingleLetter,
   downloadBulkZip,
   verifyLetterPublic,
+  softDeleteLetter,
 };

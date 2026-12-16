@@ -15,7 +15,7 @@ async function listSupportQueries(req, res) {
       LEFT JOIN student_profiles sp ON sp.user_id = u.id
       LEFT JOIN batches b ON b.id = sp.batch_id
       LEFT JOIN users r ON r.id = sq.replied_by
-      WHERE 1=1
+      WHERE sq.deleted_at IS NULL
     `;
     const params = [];
 
@@ -137,6 +137,7 @@ async function listAnnouncementsForUser(req, res) {
         LEFT JOIN users u ON u.id = a.created_by
         LEFT JOIN batches b ON b.id = a.batch_id
         LEFT JOIN domains d ON d.id = a.domain_id
+        WHERE a.deleted_at IS NULL
         ORDER BY a.created_at DESC
       `);
       return res.json({ announcements: rows });
@@ -149,7 +150,7 @@ async function listAnnouncementsForUser(req, res) {
         LEFT JOIN users u ON u.id = a.created_by
         LEFT JOIN batches b ON b.id = a.batch_id
         LEFT JOIN domains d ON d.id = a.domain_id
-        WHERE a.target_role IN ('all', 'teacher')
+        WHERE a.deleted_at IS NULL AND a.target_role IN ('all', 'teacher')
         ORDER BY a.created_at DESC
       `);
       return res.json({ announcements: rows });
@@ -166,7 +167,7 @@ async function listAnnouncementsForUser(req, res) {
        LEFT JOIN users u ON u.id = a.created_by
        LEFT JOIN batches b ON b.id = a.batch_id
        LEFT JOIN domains d ON d.id = a.domain_id
-       WHERE a.target_role IN ('all', 'student')
+       WHERE a.deleted_at IS NULL AND a.target_role IN ('all', 'student')
          AND (a.internship_type IS NULL OR a.internship_type = 'all' OR a.internship_type = ?)
          AND (a.batch_id IS NULL OR a.batch_id = ?)
          AND (a.domain_id IS NULL OR a.domain_id = ?)
@@ -180,9 +181,34 @@ async function listAnnouncementsForUser(req, res) {
   }
 }
 
+async function softDeleteSupportQuery(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const rows = await query('SELECT * FROM support_queries WHERE id = ? AND deleted_at IS NULL', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Support query not found' });
+    const q = rows[0];
+    if (!['admin', 'super_admin'].includes(req.user.role) && q.user_id !== req.user.id) {
+      return res.status(403).json({ error: 'Not authorized to remove this query' });
+    }
+    await query('UPDATE support_queries SET deleted_at = NOW() WHERE id = ?', [id]);
+    await logAudit({
+      user: req.user,
+      action: 'SUPPORT_MOVED_TO_RECYCLE_BIN',
+      entityType: 'support',
+      entityId: id,
+      details: { subject: q.subject },
+      req,
+    });
+    res.json({ message: 'Query moved to Recycle Bin' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete query' });
+  }
+}
+
 module.exports = {
   listSupportQueries,
   createSupportQuery,
   replySupportQuery,
   listAnnouncementsForUser,
+  softDeleteSupportQuery,
 };

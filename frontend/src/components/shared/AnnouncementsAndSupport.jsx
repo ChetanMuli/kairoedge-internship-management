@@ -300,6 +300,16 @@ export function SupportQueriesSection() {
     }
   };
 
+  const handleDeleteQuery = async (id) => {
+    try {
+      await api.delete(`/support/${id}`);
+      toast.success('Query moved to Recycle Bin');
+      loadQueries();
+    } catch {
+      toast.error('Failed to delete query');
+    }
+  };
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -453,6 +463,14 @@ export function SupportQueriesSection() {
                         Reply / Update
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteQuery(q.id)}
+                      className="p-1.5 rounded-xl text-red-500 hover:bg-red-50"
+                      title="Move to Recycle Bin"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
 

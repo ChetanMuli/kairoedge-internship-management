@@ -534,6 +534,22 @@ export function AdminStudentsView({ globalSearch }) {
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await api.delete(`/admin/students/${s.id}`);
+                          toast.success(`${s.name} moved to Recycle Bin`);
+                          loadAll();
+                        } catch {
+                          toast.error('Failed to delete student');
+                        }
+                      }}
+                      className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                      title="Move to Recycle Bin"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -834,9 +850,9 @@ export function AdminBatchesView() {
     <div className="space-y-5">
       <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
-          <h2 className="text-lg font-display font-bold text-[#07152E]">Batch Management</h2>
+          <h2 className="text-lg font-display font-bold text-[#07152E]">Internships Management</h2>
           <p className="text-xs text-[#475D7D]">
-            Open any batch to view its students &amp; teaching calendar, or click Start Presenty directly
+            Open any internship to view its students &amp; teaching calendar, or click Start Presenty directly
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -863,7 +879,7 @@ export function AdminBatchesView() {
             }}
             className="kairo-btn-primary text-xs sm:text-sm"
           >
-            <Plus className="w-4 h-4" /> Create Batch
+            <Plus className="w-4 h-4" /> Create Internship
           </button>
         </div>
       </div>
@@ -944,6 +960,22 @@ export function AdminBatchesView() {
               >
                 Edit
               </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await api.delete(`/admin/batches/${b.id}`);
+                    toast.success(`${b.name} moved to Recycle Bin`);
+                    loadAll();
+                  } catch {
+                    toast.error('Failed to delete internship');
+                  }
+                }}
+                className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                title="Move Internship to Recycle Bin"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
             </div>
           </div>
         ))}
@@ -952,11 +984,11 @@ export function AdminBatchesView() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? `Edit Batch: ${editing.name}` : 'Create New Batch'}
+        title={editing ? `Edit Internship: ${editing.name}` : 'Create New Internship'}
       >
         <form onSubmit={handleSave} className="space-y-4">
           <div>
-            <label className="kairo-label">Batch Name / Code *</label>
+            <label className="kairo-label">Internship / Cohort Name *</label>
             <input
               type="text"
               required
@@ -1304,6 +1336,22 @@ export function AdminDomainsAndMentorsView() {
               >
                 {d.active ? 'Active' : 'Disabled'}
               </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await api.delete(`/admin/domains/${d.id}`);
+                    toast.success('Domain moved to Recycle Bin');
+                    loadAll();
+                  } catch {
+                    toast.error('Failed to delete domain');
+                  }
+                }}
+                className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 shrink-0"
+                title="Move Domain to Recycle Bin"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
             </div>
           ))}
         </div>
@@ -1440,6 +1488,22 @@ export function AdminDomainsAndMentorsView() {
                   className="kairo-btn-secondary text-xs py-1.5 px-3"
                 >
                   {t.status === 'active' ? 'Disable' : 'Enable'}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await api.delete(`/admin/teachers/${t.id}`);
+                      toast.success(`${t.name} moved to Recycle Bin`);
+                      loadAll();
+                    } catch {
+                      toast.error('Failed to delete teacher');
+                    }
+                  }}
+                  className="ml-auto p-1.5 rounded-xl bg-red-50 text-red-500 hover:bg-red-100"
+                  title="Move Teacher to Recycle Bin"
+                >
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -1947,7 +2011,8 @@ export function AdminLettersView() {
                 <th className="py-2.5 pr-4">Domain</th>
                 <th className="py-2.5 pr-4">Generated At</th>
                 <th className="py-2.5 pr-4">Student Download</th>
-                <th className="py-2.5">Downloads</th>
+                <th className="py-2.5 pr-4">Downloads</th>
+                <th className="py-2.5">Remove</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1973,7 +2038,25 @@ export function AdminLettersView() {
                       {l.assigned_to_student ? 'Assigned' : 'Hidden'}
                     </button>
                   </td>
-                  <td className="py-2.5 text-xs font-bold text-[#07152E]">{l.download_count}</td>
+                  <td className="py-2.5 pr-4 text-xs font-bold text-[#07152E]">{l.download_count}</td>
+                  <td className="py-2.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await api.delete(`/letters/${l.id}`);
+                          toast.success(`${l.ref_no} moved to Recycle Bin`);
+                          loadAll();
+                        } catch {
+                          toast.error('Failed to delete letter');
+                        }
+                      }}
+                      className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                      title="Move Letter to Recycle Bin"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

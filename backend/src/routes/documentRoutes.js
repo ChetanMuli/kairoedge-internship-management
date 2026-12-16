@@ -24,6 +24,7 @@ router.put(
   letterCtrl.toggleLetterAssignment
 );
 router.post('/letters/bulk-zip', authenticate, authorize('teacher', 'admin', 'super_admin'), letterCtrl.downloadBulkZip);
+router.delete('/letters/:id', authenticate, authorize('admin', 'super_admin'), letterCtrl.softDeleteLetter);
 router.get(
   '/letters/:studentId/:type',
   authenticate,

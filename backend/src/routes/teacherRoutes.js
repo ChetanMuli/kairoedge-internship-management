@@ -12,6 +12,7 @@ router.get('/batches', ctrl.getTeacherBatchesAndStudents);
 router.get('/batches/:id', ctrl.getTeacherBatchWorkspace);
 router.post('/batches', ctrl.createTeacherBatch);
 router.put('/batches/:id', ctrl.updateTeacherBatch);
+router.delete('/batches/:id', ctrl.softDeleteTeacherBatch);
 router.get('/students/:id', ctrl.getTeacherStudentDetail);
 router.get('/tasks', ctrl.getTeacherTasks);
 router.post('/tasks', taskUpload.single('attachment'), ctrl.createTask);

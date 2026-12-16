@@ -67,7 +67,7 @@ async function listOpsContext(req, res) {
       batches = await query(
         `SELECT b.*, d.name AS domain_name FROM batches b
          LEFT JOIN domains d ON d.id = b.domain_id
-         WHERE b.teacher_id = ? ORDER BY b.created_at DESC`,
+         WHERE b.teacher_id = ? AND b.deleted_at IS NULL ORDER BY b.created_at DESC`,
         [req.user.id]
       );
       students = await query(
@@ -75,7 +75,7 @@ async function listOpsContext(req, res) {
          FROM users u
          JOIN student_profiles sp ON sp.user_id = u.id
          JOIN batches b ON b.id = sp.batch_id
-         WHERE b.teacher_id = ? AND u.status IN ('approved','active','completed')
+         WHERE b.teacher_id = ? AND u.deleted_at IS NULL AND b.deleted_at IS NULL AND u.status IN ('approved','active','completed')
          ORDER BY u.name ASC`,
         [req.user.id]
       );
@@ -84,6 +84,7 @@ async function listOpsContext(req, res) {
         `SELECT b.*, d.name AS domain_name, u.name AS teacher_name FROM batches b
          LEFT JOIN domains d ON d.id = b.domain_id
          LEFT JOIN users u ON u.id = b.teacher_id
+         WHERE b.deleted_at IS NULL
          ORDER BY b.created_at DESC`
       );
       students = await query(
@@ -91,11 +92,11 @@ async function listOpsContext(req, res) {
          FROM users u
          JOIN student_profiles sp ON sp.user_id = u.id
          LEFT JOIN batches b ON b.id = sp.batch_id
-         WHERE u.role = 'student' AND u.status IN ('approved','active','completed')
+         WHERE u.role = 'student' AND u.deleted_at IS NULL AND u.status IN ('approved','active','completed')
          ORDER BY u.name ASC`
       );
     }
-    const domains = await query('SELECT id, name FROM domains WHERE active = 1 ORDER BY name ASC');
+    const domains = await query('SELECT id, name FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC');
     res.json({ batches, domains, students });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load operations context' });
@@ -116,7 +117,7 @@ async function listTasks(req, res) {
       LEFT JOIN domains d ON d.id = t.domain_id
       LEFT JOIN users s ON s.id = t.student_id
       LEFT JOIN users c ON c.id = t.created_by
-      WHERE 1=1
+      WHERE t.deleted_at IS NULL
     `;
     const params = [];
     if (req.user.role === 'teacher') {
@@ -212,21 +213,21 @@ async function createTask(req, res) {
 async function deleteTask(req, res) {
   try {
     const taskId = Number(req.params.taskId);
-    const rows = await query('SELECT * FROM tasks WHERE id = ?', [taskId]);
+    const rows = await query('SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL', [taskId]);
     if (!rows.length) return res.status(404).json({ error: 'Task not found' });
     if (req.user.role === 'teacher' && rows[0].created_by !== req.user.id) {
       return res.status(403).json({ error: 'You can only delete your own tasks' });
     }
-    await query('DELETE FROM tasks WHERE id = ?', [taskId]);
+    await query('UPDATE tasks SET deleted_at = NOW() WHERE id = ?', [taskId]);
     await logAudit({
       user: req.user,
-      action: 'TASK_DELETED',
+      action: 'TASK_MOVED_TO_RECYCLE_BIN',
       entityType: 'task',
       entityId: taskId,
       details: { title: rows[0].title },
       req,
     });
-    res.json({ message: 'Task deleted' });
+    res.json({ message: 'Task moved to Recycle Bin' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete task' });
   }
@@ -289,7 +290,7 @@ async function listPendingVerifications(req, res) {
       LEFT JOIN student_profiles sp ON sp.user_id = u.id
       LEFT JOIN batches b ON b.id = COALESCE(t.batch_id, sp.batch_id)
       LEFT JOIN domains d ON d.id = COALESCE(t.domain_id, sp.domain_id)
-      WHERE 1=1
+      WHERE t.deleted_at IS NULL
     `;
     const params = [];
     if (req.user.role === 'teacher') {
@@ -402,7 +403,7 @@ async function listAttendanceSessions(req, res) {
       JOIN batches b ON b.id = s.batch_id
       LEFT JOIN domains d ON d.id = b.domain_id
       LEFT JOIN users u ON u.id = s.teacher_id
-      WHERE 1=1
+      WHERE b.deleted_at IS NULL
     `;
     const params = [];
     if (req.user.role === 'teacher') {
@@ -596,6 +597,69 @@ async function overrideAttendance(req, res) {
   }
 }
 
+async function getBatchLiveState(req, res) {
+  try {
+    const batchId = Number(req.params.batchId);
+    const batches = await query(
+      `SELECT b.*, d.name AS domain_name, u.name AS teacher_name
+       FROM batches b
+       LEFT JOIN domains d ON d.id = b.domain_id
+       LEFT JOIN users u ON u.id = b.teacher_id
+       WHERE b.id = ? AND b.deleted_at IS NULL`,
+      [batchId]
+    );
+    if (!batches.length) return res.status(404).json({ error: 'Internship not found' });
+    const batch = batches[0];
+
+    if (req.user.role === 'teacher' && batch.teacher_id !== req.user.id) {
+      return res.status(403).json({ error: 'Not authorized for this internship' });
+    }
+
+    const activeRows = await query(
+      `SELECT *, (is_active = 1 AND NOW() BETWEEN open_from AND open_to) AS is_currently_live
+       FROM attendance_sessions
+       WHERE batch_id = ? AND is_active = 1 AND NOW() BETWEEN open_from AND open_to
+       ORDER BY created_at DESC LIMIT 1`,
+      [batchId]
+    );
+    const latestRows = await query(
+      `SELECT *, (is_active = 1 AND NOW() BETWEEN open_from AND open_to) AS is_currently_live
+       FROM attendance_sessions
+       WHERE batch_id = ?
+       ORDER BY created_at DESC LIMIT 1`,
+      [batchId]
+    );
+
+    const activeSession = activeRows[0] || null;
+    const latestSession = activeSession || (latestRows[0] && String(latestRows[0].session_date).slice(0, 10) === new Date().toISOString().slice(0, 10) ? latestRows[0] : latestRows[0] || null);
+    const trackSession = activeSession || latestSession;
+
+    const students = await query(
+      `SELECT u.id AS student_id, u.name, u.email, u.mobile, sp.college,
+              ar.status AS record_status, ar.marked_at
+       FROM users u
+       JOIN student_profiles sp ON sp.user_id = u.id
+       LEFT JOIN attendance_records ar ON ar.session_id = ? AND ar.student_id = u.id
+       WHERE sp.batch_id = ? AND u.role = 'student' AND u.deleted_at IS NULL AND u.status IN ('approved','active','completed')
+       ORDER BY u.name ASC`,
+      [trackSession ? trackSession.id : 0, batchId]
+    );
+
+    res.json({
+      batch,
+      activeSession,
+      latestSession,
+      students: students.map((st) => ({
+        ...st,
+        attendance_status: st.record_status || (activeSession ? 'Waiting' : 'Not Marked'),
+      })),
+    });
+  } catch (err) {
+    console.error('getBatchLiveState error:', err);
+    res.status(500).json({ error: 'Failed to load internship attendance state' });
+  }
+}
+
 module.exports = {
   listOpsContext,
   listTasks,
@@ -610,4 +674,5 @@ module.exports = {
   toggleAttendanceSession,
   getSessionRoster,
   overrideAttendance,
+  getBatchLiveState,
 };

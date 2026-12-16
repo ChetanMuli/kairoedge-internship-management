@@ -12,6 +12,8 @@ import {
   Image as ImageIcon,
   Plus,
   Power,
+  Radio,
+  RefreshCw,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -697,17 +699,30 @@ export function TasksAndVerifyView() {
 export function LiveAttendanceView() {
   const [sessions, setSessions] = useState([]);
   const [batches, setBatches] = useState([]);
+  const [selectedBatchId, setSelectedBatchId] = useState('');
+  const [liveState, setLiveState] = useState(null);
   const [loading, setLoading] = useState(true);
   const [rosterModal, setRosterModal] = useState(null);
   const [roster, setRoster] = useState([]);
+  const [lastSyncAt, setLastSyncAt] = useState('');
 
   const [form, setForm] = useState({
-    batch_id: '',
     topic: '',
     duration_mins: 10,
   });
 
-  const loadAll = async () => {
+  const loadBatchLive = async (bId) => {
+    if (!bId) return;
+    try {
+      const res = await api.get(`/ops/attendance/batch-live/${bId}`);
+      setLiveState(res.data);
+      setLastSyncAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    } catch {
+      // keep existing liveState silently on background poll
+    }
+  };
+
+  const loadAll = async (targetBatchId) => {
     try {
       const [sRes, cRes] = await Promise.all([
         api.get('/ops/attendance/sessions'),
@@ -716,11 +731,13 @@ export function LiveAttendanceView() {
       setSessions(sRes.data.sessions || []);
       const bList = cRes.data.batches || [];
       setBatches(bList);
-      if (bList.length && !form.batch_id) {
-        setForm((p) => ({ ...p, batch_id: String(bList[0].id) }));
+      const chosenId = targetBatchId || selectedBatchId || (bList[0] ? String(bList[0].id) : '');
+      if (chosenId) {
+        if (!selectedBatchId) setSelectedBatchId(chosenId);
+        await loadBatchLive(chosenId);
       }
     } catch {
-      toast.error('Failed to load attendance sessions');
+      toast.error('Failed to load attendance data');
     } finally {
       setLoading(false);
     }
@@ -730,13 +747,30 @@ export function LiveAttendanceView() {
     loadAll();
   }, []);
 
+  useEffect(() => {
+    if (!selectedBatchId) return undefined;
+    loadBatchLive(selectedBatchId);
+    const timer = setInterval(() => {
+      loadBatchLive(selectedBatchId);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [selectedBatchId]);
+
   const handleStartLive = async (e) => {
     e.preventDefault();
+    if (!selectedBatchId) {
+      toast.error('Please select an Internship first');
+      return;
+    }
     try {
-      const res = await api.post('/ops/attendance/sessions', form);
+      const res = await api.post('/ops/attendance/sessions', {
+        batch_id: selectedBatchId,
+        topic: form.topic,
+        duration_mins: form.duration_mins,
+      });
       toast.success(res.data.message);
       setForm((p) => ({ ...p, topic: '' }));
-      loadAll();
+      loadAll(selectedBatchId);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Could not start attendance');
     }
@@ -750,9 +784,23 @@ export function LiveAttendanceView() {
         duration_mins: 10,
       });
       toast.success(res.data.message);
-      loadAll();
+      loadAll(selectedBatchId);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Toggle failed');
+    }
+  };
+
+  const inlineOverrideStatus = async (sessionId, studentId, status) => {
+    try {
+      await api.put(`/ops/attendance/sessions/${sessionId}/override`, {
+        student_id: studentId,
+        status,
+      });
+      toast.success(`Marked ${status}`);
+      loadBatchLive(selectedBatchId);
+      loadAll(selectedBatchId);
+    } catch {
+      toast.error('Failed to update attendance');
     }
   };
 
@@ -774,7 +822,7 @@ export function LiveAttendanceView() {
       });
       toast.success(`Marked ${status}`);
       openRoster(rosterModal);
-      loadAll();
+      loadAll(selectedBatchId);
     } catch {
       toast.error('Failed to update attendance');
     }
@@ -782,82 +830,262 @@ export function LiveAttendanceView() {
 
   if (loading) return <LoadingSpinner />;
 
+  const activeSession = liveState?.activeSession;
+  const trackSession = activeSession || liveState?.latestSession;
+  const liveStudents = liveState?.students || [];
+  const presentCount = liveStudents.filter((st) => st.attendance_status === 'Present').length;
+
   return (
     <div className="space-y-6">
-      {/* Start Presenty Card: Fill what was taught first -> Starts 10-min live popup */}
-      <form onSubmit={handleStartLive} className="kairo-card p-6 space-y-4">
-        <div className="flex items-center justify-between gap-4">
+      {/* Step 1: Select Internship First */}
+      <div className="kairo-card p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#EFF6FF] text-[#0062E6] flex items-center justify-center">
+            <div className="w-11 h-11 rounded-2xl bg-[#EFF6FF] text-[#0062E6] flex items-center justify-center shrink-0">
               <CalendarCheck className="w-6 h-6" />
             </div>
             <div>
               <h2 className="text-lg font-display font-bold text-[#07152E]">
-                Start Live Attendance (10-Minute Window)
+                Live Internship Presenty Console
               </h2>
               <p className="text-xs text-[#475D7D]">
-                Step 1: Enter what was taught today • Step 2: Start Presenty (students immediately get a live check-in popup)
+                Step 1: Select an Internship to inspect enrolled students • Step 2: Turn Presenty ON to watch check-ins appear live
               </p>
             </div>
           </div>
-        </div>
 
-        <div className="grid sm:grid-cols-12 gap-3 items-end">
-          <div className="sm:col-span-3">
-            <label className="kairo-label">Select Batch *</label>
+          <div className="w-full sm:w-72">
+            <label className="kairo-label">Select Internship *</label>
             <select
-              required
               className="kairo-input"
-              value={form.batch_id}
-              onChange={(e) => setForm({ ...form, batch_id: e.target.value })}
+              value={selectedBatchId}
+              onChange={(e) => setSelectedBatchId(e.target.value)}
             >
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name} ({b.domain_name})
+                  {b.name} — {b.domain_name}
                 </option>
               ))}
             </select>
           </div>
-          <div className="sm:col-span-5">
-            <label className="kairo-label">What was taught today? (Topic / Summary) *</label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. JWT Authentication, MySQL Joins & React Hooks"
-              className="kairo-input"
-              value={form.topic}
-              onChange={(e) => setForm({ ...form, topic: e.target.value })}
-            />
+        </div>
+
+        {/* Quick Internship Switcher Pills */}
+        {batches.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {batches.map((b) => {
+              const selected = String(b.id) === String(selectedBatchId);
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setSelectedBatchId(String(b.id))}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all border ${
+                    selected
+                      ? 'text-white border-transparent shadow-kairo-btn'
+                      : 'bg-[#F4F8FD] text-[#07152E] border-blue-600/15 hover:bg-[#E8F2FC]'
+                  }`}
+                  style={
+                    selected
+                      ? { background: 'linear-gradient(135deg, #0EC5F3, #0062E6)' }
+                      : undefined
+                  }
+                >
+                  {b.name} <span className="opacity-80 font-normal">({b.domain_name})</span>
+                </button>
+              );
+            })}
           </div>
-          <div className="sm:col-span-2">
-            <label className="kairo-label">Window (Mins)</label>
-            <input
-              type="number"
-              min={1}
-              max={120}
-              className="kairo-input"
-              value={form.duration_mins}
-              onChange={(e) => setForm({ ...form, duration_mins: Number(e.target.value) })}
-            />
+        )}
+
+        {/* Step 2: Live Presenty Status / Starter for Selected Internship */}
+        {activeSession ? (
+          <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                Presenty LIVE NOW — {liveState?.batch?.name}
+              </div>
+              <p className="text-sm font-bold text-[#07152E]">
+                Topic: {activeSession.topic}
+              </p>
+              <p className="text-xs text-[#475D7D]">
+                Window ends at <span className="font-mono font-bold">{String(activeSession.open_to).slice(11, 16)}</span> • Present:{' '}
+                <strong className="text-emerald-700">
+                  {presentCount} / {liveStudents.length}
+                </strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleToggle(activeSession)}
+              className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm"
+            >
+              <Power className="w-4 h-4" /> Turn Presenty OFF
+            </button>
           </div>
-          <div className="sm:col-span-2">
-            <button type="submit" className="kairo-btn-primary w-full text-xs py-2.5">
-              <Power className="w-4 h-4" /> Start Presenty
+        ) : (
+          <form
+            onSubmit={handleStartLive}
+            className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 grid sm:grid-cols-12 gap-3 items-end"
+          >
+            <div className="sm:col-span-6">
+              <label className="kairo-label">
+                What was taught today for {liveState?.batch?.name || 'this Internship'}? *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. JWT Authentication, MySQL Joins & React Hooks"
+                className="kairo-input bg-white"
+                value={form.topic}
+                onChange={(e) => setForm({ ...form, topic: e.target.value })}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="kairo-label">Window (Mins)</label>
+              <input
+                type="number"
+                min={1}
+                max={120}
+                className="kairo-input bg-white"
+                value={form.duration_mins}
+                onChange={(e) => setForm({ ...form, duration_mins: Number(e.target.value) })}
+              />
+            </div>
+            <div className="sm:col-span-4 flex flex-wrap gap-2">
+              <button type="submit" className="kairo-btn-primary flex-1 text-xs py-2.5">
+                <Radio className="w-4 h-4" /> Start Presenty ON
+              </button>
+              {liveState?.latestSession && (
+                <button
+                  type="button"
+                  onClick={() => handleToggle(liveState.latestSession)}
+                  className="kairo-btn-secondary text-xs py-2.5 px-3"
+                  title="Re-open last session for 10 mins"
+                >
+                  Re-open Last (10m)
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </div>
+
+      {/* Step 3: Real-Time Enrolled Students Roster for Selected Internship */}
+      <div className="kairo-card p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h3 className="text-base font-display font-bold text-[#07152E] flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#0062E6]" />
+              Enrolled Interns — {liveState?.batch?.name || 'Select Internship'} ({liveStudents.length})
+            </h3>
+            <p className="text-xs text-[#475D7D] mt-0.5">
+              {trackSession
+                ? `Tracking Session (${String(trackSession.session_date).slice(0, 10)}): "${trackSession.topic}" • ${presentCount} Present`
+                : 'No attendance session started yet for this internship. Enter today’s topic above to turn Presenty ON.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              Live Sync {lastSyncAt ? `(${lastSyncAt})` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => loadBatchLive(selectedBatchId)}
+              className="kairo-btn-secondary text-xs py-1.5 px-3"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Refresh
             </button>
           </div>
         </div>
-      </form>
 
-      {/* Sessions List with ON/OFF Toggle */}
+        {liveStudents.length === 0 ? (
+          <EmptyState icon={Users} title="No approved/active students enrolled in this internship yet" />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                  <th className="py-3 pr-4">Intern Name</th>
+                  <th className="py-3 pr-4">College / Contact</th>
+                  <th className="py-3 pr-4">Live Status</th>
+                  <th className="py-3 pr-4">Marked Time</th>
+                  {trackSession && <th className="py-3">Quick Override</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {liveStudents.map((st) => (
+                  <tr key={st.student_id} className="hover:bg-[#F4F8FD]/70">
+                    <td className="py-3 pr-4">
+                      <p className="font-bold text-[#07152E]">{st.name}</p>
+                      <p className="text-xs text-[#475D7D]">{st.email}</p>
+                    </td>
+                    <td className="py-3 pr-4 text-xs text-[#475D7D]">
+                      <p className="font-medium text-[#07152E]">{st.college}</p>
+                      <p>{st.mobile}</p>
+                    </td>
+                    <td className="py-3 pr-4">
+                      {st.attendance_status === 'Present' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Present
+                        </span>
+                      ) : st.attendance_status === 'Leave' ? (
+                        <StatusBadge status="Leave" />
+                      ) : st.attendance_status === 'Waiting' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                          <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" /> Waiting Check-In
+                        </span>
+                      ) : (
+                        <StatusBadge status={st.attendance_status === 'Absent' ? 'Absent' : 'pending'} label={st.attendance_status} />
+                      )}
+                    </td>
+                    <td className="py-3 pr-4 text-xs font-mono text-[#475D7D]">
+                      {st.marked_at ? String(st.marked_at).slice(11, 19) : '—'}
+                    </td>
+                    {trackSession && (
+                      <td className="py-3">
+                        <div className="flex items-center gap-1.5">
+                          {['Present', 'Absent', 'Leave'].map((choice) => (
+                            <button
+                              key={choice}
+                              type="button"
+                              onClick={() => inlineOverrideStatus(trackSession.id, st.student_id, choice)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                                st.attendance_status === choice
+                                  ? choice === 'Present'
+                                    ? 'bg-emerald-600 text-white'
+                                    : choice === 'Leave'
+                                    ? 'bg-amber-500 text-white'
+                                    : 'bg-red-600 text-white'
+                                  : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-blue-50'
+                              }`}
+                            >
+                              {choice}
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Sessions History with ON/OFF Toggle */}
       <div className="kairo-card p-6 overflow-x-auto">
         <h3 className="text-base font-display font-bold text-[#07152E] mb-4">
-          Attendance Sessions &amp; ON/OFF Controls
+          All Attendance Sessions &amp; ON/OFF Controls
         </h3>
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
               <th className="py-3 pr-4">Date</th>
-              <th className="py-3 pr-4">Batch</th>
+              <th className="py-3 pr-4">Internship</th>
               <th className="py-3 pr-4">What Was Taught</th>
               <th className="py-3 pr-4">Present</th>
               <th className="py-3 pr-4">Live Toggle (ON / OFF)</th>

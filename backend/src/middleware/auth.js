@@ -15,7 +15,7 @@ async function authenticate(req, res, next) {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'kairoedge_ims_secret');
     const rows = await query(
-      'SELECT id, role, name, email, mobile, status, avatar_url FROM users WHERE id = ?',
+      'SELECT id, role, name, email, mobile, status, avatar_url FROM users WHERE id = ? AND deleted_at IS NULL',
       [decoded.id]
     );
     if (!rows.length) {

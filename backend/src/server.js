@@ -17,6 +17,7 @@ const superAdminRoutes = require('./routes/superAdminRoutes');
 const documentRoutes = require('./routes/documentRoutes');
 const supportRoutes = require('./routes/supportRoutes');
 const operationsRoutes = require('./routes/operationsRoutes');
+const recycleBinRoutes = require('./routes/recycleBinRoutes');
 
 const app = express();
 
@@ -55,6 +56,7 @@ app.use('/api/teacher', teacherRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/superadmin', superAdminRoutes);
 app.use('/api/ops', operationsRoutes);
+app.use('/api/recycle-bin', recycleBinRoutes);
 app.use('/api', documentRoutes);
 app.use('/api', supportRoutes);
 

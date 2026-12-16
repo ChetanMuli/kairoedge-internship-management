@@ -20,7 +20,7 @@ async function getTeacherDashboard(req, res) {
               (SELECT COUNT(*) FROM student_profiles sp WHERE sp.batch_id = b.id) AS student_count
        FROM batches b
        LEFT JOIN domains d ON d.id = b.domain_id
-       WHERE b.teacher_id = ?
+       WHERE b.teacher_id = ? AND b.deleted_at IS NULL
        ORDER BY b.created_at DESC`,
       [teacherId]
     );
@@ -117,12 +117,12 @@ async function getTeacherBatchesAndStudents(req, res) {
               (SELECT id FROM attendance_sessions s WHERE s.batch_id = b.id AND s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to ORDER BY s.created_at DESC LIMIT 1) AS live_session_id
        FROM batches b
        LEFT JOIN domains d ON d.id = b.domain_id
-       WHERE b.teacher_id = ?
+       WHERE b.teacher_id = ? AND b.deleted_at IS NULL
        ORDER BY b.created_at DESC`,
       [teacherId]
     );
 
-    const domains = await query('SELECT id, name FROM domains WHERE active = 1 ORDER BY name ASC');
+    const domains = await query('SELECT id, name FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC');
 
     let sql = `
       SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url,
@@ -138,7 +138,7 @@ async function getTeacherBatchesAndStudents(req, res) {
       JOIN student_profiles sp ON sp.user_id = u.id
       JOIN batches b ON b.id = sp.batch_id
       LEFT JOIN domains d ON d.id = sp.domain_id
-      WHERE b.teacher_id = ?
+      WHERE b.teacher_id = ? AND b.deleted_at IS NULL AND u.deleted_at IS NULL
     `;
     const params = [teacherId];
 
@@ -437,22 +437,22 @@ async function createTask(req, res) {
 async function deleteTask(req, res) {
   try {
     const taskId = Number(req.params.taskId);
-    const rows = await query('SELECT id, title FROM tasks WHERE id = ? AND created_by = ?', [
+    const rows = await query('SELECT id, title FROM tasks WHERE id = ? AND created_by = ? AND deleted_at IS NULL', [
       taskId,
       req.user.id,
     ]);
     if (!rows.length) return res.status(404).json({ error: 'Task not found' });
 
-    await query('DELETE FROM tasks WHERE id = ?', [taskId]);
+    await query('UPDATE tasks SET deleted_at = NOW() WHERE id = ?', [taskId]);
     await logAudit({
       user: req.user,
-      action: 'TASK_DELETED',
+      action: 'TASK_MOVED_TO_RECYCLE_BIN',
       entityType: 'task',
       entityId: taskId,
       details: { title: rows[0].title },
       req,
     });
-    res.json({ message: 'Task deleted' });
+    res.json({ message: 'Task moved to Recycle Bin' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete task' });
   }
@@ -793,12 +793,40 @@ async function evaluateDemo(req, res) {
   }
 }
 
+async function softDeleteTeacherBatch(req, res) {
+  try {
+    const perms = await getTeacherPerms(req.user.id);
+    if (!perms.can_create_batch) {
+      return res.status(403).json({ error: 'You do not have permission to delete internships' });
+    }
+    const batchId = Number(req.params.id);
+    const rows = await query('SELECT id, name FROM batches WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL', [
+      batchId,
+      req.user.id,
+    ]);
+    if (!rows.length) return res.status(404).json({ error: 'Internship not found' });
+    await query('UPDATE batches SET deleted_at = NOW() WHERE id = ?', [batchId]);
+    await logAudit({
+      user: req.user,
+      action: 'INTERNSHIP_MOVED_TO_RECYCLE_BIN',
+      entityType: 'internship',
+      entityId: batchId,
+      details: { name: rows[0].name },
+      req,
+    });
+    res.json({ message: 'Internship moved to Recycle Bin' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete internship' });
+  }
+}
+
 module.exports = {
   getTeacherDashboard,
   getTeacherBatchesAndStudents,
   getTeacherBatchWorkspace,
   createTeacherBatch,
   updateTeacherBatch,
+  softDeleteTeacherBatch,
   getTeacherStudentDetail,
   getTeacherTasks,
   createTask,

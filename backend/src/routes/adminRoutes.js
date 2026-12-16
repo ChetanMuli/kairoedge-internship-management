@@ -22,21 +22,25 @@ router.put(
   ]),
   ctrl.updateStudent
 );
+router.delete('/students/:id', ctrl.softDeleteStudent);
 
 router.get('/domains', ctrl.listDomains);
 router.post('/domains', ctrl.createDomain);
 router.put('/domains/:id', ctrl.updateDomain);
+router.delete('/domains/:id', ctrl.softDeleteDomain);
 
 router.get('/batches', ctrl.listBatches);
 router.get('/batches/:id', ctrl.getBatchWorkspace);
 router.post('/batches', ctrl.createBatch);
 router.put('/batches/:id', ctrl.updateBatch);
+router.delete('/batches/:id', ctrl.softDeleteBatch);
 router.post('/batches/move-student', ctrl.moveStudentBatch);
 
 router.get('/teachers', ctrl.listTeachers);
 router.post('/teachers', ctrl.createTeacher);
 router.put('/teachers/:id/permissions', ctrl.updateTeacherPermissions);
 router.put('/teachers/:id/status', ctrl.toggleTeacherStatus);
+router.delete('/teachers/:id', ctrl.softDeleteTeacher);
 
 router.get('/announcements', ctrl.listAnnouncements);
 router.post('/announcements', ctrl.createAnnouncement);

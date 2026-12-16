@@ -20,6 +20,7 @@ router.put('/submissions/:submissionId/review', ctrl.reviewSubmission);
 
 // Live 10-Min Attendance & Toggle
 router.get('/attendance/sessions', ctrl.listAttendanceSessions);
+router.get('/attendance/batch-live/:batchId', ctrl.getBatchLiveState);
 router.post('/attendance/sessions', ctrl.startLiveAttendance);
 router.put('/attendance/sessions/:sessionId/toggle', ctrl.toggleAttendanceSession);
 router.get('/attendance/sessions/:sessionId/roster', ctrl.getSessionRoster);

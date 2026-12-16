@@ -17,6 +17,7 @@ import {
   Megaphone,
   Save,
   ShieldCheck,
+  Trash2,
   Upload,
   UserPlus,
   Users,
@@ -25,6 +26,7 @@ import toast from 'react-hot-toast';
 import api, { downloadFile } from '../../api/client';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import ProfileView from '../../components/shared/ProfileView';
+import RecycleBinView from '../../components/shared/RecycleBinView';
 import { LiveAttendanceView, TasksAndVerifyView } from '../../components/shared/OpsViews';
 import {
   AnnouncementsSection,
@@ -48,7 +50,7 @@ const NAV_ITEMS = [
   { path: '/superadmin/audit', label: 'Audit Logs', icon: Activity },
   { path: '/superadmin/backups', label: 'Backup & Restore', icon: DatabaseBackup },
   { path: '/superadmin/students', label: 'Students', icon: Users },
-  { path: '/superadmin/batches', label: 'Batches', icon: FolderKanban },
+  { path: '/superadmin/batches', label: 'Internships', icon: FolderKanban },
   { path: '/superadmin/tasks', label: 'Tasks & Verify', icon: ClipboardList },
   { path: '/superadmin/attendance', label: 'Live Attendance', icon: CalendarCheck },
   { path: '/superadmin/domains', label: 'Domains & Mentors', icon: Layers },
@@ -56,6 +58,7 @@ const NAV_ITEMS = [
   { path: '/superadmin/reports', label: 'Reports Center', icon: FileSpreadsheet },
   { path: '/superadmin/announcements', label: 'Announcements', icon: Megaphone },
   { path: '/superadmin/support', label: 'Support Inbox', icon: LifeBuoy },
+  { path: '/superadmin/recycle-bin', label: 'Recycle Bin', icon: Trash2 },
 ];
 
 function CompanySettingsView() {
@@ -900,6 +903,7 @@ export default function SuperAdminPortal() {
         <Route path="reports" element={<AdminReportsView />} />
         <Route path="announcements" element={<AnnouncementsSection />} />
         <Route path="support" element={<SupportQueriesSection />} />
+        <Route path="recycle-bin" element={<RecycleBinView />} />
         <Route path="profile" element={<ProfileView />} />
       </Routes>
     </DashboardLayout>

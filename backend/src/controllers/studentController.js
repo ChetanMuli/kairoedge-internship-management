@@ -64,7 +64,7 @@ async function getStudentDashboard(req, res) {
 
     // Letters (only explicitly assigned to student)
     const letters = await query(
-      'SELECT id, type, ref_no, generated_at, download_count FROM letters WHERE student_id = ? AND assigned_to_student = 1 ORDER BY generated_at DESC',
+      'SELECT id, type, ref_no, generated_at, download_count FROM letters WHERE student_id = ? AND assigned_to_student = 1 AND deleted_at IS NULL ORDER BY generated_at DESC',
       [studentId]
     );
 
@@ -83,7 +83,7 @@ async function getStudentDashboard(req, res) {
       `SELECT a.*, u.name AS author_name
        FROM announcements a
        LEFT JOIN users u ON u.id = a.created_by
-       WHERE a.target_role IN ('all', 'student')
+       WHERE a.deleted_at IS NULL AND a.target_role IN ('all', 'student')
          AND (a.internship_type IS NULL OR a.internship_type = 'all' OR a.internship_type = ?)
          AND (a.batch_id IS NULL OR a.batch_id = ?)
          AND (a.domain_id IS NULL OR a.domain_id = ?)
@@ -134,7 +134,7 @@ async function getStudentTasksQuery(studentId, batchId, domainId) {
      LEFT JOIN domains d ON d.id = t.domain_id
      LEFT JOIN users u ON u.id = t.created_by
      LEFT JOIN task_submissions ts ON ts.task_id = t.id AND ts.student_id = ?
-     WHERE (t.student_id = ? OR t.batch_id = ? OR (t.batch_id IS NULL AND t.student_id IS NULL AND t.domain_id = ?))
+     WHERE t.deleted_at IS NULL AND (t.student_id = ? OR t.batch_id = ? OR (t.batch_id IS NULL AND t.student_id IS NULL AND t.domain_id = ?))
      ORDER BY t.deadline ASC`,
     [studentId, studentId, batchId || -1, domainId || -1]
   );
@@ -371,7 +371,7 @@ async function getStudentLetters(req, res) {
       `SELECT l.*, u.name AS generated_by_name
        FROM letters l
        LEFT JOIN users u ON u.id = l.generated_by
-       WHERE l.student_id = ? AND l.assigned_to_student = 1
+       WHERE l.student_id = ? AND l.assigned_to_student = 1 AND l.deleted_at IS NULL
        ORDER BY l.generated_at DESC`,
       [req.user.id]
     );

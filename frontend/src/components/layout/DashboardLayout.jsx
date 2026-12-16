@@ -105,7 +105,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
     );
   };
 
-  const SidebarContent = () => (
+  const sidebarBody = (
     <div className="flex flex-col h-full bg-white border-r border-blue-600/10">
       {/* Crisp Brand Logo Header */}
       <div className="px-5 pt-5 pb-4 border-b border-blue-600/10">
@@ -163,7 +163,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
     <div className="min-h-screen flex bg-[#F4F8FD] text-[#07152E]">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
-        <SidebarContent />
+        {sidebarBody}
       </aside>
 
       {/* Mobile Drawer */}
@@ -178,7 +178,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
             >
               <X className="w-5 h-5" />
             </button>
-            <SidebarContent />
+            {sidebarBody}
           </div>
         </div>
       )}
