@@ -506,7 +506,12 @@ async function getNotifications(req, res) {
 
 async function markNotificationsRead(req, res) {
   try {
-    await query('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [req.user.id]);
+    const id = req.body?.id ? Number(req.body.id) : null;
+    if (id) {
+      await query('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', [id, req.user.id]);
+    } else {
+      await query('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [req.user.id]);
+    }
     res.json({ message: 'Notifications marked as read' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update notifications' });

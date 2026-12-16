@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Briefcase,
+  Check,
+  ChevronDown,
   Crown,
   Download,
   Edit3,
@@ -11,6 +13,7 @@ import {
   Trash2,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import api, { downloadFile } from '../../api/client';
 import {
@@ -43,12 +46,33 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
   // Team Modal State (Step 1: Select Internship -> Pick Students -> Create Team)
   const [teamModalOpen, setTeamModalOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState(null);
+  const [stuDropdownOpen, setStuDropdownOpen] = useState(false);
+  const [stuSearch, setStuSearch] = useState('');
+  const stuDropRef = useRef(null);
   const [teamForm, setTeamForm] = useState({
     name: '',
     batch_id: '',
     description: '',
     members: [], // [{ student_id, role_title, is_leader }]
   });
+
+  useEffect(() => {
+    if (!stuDropdownOpen) return;
+    const onDoc = (e) => {
+      if (stuDropRef.current && !stuDropRef.current.contains(e.target)) {
+        setStuDropdownOpen(false);
+      }
+    };
+    const onEsc = (e) => {
+      if (e.key === 'Escape') setStuDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onEsc);
+    };
+  }, [stuDropdownOpen]);
 
   // Project Modal State (Step 2: Project Name + Select Internship -> Pick Team -> Assign)
   const [projectModalOpen, setProjectModalOpen] = useState(false);
@@ -718,72 +742,164 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
             />
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             <label className="kairo-label mb-0">
-              Select Students ({teamForm.members.length} selected — Student domains shown automatically)
+              Select Students ({teamForm.members.length} selected — Search &amp; pick from Internship)
             </label>
-            <div className="max-h-64 overflow-y-auto rounded-xl border border-blue-600/15 bg-[#F4F8FD]/70 p-2.5 space-y-2">
-              {!teamForm.batch_id ? (
-                <p className="text-xs text-[#475D7D] p-2">Select an Internship above to load its students.</p>
-              ) : studentsForTeamBatch.length === 0 ? (
-                <p className="text-xs text-[#475D7D] p-2">
-                  No approved/active students enrolled in this internship yet.
-                </p>
-              ) : (
-                studentsForTeamBatch.map((s) => {
-                  const memberEntry = teamForm.members.find((m) => m.student_id === s.id);
-                  const isChecked = Boolean(memberEntry);
+
+            {/* Searchable Multi-Select Student Dropdown */}
+            <div ref={stuDropRef} className="relative">
+              <button
+                type="button"
+                disabled={!teamForm.batch_id}
+                onClick={() => teamForm.batch_id && setStuDropdownOpen((p) => !p)}
+                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-sm text-left transition-all ${
+                  !teamForm.batch_id
+                    ? 'bg-slate-50 text-slate-400 border-blue-600/10 cursor-not-allowed'
+                    : stuDropdownOpen
+                    ? 'bg-white border-[#0062E6] ring-4 ring-blue-500/15'
+                    : 'bg-white border-blue-600/15 hover:border-blue-600/35'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0 truncate">
+                  <Users className="w-4 h-4 text-[#0062E6] shrink-0" />
+                  <span className="truncate font-medium text-[#07152E]">
+                    {!teamForm.batch_id
+                      ? 'Select an Internship above first...'
+                      : teamForm.members.length > 0
+                      ? `${teamForm.members.length} student(s) selected — click to add/remove`
+                      : `Choose students from this internship (${studentsForTeamBatch.length} available)...`}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#475D7D] shrink-0 transition-transform ${
+                    stuDropdownOpen ? 'rotate-180 text-[#0062E6]' : ''
+                  }`}
+                />
+              </button>
+
+              {stuDropdownOpen && teamForm.batch_id && (
+                <div className="absolute left-0 right-0 bottom-full mb-1.5 z-50 bg-white rounded-2xl border border-blue-600/15 shadow-[0_-14px_40px_-10px_rgba(7,21,46,0.22)] overflow-hidden">
+                  <div className="p-2.5 border-b border-blue-600/10 bg-[#F4F8FD]">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[#475D7D] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        autoFocus
+                        value={stuSearch}
+                        onChange={(e) => setStuSearch(e.target.value)}
+                        placeholder="Search student by name, domain, or college..."
+                        className="w-full bg-white border border-blue-600/15 rounded-lg pl-8 pr-3 py-1.5 text-xs text-[#07152E] outline-none focus:border-[#0062E6]"
+                      />
+                    </div>
+                  </div>
+                  <div className="max-h-56 overflow-y-auto overscroll-contain p-1.5 space-y-0.5">
+                    {(() => {
+                      const sq = stuSearch.trim().toLowerCase();
+                      const filtered = sq
+                        ? studentsForTeamBatch.filter(
+                            (s) =>
+                              s.name?.toLowerCase().includes(sq) ||
+                              (s.domain_name || s.preferred_domain_name || '').toLowerCase().includes(sq) ||
+                              (s.college || '').toLowerCase().includes(sq)
+                          )
+                        : studentsForTeamBatch;
+                      if (filtered.length === 0) {
+                        return (
+                          <p className="text-xs text-[#475D7D] text-center py-4">
+                            No matching students in this internship.
+                          </p>
+                        );
+                      }
+                      return filtered.map((s) => {
+                        const isChecked = teamForm.members.some((m) => m.student_id === s.id);
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => toggleTeamMember(s.id)}
+                            className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs transition-colors ${
+                              isChecked
+                                ? 'bg-[#EFF6FF] text-[#0062E6] font-semibold'
+                                : 'hover:bg-[#F4F8FD] text-[#07152E]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <span
+                                className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                                  isChecked
+                                    ? 'bg-[#0062E6] border-[#0062E6] text-white'
+                                    : 'bg-white border-slate-300'
+                                }`}
+                              >
+                                {isChecked && <Check className="w-3 h-3" />}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="font-bold truncate">{s.name}</p>
+                                <p className="text-[11px] text-[#475D7D] truncate">
+                                  {s.domain_name || s.preferred_domain_name || 'Domain Unset'}
+                                  {s.college ? ` • ${s.college}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Selected Members Editor Cards */}
+            {teamForm.members.length > 0 && (
+              <div className="max-h-52 overflow-y-auto overscroll-contain rounded-xl border border-blue-600/15 bg-[#F4F8FD]/70 p-2.5 space-y-2">
+                {teamForm.members.map((memberEntry) => {
+                  const s = students.find((x) => x.id === memberEntry.student_id);
+                  if (!s) return null;
                   return (
                     <div
                       key={s.id}
-                      className={`p-2.5 rounded-xl border flex flex-wrap items-center gap-2 transition-all ${
-                        isChecked
-                          ? 'bg-white border-[#0062E6]/40 shadow-sm'
-                          : 'bg-white/60 border-transparent'
-                      }`}
+                      className="p-2.5 rounded-xl border bg-white border-[#0062E6]/25 shadow-xs flex flex-wrap items-center gap-2"
                     >
-                      <label className="flex items-center gap-2 flex-1 min-w-[170px] cursor-pointer">
+                      <div className="flex-1 min-w-[150px]">
+                        <p className="text-xs font-bold text-[#07152E]">{s.name}</p>
+                        <p className="text-[11px] text-[#0062E6] font-semibold">
+                          {s.domain_name || s.preferred_domain_name || 'Domain Unset'}
+                        </p>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Optional role (e.g. Frontend)"
+                        className="kairo-input py-1.5 px-2.5 text-xs w-40"
+                        value={memberEntry.role_title || ''}
+                        onChange={(e) =>
+                          updateTeamMemberField(s.id, 'role_title', e.target.value)
+                        }
+                      />
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold cursor-pointer">
                         <input
                           type="checkbox"
-                          checked={isChecked}
-                          onChange={() => toggleTeamMember(s.id)}
+                          checked={Boolean(memberEntry.is_leader)}
+                          onChange={(e) =>
+                            updateTeamMemberField(s.id, 'is_leader', e.target.checked)
+                          }
                         />
-                        <div>
-                          <p className="text-xs font-bold text-[#07152E]">{s.name}</p>
-                          <p className="text-[11px] text-[#0062E6] font-semibold">
-                            {s.domain_name || s.preferred_domain_name || 'Domain Unset'}
-                          </p>
-                        </div>
+                        <Crown className="w-3.5 h-3.5" /> Leader
                       </label>
-
-                      {isChecked && (
-                        <>
-                          <input
-                            type="text"
-                            placeholder="Optional role (e.g. Frontend)"
-                            className="kairo-input py-1.5 px-2.5 text-xs w-44"
-                            value={memberEntry.role_title || ''}
-                            onChange={(e) =>
-                              updateTeamMemberField(s.id, 'role_title', e.target.value)
-                            }
-                          />
-                          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(memberEntry.is_leader)}
-                              onChange={(e) =>
-                                updateTeamMemberField(s.id, 'is_leader', e.target.checked)
-                              }
-                            />
-                            <Crown className="w-3.5 h-3.5" /> Team Leader
-                          </label>
-                        </>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleTeamMember(s.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50"
+                        title="Remove from team"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
                   );
-                })
-              )}
-            </div>
+                })}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

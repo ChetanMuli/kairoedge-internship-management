@@ -3,15 +3,18 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Award,
+  Building2,
   ChevronDown,
   Clock,
   Eye,
   EyeOff,
   FileCheck2,
+  Globe,
   GraduationCap,
   Lock,
   Mail,
   MapPin,
+  Phone,
   Shield,
   Sparkles,
   UserCheck,
@@ -85,12 +88,12 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen grid lg:grid-cols-12 bg-[#F4F8FD]">
-      {/* Left Executive Showcase (Proportional spacing, zero clipping at laptop & desktop heights) */}
+      {/* Left Executive Production Showcase */}
       <div
-        className="lg:col-span-6 relative overflow-hidden text-white p-6 sm:p-8 lg:px-10 lg:py-8 flex flex-col justify-between"
+        className="lg:col-span-6 relative overflow-hidden text-white p-6 sm:p-8 lg:px-11 lg:py-9 flex flex-col justify-between"
         style={{
           background:
-            'radial-gradient(560px 380px at 88% 12%, rgba(14, 197, 243, 0.3), transparent 65%), radial-gradient(460px 340px at 8% 92%, rgba(0, 98, 230, 0.42), transparent 62%), linear-gradient(155deg, #040D1F 0%, #081C42 52%, #0052CC 100%)',
+            'radial-gradient(600px 400px at 90% 10%, rgba(14, 197, 243, 0.28), transparent 65%), radial-gradient(480px 360px at 8% 92%, rgba(0, 98, 230, 0.45), transparent 62%), linear-gradient(155deg, #040D1F 0%, #081C42 52%, #0052CC 100%)',
         }}
       >
         <div
@@ -103,110 +106,127 @@ export default function LoginPage() {
         />
         <div className="pointer-events-none absolute -bottom-24 -right-24 w-72 h-72 rounded-full bg-[#0EC5F3]/15 blur-3xl" />
 
-        {/* Top Brand Emblem */}
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white p-1 shadow-xl ring-2 ring-cyan-400/25 shrink-0 flex items-center justify-center">
-            <img
-              src="/images/kairoedge-logo-circle.jpg"
-              alt="KairoEdge Technologies"
-              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl"
-            />
+        {/* Top Brand Emblem + Live Portal Indicator */}
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white p-1 shadow-xl ring-2 ring-cyan-400/25 shrink-0 flex items-center justify-center">
+              <img
+                src="/images/kairoedge-logo-circle.jpg"
+                alt="KairoEdge Technologies"
+                className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl"
+              />
+            </div>
+            <div>
+              <p className="font-display font-extrabold text-xl sm:text-2xl tracking-tight leading-none">
+                Kairo<span className="text-[#0EC5F3]">Edge</span>
+              </p>
+              <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.2em] text-blue-200/90 mt-1 font-semibold">
+                Technologies Private Limited
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="font-display font-extrabold text-xl sm:text-2xl tracking-tight leading-none">
-              Kairo<span className="text-[#0EC5F3]">Edge</span>
-            </p>
-            <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.2em] text-blue-200/90 mt-1 font-semibold">
-              Technologies Private Limited
-            </p>
-          </div>
+
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-300/30 text-[11px] font-bold text-emerald-200 shrink-0">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            Portal Live
+          </span>
         </div>
 
-        {/* Center Hero Statement & Compact Pillars */}
-        <div className="relative z-10 my-6 lg:my-auto py-2 space-y-5 max-w-lg">
+        {/* Center Hero Statement & Production Pillars */}
+        <div className="relative z-10 my-5 lg:my-auto py-2 space-y-5 max-w-xl">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-400/15 border border-cyan-300/25 text-[11px] font-bold tracking-wider text-cyan-200 mb-3">
               <Sparkles className="w-3.5 h-3.5 text-[#0EC5F3]" />
-              INTERNSHIP MANAGEMENT PLATFORM
+              INTERNSHIP &amp; TALENT OPERATIONS SUITE
             </div>
 
-            <h1 className="text-2xl sm:text-3xl lg:text-[36px] font-display font-extrabold leading-[1.12] tracking-tight">
+            <h1 className="text-2xl sm:text-3xl lg:text-[38px] font-display font-extrabold leading-[1.12] tracking-tight">
               Your Business,{' '}
               <span className="bg-gradient-to-r from-[#0EC5F3] via-[#38BDF8] to-[#93C5FD] bg-clip-text text-transparent">
                 Our Technology
               </span>
             </h1>
 
-            <p className="text-xs sm:text-sm text-blue-100/85 mt-2.5 leading-relaxed">
-              Unified workspace for KairoEdge OJT &amp; College Internship programs across Pune &amp;
-              Ahilyanagar — live attendance, daily topic calendars, mentor review, and official letters.
+            <p className="text-xs sm:text-sm text-blue-100/90 mt-3 leading-relaxed">
+              The official KairoEdge workspace powering real-time OJT &amp; College Internships —
+              connecting engineering mentors, academic colleges, project teams, attendance, and
+              authenticated certification under one unified portal.
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            {[
-              { val: '12+', lbl: 'Tech Domains' },
-              { val: '10 Min', lbl: 'Live Presenty' },
-              { val: 'QR', lbl: 'Official Letters' },
-            ].map((stat) => (
-              <div
-                key={stat.lbl}
-                className="rounded-xl bg-white/[0.08] border border-white/15 py-2.5 px-2 text-center backdrop-blur-sm"
-              >
-                <p className="text-base sm:text-lg font-display font-extrabold text-[#0EC5F3]">
-                  {stat.val}
-                </p>
-                <p className="text-[10px] sm:text-[11px] font-semibold text-blue-100/80">
-                  {stat.lbl}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          <div className="hidden sm:grid gap-2">
+          {/* Enterprise Capability Cards */}
+          <div className="grid sm:grid-cols-2 gap-2.5">
             {[
               {
                 icon: Clock,
-                title: 'Topic-Synced Classroom Attendance',
-                desc: 'Live 10-minute check-in synced directly with daily taught topics.',
+                title: 'Live Presenty & Daily Topics',
+                desc: 'Online & in-office attendance windows logged directly with taught topics.',
               },
               {
-                icon: FileCheck2,
-                title: 'Mentor Task Verification',
-                desc: 'Direct review of intern screenshots, PDFs, and project archives.',
+                icon: Users,
+                title: 'Project Teams & Mentorship',
+                desc: 'Structured squads with Team Leaders, role tracking & task deliverables.',
+              },
+              {
+                icon: Building2,
+                title: '100+ College Collaborations',
+                desc: 'Seamless onboarding across Pune, Ahilyanagar & partner universities.',
               },
               {
                 icon: Award,
-                title: 'Official KairoEdge Letterhead',
-                desc: 'Offer, Joining & Completion PDFs with QR verification.',
+                title: 'QR-Verified Official Letters',
+                desc: 'Offer, Joining & Completion PDFs issued on signed KairoEdge letterhead.',
               },
             ].map((item) => {
               const Icon = item.icon;
               return (
                 <div
                   key={item.title}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white/[0.06] border border-white/10"
+                  className="p-3 rounded-2xl bg-white/[0.07] border border-white/15 backdrop-blur-xs flex items-start gap-2.5"
                 >
-                  <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#0EC5F3] to-[#0062E6] flex items-center justify-center shrink-0">
-                    <Icon className="w-3.5 h-3.5 text-white" />
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#0EC5F3] to-[#0062E6] flex items-center justify-center shrink-0 shadow-sm">
+                    <Icon className="w-4 h-4 text-white" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-white leading-tight">{item.title}</p>
-                    <p className="text-[11px] text-blue-100/75 truncate mt-0.5">{item.desc}</p>
+                    <p className="text-xs font-bold text-white leading-snug">{item.title}</p>
+                    <p className="text-[11px] text-blue-100/80 leading-snug mt-0.5">{item.desc}</p>
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {/* Office & Trust Strip */}
+          <div className="rounded-2xl bg-white/[0.06] border border-white/15 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-blue-100">
+              <FileCheck2 className="w-4 h-4 text-[#0EC5F3] shrink-0" />
+              <span>Role-based access for Students, Mentors &amp; Administration</span>
+            </div>
+            <a
+              href="https://kairoedge.com"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-bold text-[#0EC5F3] hover:underline"
+            >
+              <Globe className="w-3.5 h-3.5" /> kairoedge.com
+            </a>
+          </div>
         </div>
 
-        {/* Footer Address */}
-        <div className="relative z-10 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-200/85">
+        {/* Clean Company Contact Footer */}
+        <div className="relative z-10 pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-100/85">
           <span className="flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-[#0EC5F3]" />
-            Pashan Sus-road, Pune 411021 • Ahilyanagar Branch
+            <MapPin className="w-3.5 h-3.5 text-[#0EC5F3] shrink-0" />
+            Swami Samarth Society, F-14, Sai Chowk, Pashan Sus-road, Pune 411021
           </span>
-          <span className="font-semibold text-white">info@kairoedge.com</span>
+          <div className="flex items-center gap-3 font-semibold text-white">
+            <span className="inline-flex items-center gap-1">
+              <Phone className="w-3 h-3 text-[#0EC5F3]" /> +91 7083642355
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Mail className="w-3 h-3 text-[#0EC5F3]" /> info@kairoedge.com
+            </span>
+          </div>
         </div>
       </div>
 

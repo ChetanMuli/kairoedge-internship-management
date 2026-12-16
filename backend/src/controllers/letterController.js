@@ -266,12 +266,14 @@ async function downloadSingleLetter(req, res) {
       }
     }
 
+    const isPreview = req.query.preview === '1';
+
     const { letterRecord, student, settings } = await ensureLetterRecord({
       studentId,
       type,
       generatedBy: req.user.id,
       assignToStudent: true,
-      incrementDownload: true,
+      incrementDownload: !isPreview,
     });
 
     const templates = await getLetterTemplates();
@@ -318,7 +320,10 @@ async function downloadSingleLetter(req, res) {
       verifyBaseUrl: resolveVerifyBaseUrl(req),
     });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${baseName}.pdf"`);
+    res.setHeader(
+      'Content-Disposition',
+      `${isPreview ? 'inline' : 'attachment'}; filename="${baseName}.pdf"`
+    );
     return res.send(pdfBuf);
   } catch (err) {
     console.error('downloadSingleLetter error:', err);

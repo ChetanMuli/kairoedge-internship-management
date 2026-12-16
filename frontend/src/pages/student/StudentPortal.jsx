@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Clock,
   Download,
+  Eye,
   FileArchive,
   FileText,
   Globe,
@@ -21,8 +22,9 @@ import {
   User,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api, { downloadFile } from '../../api/client';
+import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
 import DashboardLayout from '../../components/layout/DashboardLayout';
+import LetterPreviewModal from '../../components/shared/LetterPreviewModal';
 import ProfileView from '../../components/shared/ProfileView';
 import ProjectsView from '../../components/shared/ProjectsView';
 import {
@@ -728,6 +730,7 @@ function StudentAttendanceView() {
 function StudentLettersView({ studentId }) {
   const [letters, setLetters] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [preview, setPreview] = useState({ open: false, title: '', url: '', loading: false, error: '', type: '' });
 
   useEffect(() => {
     api
@@ -743,6 +746,27 @@ function StudentLettersView({ studentId }) {
     offer: 'Offer Letter',
     joining: 'Joining Letter',
     completion: 'Completion Certificate',
+  };
+
+  const openViewLetter = async (l) => {
+    setPreview({
+      open: true,
+      title: `${titleByType[l.type] || 'Official Letter'} (${l.ref_no})`,
+      url: '',
+      loading: true,
+      error: '',
+      type: l.type,
+    });
+    try {
+      const url = await fetchPdfBlobUrl(`/letters/${studentId}/${l.type}?format=pdf&preview=1`);
+      setPreview((p) => ({ ...p, url, loading: false }));
+    } catch (err) {
+      setPreview((p) => ({
+        ...p,
+        loading: false,
+        error: err.response?.data?.error || 'Could not load letter preview',
+      }));
+    }
   };
 
   return (
@@ -772,21 +796,40 @@ function StudentLettersView({ studentId }) {
                 <p className="text-xs text-[#475D7D] mt-3">Issued: {l.generated_at}</p>
                 <p className="text-xs text-[#475D7D]">Issued by: {l.generated_by_name || 'Admin'}</p>
               </div>
-              <div className="pt-1">
+              <div className="pt-1 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => openViewLetter(l)}
+                  className="kairo-btn-secondary flex-1 text-xs py-2.5"
+                >
+                  <Eye className="w-3.5 h-3.5 text-[#0062E6]" /> View
+                </button>
                 <button
                   type="button"
                   onClick={() =>
                     downloadFile(`/letters/${studentId}/${l.type}?format=pdf`, `${titleByType[l.type]}.pdf`)
                   }
-                  className="kairo-btn-primary w-full text-xs py-2.5"
+                  className="kairo-btn-primary flex-1 text-xs py-2.5"
                 >
-                  <Download className="w-3.5 h-3.5" /> Download PDF
+                  <Download className="w-3.5 h-3.5" /> Download
                 </button>
               </div>
             </div>
           ))}
         </div>
       )}
+
+      <LetterPreviewModal
+        open={preview.open}
+        title={preview.title}
+        previewUrl={preview.url}
+        loading={preview.loading}
+        error={preview.error}
+        onClose={() => setPreview((p) => ({ ...p, open: false, url: '' }))}
+        onDownload={() =>
+          downloadFile(`/letters/${studentId}/${preview.type}?format=pdf`, `${titleByType[preview.type] || 'Letter'}.pdf`)
+        }
+      />
     </div>
   );
 }

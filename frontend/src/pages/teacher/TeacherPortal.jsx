@@ -21,9 +21,10 @@ import {
   Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api, { downloadFile } from '../../api/client';
+import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import BatchWorkspaceModal from '../../components/shared/BatchWorkspaceModal';
+import LetterPreviewModal from '../../components/shared/LetterPreviewModal';
 import ProfileView from '../../components/shared/ProfileView';
 import ProjectsView from '../../components/shared/ProjectsView';
 import RecycleBinView from '../../components/shared/RecycleBinView';
@@ -815,6 +816,30 @@ function TeacherLettersView() {
   const [filterBatch, setFilterBatch] = useState('');
   const [letterType, setLetterType] = useState('offer');
   const [loading, setLoading] = useState(true);
+  const [preview, setPreview] = useState({ open: false, title: '', url: '', loading: false, error: '', studentId: null, type: '' });
+
+  const openViewLetter = async (studentId, lType, studentName) => {
+    const labelMap = { offer: 'Offer Letter', joining: 'Joining Letter', completion: 'Completion Certificate' };
+    setPreview({
+      open: true,
+      title: `${labelMap[lType] || 'Official Letter'} — ${studentName || ''}`,
+      url: '',
+      loading: true,
+      error: '',
+      studentId,
+      type: lType,
+    });
+    try {
+      const url = await fetchPdfBlobUrl(`/letters/${studentId}/${lType}?format=pdf&preview=1`);
+      setPreview((p) => ({ ...p, url, loading: false }));
+    } catch (err) {
+      setPreview((p) => ({
+        ...p,
+        loading: false,
+        error: err.response?.data?.error || 'Could not load letter preview',
+      }));
+    }
+  };
 
   const loadAll = async () => {
     try {
@@ -956,6 +981,13 @@ function TeacherLettersView() {
                       </button>
                       <button
                         type="button"
+                        onClick={() => openViewLetter(s.id, letterType, s.name)}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-blue-600/20 text-[#07152E] hover:text-[#0062E6] text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3 h-3" /> View
+                      </button>
+                      <button
+                        type="button"
                         onClick={() =>
                           downloadFile(`/letters/${s.id}/${letterType}?format=pdf`, `${s.name}_${letterType}.pdf`)
                         }
@@ -988,7 +1020,8 @@ function TeacherLettersView() {
               <th className="py-2 pr-4">Ref No.</th>
               <th className="py-2 pr-4">Student</th>
               <th className="py-2 pr-4">Type</th>
-              <th className="py-2">Student Access</th>
+              <th className="py-2 pr-4">Student Access</th>
+              <th className="py-2">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -999,7 +1032,7 @@ function TeacherLettersView() {
                 <td className="py-2.5 pr-4">
                   <StatusBadge status={l.type} />
                 </td>
-                <td className="py-2.5">
+                <td className="py-2.5 pr-4">
                   <span
                     className={`font-bold px-2 py-0.5 rounded-full ${
                       l.assigned_to_student ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
@@ -1007,6 +1040,26 @@ function TeacherLettersView() {
                   >
                     {l.assigned_to_student ? 'Assigned' : 'Hidden'}
                   </span>
+                </td>
+                <td className="py-2.5">
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openViewLetter(l.student_id, l.type, l.student_name)}
+                      className="px-2 py-1 rounded-lg bg-white border border-blue-600/20 text-[#07152E] font-bold inline-flex items-center gap-1"
+                    >
+                      <Eye className="w-3 h-3" /> View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadFile(`/letters/${l.student_id}/${l.type}?format=pdf`, `${l.student_name}_${l.type}.pdf`)
+                      }
+                      className="px-2 py-1 rounded-lg bg-[#EFF6FF] text-[#0062E6] font-bold inline-flex items-center gap-1"
+                    >
+                      <Download className="w-3 h-3" /> PDF
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -1021,6 +1074,18 @@ function TeacherLettersView() {
           onPageSizeChange={regPag.setPageSize}
         />
       </div>
+
+      <LetterPreviewModal
+        open={preview.open}
+        title={preview.title}
+        previewUrl={preview.url}
+        loading={preview.loading}
+        error={preview.error}
+        onClose={() => setPreview((p) => ({ ...p, open: false, url: '' }))}
+        onDownload={() =>
+          downloadFile(`/letters/${preview.studentId}/${preview.type}?format=pdf`, `${preview.title || 'Letter'}.pdf`)
+        }
+      />
     </div>
   );
 }

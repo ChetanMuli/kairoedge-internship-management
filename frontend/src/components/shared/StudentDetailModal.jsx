@@ -5,19 +5,47 @@ import {
   ClipboardList,
   Download,
   ExternalLink,
+  Eye,
   FileBadge2,
+  GraduationCap,
   Mail,
   Phone,
   Upload,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api, { downloadFile } from '../../api/client';
+import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
+import LetterPreviewModal from './LetterPreviewModal';
 import { LoadingSpinner, Modal, StatusBadge } from '../ui/Components';
 
 export default function StudentDetailModal({ studentId, mode = 'admin', onClose, onUpdated }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [letterPreview, setLetterPreview] = useState({ open: false, title: '', subtitle: '', url: '', loading: false, error: '', studentId: null, type: '' });
+
+  const openLetterPreview = async (lType, refNo) => {
+    const labelMap = { offer: 'Offer Letter', joining: 'Joining Letter', completion: 'Completion Certificate' };
+    setLetterPreview({
+      open: true,
+      title: `${labelMap[lType] || 'Official Letter'} — ${refNo}`,
+      subtitle: `${data?.student?.name || ''} • ${data?.student?.domain_name || ''}`,
+      url: '',
+      loading: true,
+      error: '',
+      studentId: data.student.id,
+      type: lType,
+    });
+    try {
+      const url = await fetchPdfBlobUrl(`/letters/${data.student.id}/${lType}?format=pdf&preview=1`);
+      setLetterPreview((p) => ({ ...p, url, loading: false }));
+    } catch (err) {
+      setLetterPreview((p) => ({
+        ...p,
+        loading: false,
+        error: err.response?.data?.error || 'Could not load letter preview',
+      }));
+    }
+  };
 
   const loadDetail = async () => {
     if (!studentId) return;
@@ -68,62 +96,74 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
       {loading || !data ? (
         <LoadingSpinner label="Loading student record..." />
       ) : (
-        <div className="space-y-6">
-          {/* Header Profile Card */}
-          <div className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              {data.student.passport_photo_path || data.student.avatar_url ? (
-                <img
-                  src={data.student.passport_photo_path || data.student.avatar_url}
-                  alt={data.student.name}
-                  className="w-16 h-16 rounded-2xl object-cover border border-blue-600/20 bg-white"
-                />
-              ) : (
-                <div
-                  className="w-16 h-16 rounded-2xl text-white font-display font-bold text-2xl flex items-center justify-center shrink-0"
-                  style={{ background: 'linear-gradient(135deg, #00B4D8, #0062E6)' }}
-                >
-                  {data.student.name?.charAt(0)?.toUpperCase()}
+        <div className="space-y-5">
+          {/* Section 1: Personal & Contact Profile */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#F4F8FD] to-white border border-blue-600/15 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                {data.student.passport_photo_path || data.student.avatar_url ? (
+                  <img
+                    src={data.student.passport_photo_path || data.student.avatar_url}
+                    alt={data.student.name}
+                    className="w-16 h-16 rounded-2xl object-cover border border-blue-600/20 bg-white shadow-xs"
+                  />
+                ) : (
+                  <div
+                    className="w-16 h-16 rounded-2xl text-white font-display font-bold text-2xl flex items-center justify-center shrink-0 shadow-sm"
+                    style={{ background: 'linear-gradient(135deg, #00B4D8, #0062E6)' }}
+                  >
+                    {data.student.name?.charAt(0)?.toUpperCase()}
+                  </div>
+                )}
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-lg font-display font-bold text-[#07152E]">{data.student.name}</h4>
+                    <StatusBadge status={data.student.status} />
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-xs text-[#475D7D] mt-1">
+                    <span className="inline-flex items-center gap-1">
+                      <Mail className="w-3.5 h-3.5 text-[#0062E6]" /> {data.student.email}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="w-3.5 h-3.5 text-[#0062E6]" /> {data.student.mobile}
+                    </span>
+                  </div>
                 </div>
-              )}
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="text-lg font-display font-bold text-[#07152E]">{data.student.name}</h4>
-                  <StatusBadge status={data.student.status} />
-                </div>
-                <div className="flex flex-wrap gap-3 text-xs text-[#475D7D] mt-1">
-                  <span className="inline-flex items-center gap-1">
-                    <Mail className="w-3.5 h-3.5 text-[#0062E6]" /> {data.student.email}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Phone className="w-3.5 h-3.5 text-[#0062E6]" /> {data.student.mobile}
-                  </span>
-                </div>
+              </div>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-blue-600/15 text-xs">
+                <GraduationCap className="w-4 h-4 text-[#0062E6] shrink-0" />
+                <span className="font-semibold text-[#07152E]">
+                  {data.student.course} ({data.student.year})
+                </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs">
-              <div>
-                <span className="text-[#475D7D]">Program:</span>{' '}
-                <strong className="text-[#07152E]">
-                  {data.student.internship_type} ({data.student.duration_label || `${data.student.duration_months}M`})
-                </strong>
+            {/* Section 2: Academic & Internship Allocation */}
+            <div className="pt-3 border-t border-blue-600/10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
+                <p className="text-[10px] font-bold uppercase text-[#475D7D]">College</p>
+                <p className="font-semibold text-[#07152E] mt-0.5 truncate" title={data.student.college}>
+                  {data.student.college || '—'}
+                </p>
               </div>
-              <div>
-                <span className="text-[#475D7D]">Domain:</span>{' '}
-                <strong className="text-[#0062E6]">{data.student.domain_name || data.student.preferred_domain_name}</strong>
+              <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
+                <p className="text-[10px] font-bold uppercase text-[#475D7D]">Program &amp; Duration</p>
+                <p className="font-semibold text-[#07152E] mt-0.5">
+                  {data.student.internship_type} • {data.student.duration_label || `${data.student.duration_months}M`}
+                </p>
               </div>
-              <div>
-                <span className="text-[#475D7D]">Batch:</span>{' '}
-                <strong className="text-[#07152E]">
-                  {data.student.batch_name || (data.student.requested_batch_name ? `Requested: ${data.student.requested_batch_name}` : 'Unassigned')}
-                </strong>
+              <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
+                <p className="text-[10px] font-bold uppercase text-[#475D7D]">Domain</p>
+                <p className="font-bold text-[#0062E6] mt-0.5 truncate">
+                  {data.student.domain_name || data.student.preferred_domain_name || '—'}
+                </p>
               </div>
-              <div>
-                <span className="text-[#475D7D]">Dates:</span>{' '}
-                <strong className="text-[#07152E]">
-                  {data.student.start_date || '—'} → {data.student.end_date || '—'}
-                </strong>
+              <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
+                <p className="text-[10px] font-bold uppercase text-[#475D7D]">Internship &amp; Dates</p>
+                <p className="font-semibold text-[#07152E] mt-0.5 truncate">
+                  {data.student.batch_name || 'Unassigned'}
+                  {data.student.start_date ? ` (${data.student.start_date})` : ''}
+                </p>
               </div>
             </div>
           </div>
@@ -217,9 +257,7 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
                   data.submissions.map((s, i) => (
                     <div key={i} className="flex justify-between gap-2">
                       <span className="truncate text-[#07152E] font-medium">{s.title}</span>
-                      <span className="font-bold text-[#0062E6] shrink-0">
-                        {s.marks !== null ? `${s.marks}/${s.max_marks}` : s.status}
-                      </span>
+                      <StatusBadge status={s.status} />
                     </div>
                   ))
                 )}
@@ -235,19 +273,28 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
                   <p className="text-[#475D7D]">No letters generated yet.</p>
                 ) : (
                   data.letters.map((l) => (
-                    <div key={l.id} className="flex items-center justify-between py-1 border-b border-blue-600/10 last:border-0">
-                      <span className="font-mono font-bold text-[#0062E6] flex items-center gap-1">
-                        <Award className="w-3.5 h-3.5" /> {l.ref_no} ({l.type})
+                    <div key={l.id} className="flex items-center justify-between gap-2 py-1.5 border-b border-blue-600/10 last:border-0">
+                      <span className="font-mono font-bold text-[#0062E6] flex items-center gap-1 truncate">
+                        <Award className="w-3.5 h-3.5 shrink-0" /> {l.ref_no} ({l.type})
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadFile(`/letters/${data.student.id}/${l.type}?format=pdf`, `${l.ref_no}.pdf`)
-                        }
-                        className="text-[#0062E6] font-bold hover:underline inline-flex items-center gap-1"
-                      >
-                        <Download className="w-3 h-3" /> PDF
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openLetterPreview(l.type, l.ref_no)}
+                          className="text-[#07152E] font-bold hover:text-[#0062E6] inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3 h-3" /> View
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadFile(`/letters/${data.student.id}/${l.type}?format=pdf`, `${l.ref_no}.pdf`)
+                          }
+                          className="text-[#0062E6] font-bold hover:underline inline-flex items-center gap-1"
+                        >
+                          <Download className="w-3 h-3" /> PDF
+                        </button>
+                      </div>
                     </div>
                   ))
                 )}
@@ -294,6 +341,22 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
           </div>
         </div>
       )}
+
+      <LetterPreviewModal
+        open={letterPreview.open}
+        title={letterPreview.title}
+        subtitle={letterPreview.subtitle}
+        previewUrl={letterPreview.url}
+        loading={letterPreview.loading}
+        error={letterPreview.error}
+        onClose={() => setLetterPreview((p) => ({ ...p, open: false, url: '' }))}
+        onDownload={() =>
+          downloadFile(
+            `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf`,
+            `${letterPreview.title || 'KairoEdge_Letter'}.pdf`
+          )
+        }
+      />
     </Modal>
   );
 }

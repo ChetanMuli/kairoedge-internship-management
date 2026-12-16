@@ -54,4 +54,13 @@ export async function downloadFile(url, fallbackFilename, method = 'GET', data =
   window.URL.revokeObjectURL(blobUrl);
 }
 
+export async function fetchPdfBlobUrl(url) {
+  const response = await api.request({
+    url,
+    method: 'GET',
+    responseType: 'blob',
+  });
+  return window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+}
+
 export default api;

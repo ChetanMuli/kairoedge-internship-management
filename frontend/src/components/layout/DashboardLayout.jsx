@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  ArrowUpRight,
   Bell,
   CheckCheck,
   LogOut,
@@ -13,7 +14,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../api/client';
-import toast from 'react-hot-toast';
 import { Modal } from '../ui/Components';
 
 export default function DashboardLayout({ navItems, title, subtitle, children, onGlobalSearch }) {
@@ -26,6 +26,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
   const [notifications, setNotifications] = useState([]);
   const [searchValue, setSearchValue] = useState('');
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+  const notifRef = useRef(null);
 
   const roleBase =
     user?.role === 'super_admin'
@@ -51,14 +52,81 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
     }
   }, [notifOpen]);
 
+  // Close notification dropdown when clicking outside or pressing Escape
+  useEffect(() => {
+    if (!notifOpen) return;
+    const handleOutside = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [notifOpen]);
+
   const handleMarkAllRead = async () => {
     try {
       await api.put('/auth/notifications/read');
       setUnreadNotifications(0);
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
     } catch {
-      toast.error('Failed to mark notifications read');
+      // ignore
     }
+  };
+
+  const resolveNotificationRoute = (n) => {
+    const text = `${n.type || ''} ${n.title || ''} ${n.message || ''}`.toLowerCase();
+    if (text.includes('approval') || text.includes('pending') || text.includes('student')) {
+      if (user?.role === 'admin' || user?.role === 'super_admin') return `${roleBase}/students`;
+    }
+    if (text.includes('attendance') || text.includes('presenty') || text.includes('window')) {
+      return `${roleBase}/attendance`;
+    }
+    if (text.includes('team') || text.includes('project')) {
+      return `${roleBase}/projects`;
+    }
+    if (text.includes('task') || text.includes('submission') || text.includes('verify')) {
+      return `${roleBase}/tasks`;
+    }
+    if (
+      text.includes('letter') ||
+      text.includes('offer') ||
+      text.includes('joining') ||
+      text.includes('completion') ||
+      text.includes('certificate')
+    ) {
+      return `${roleBase}/letters`;
+    }
+    if (text.includes('support') || text.includes('query') || text.includes('ticket')) {
+      return `${roleBase}/support`;
+    }
+    if (text.includes('announcement')) {
+      return `${roleBase}/announcements`;
+    }
+    return roleBase;
+  };
+
+  const handleNotificationClick = async (n) => {
+    if (!n.is_read) {
+      try {
+        await api.put('/auth/notifications/read', { id: n.id });
+        setNotifications((prev) =>
+          prev.map((item) => (item.id === n.id ? { ...item, is_read: 1 } : item))
+        );
+        setUnreadNotifications((c) => Math.max(0, Number(c || 0) - 1));
+      } catch {
+        // ignore
+      }
+    }
+    setNotifOpen(false);
+    navigate(resolveNotificationRoute(n));
   };
 
   const roleLabel =
@@ -134,8 +202,8 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         </div>
       </div>
 
-      {/* Main Navigation Section */}
-      <nav className="flex-1 px-3.5 py-4 space-y-5 overflow-y-auto">
+      {/* Main Navigation Section (isolated scroll) */}
+      <nav className="flex-1 px-3.5 py-4 space-y-5 overflow-y-auto overscroll-contain">
         <div>
           <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-widest text-[#475D7D]/70">
             Workspace
@@ -143,7 +211,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
           <div className="space-y-1">{navItems.map(renderNavLink)}</div>
         </div>
 
-        {/* Account & Verification Section (Replaces bottom card cleanly) */}
+        {/* Account & Verification Section */}
         <div className="pt-3 border-t border-blue-600/10">
           <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-widest text-[#475D7D]/70">
             Account &amp; Verification
@@ -152,27 +220,34 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         </div>
       </nav>
 
-      {/* Clean Footer Compact Sign Out */}
-      <div className="p-3 border-t border-blue-600/10 bg-[#F4F8FD]/70">
+      {/* Polished Compact Sign Out Footer */}
+      <div className="p-3 border-t border-blue-600/10 bg-[#F4F8FD]/90 shrink-0">
         <button
           type="button"
           onClick={() => {
             setMobileOpen(false);
             setSignOutConfirmOpen(true);
           }}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-red-600 bg-red-50/90 hover:bg-red-100 border border-red-200 transition-colors"
+          className="group w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white hover:bg-gradient-to-r hover:from-red-500 hover:to-rose-600 text-[#07152E] hover:text-white border border-blue-600/15 hover:border-red-500 shadow-xs transition-all duration-200"
         >
-          <LogOut className="w-3.5 h-3.5" />
-          Sign Out
+          <span className="flex items-center gap-2 min-w-0">
+            <span className="w-6 h-6 rounded-lg bg-red-50 group-hover:bg-white/20 text-red-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+              <LogOut className="w-3.5 h-3.5" />
+            </span>
+            <span className="text-xs font-bold truncate">Sign Out</span>
+          </span>
+          <span className="text-[10px] font-semibold text-[#475D7D] group-hover:text-white/90 uppercase tracking-wider">
+            Exit
+          </span>
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F4F8FD] text-[#07152E]">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[#F4F8FD] text-[#07152E]">
+      {/* Desktop Sidebar (Isolated Vertical Scroll) */}
+      <aside className="hidden lg:block w-64 shrink-0 h-full overflow-hidden">
         {sidebarBody}
       </aside>
 
@@ -193,8 +268,8 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         </div>
       )}
 
-      {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      {/* Main Column (Independent Scroll Container) */}
+      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain">
         {/* Top Header */}
         <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-blue-600/10 px-4 sm:px-7 py-3.5">
           <div className="flex items-center justify-between gap-4">
@@ -231,11 +306,12 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                 </div>
               )}
 
-              {/* Notifications */}
-              <div className="relative">
+              {/* Notifications (Click outside closes, click item navigates directly) */}
+              <div className="relative" ref={notifRef}>
                 <button
                   type="button"
                   onClick={() => setNotifOpen((p) => !p)}
+                  aria-label="Notifications"
                   className="relative p-2.5 rounded-xl bg-[#F4F8FD] hover:bg-[#E8F2FC] text-[#07152E] border border-blue-600/10 transition-colors"
                 >
                   <Bell className="w-5 h-5 text-[#0062E6]" />
@@ -247,30 +323,52 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-blue-600/15 shadow-kairo-lg z-50 overflow-hidden">
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-blue-600/15 shadow-[0_20px_50px_-12px_rgba(7,21,46,0.22)] z-50 overflow-hidden">
                     <div className="px-4 py-3 border-b border-blue-600/10 flex items-center justify-between bg-[#F4F8FD]">
                       <span className="font-display font-bold text-sm">Notifications</span>
-                      <button
-                        type="button"
-                        onClick={handleMarkAllRead}
-                        className="text-xs font-semibold text-[#0062E6] hover:underline flex items-center gap-1"
-                      >
-                        <CheckCheck className="w-3.5 h-3.5" /> Mark all read
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={handleMarkAllRead}
+                          className="text-xs font-semibold text-[#0062E6] hover:underline flex items-center gap-1"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" /> Mark all read
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNotifOpen(false)}
+                          className="p-1 rounded-lg text-[#475D7D] hover:bg-blue-100/60"
+                          aria-label="Close notifications"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                    <div className="max-h-80 overflow-y-auto overscroll-contain divide-y divide-slate-100">
                       {notifications.length === 0 ? (
                         <p className="text-xs text-[#475D7D] text-center py-8">No notifications yet</p>
                       ) : (
                         notifications.map((n) => (
-                          <div
+                          <button
                             key={n.id}
-                            className={`px-4 py-3 text-xs ${n.is_read ? 'bg-white' : 'bg-[#EFF6FF]/60'}`}
+                            type="button"
+                            onClick={() => handleNotificationClick(n)}
+                            className={`w-full text-left px-4 py-3 text-xs transition-colors hover:bg-[#E8F2FC]/60 flex items-start justify-between gap-2.5 group ${
+                              n.is_read ? 'bg-white' : 'bg-[#EFF6FF]/70'
+                            }`}
                           >
-                            <p className="font-bold text-[#07152E]">{n.title}</p>
-                            <p className="text-[#475D7D] mt-0.5">{n.message}</p>
-                            <p className="text-[10px] text-slate-400 mt-1">{n.created_at}</p>
-                          </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                {!n.is_read && (
+                                  <span className="w-2 h-2 rounded-full bg-[#0062E6] shrink-0" />
+                                )}
+                                <p className="font-bold text-[#07152E] truncate">{n.title}</p>
+                              </div>
+                              <p className="text-[#475D7D] mt-0.5 leading-relaxed">{n.message}</p>
+                              <p className="text-[10px] text-slate-400 mt-1">{n.created_at}</p>
+                            </div>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-[#0062E6] opacity-40 group-hover:opacity-100 shrink-0 mt-0.5 transition-opacity" />
+                          </button>
                         ))
                       )}
                     </div>

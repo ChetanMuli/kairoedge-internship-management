@@ -5,6 +5,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -35,10 +36,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api, { downloadFile } from '../../api/client';
+import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
 import StudentDetailModal from '../../components/shared/StudentDetailModal';
 import BatchWorkspaceModal from '../../components/shared/BatchWorkspaceModal';
 import StartPresentyModal from '../../components/shared/StartPresentyModal';
+import LetterPreviewModal from '../../components/shared/LetterPreviewModal';
 import {
   CustomSelect,
   EmptyState,
@@ -183,7 +185,7 @@ export function AdminOverview({ onNavigate }) {
       <div className="grid lg:grid-cols-12 gap-6">
         <div
           onClick={() => onNavigate?.('domains')}
-          className="lg:col-span-7 kairo-card p-6 cursor-pointer hover:border-[#0062E6]/40 transition-colors"
+          className="lg:col-span-7 kairo-card p-6 cursor-pointer hover:border-[#0062E6]/40 transition-colors flex flex-col"
         >
           <div className="flex items-center justify-between mb-1">
             <h3 className="text-base font-display font-bold text-[#07152E]">
@@ -191,20 +193,88 @@ export function AdminOverview({ onNavigate }) {
             </h3>
             <span className="text-xs font-bold text-[#0062E6]">Manage Domains →</span>
           </div>
-          <p className="text-xs text-[#475D7D] mb-4">Distribution across active engineering &amp; business tracks</p>
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={domainStats}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-              <XAxis
-                dataKey="name"
-                tick={{ fontSize: 10, fill: '#475D7D' }}
-                tickFormatter={(v) => (v.length > 14 ? `${v.slice(0, 12)}…` : v)}
-              />
-              <YAxis tick={{ fontSize: 11, fill: '#475D7D' }} allowDecimals={false} />
-              <Tooltip />
-              <Bar dataKey="student_count" name="Students" fill="#0062E6" radius={[8, 8, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          <p className="text-xs text-[#475D7D] mb-4">
+            Active distribution across KairoEdge technology &amp; engineering tracks
+          </p>
+          {(() => {
+            const chartData = [...domainStats]
+              .sort((a, b) => Number(b.student_count || 0) - Number(a.student_count || 0))
+              .slice(0, 7);
+            const totalChartInterns = chartData.reduce((s, d) => s + Number(d.student_count || 0), 0);
+            if (!chartData.length) {
+              return (
+                <EmptyState
+                  icon={Layers}
+                  title="No domain enrollments yet"
+                  description="Approved and active interns will appear here grouped by track."
+                />
+              );
+            }
+            return (
+              <div className="flex-1 min-h-[245px]">
+                <ResponsiveContainer width="100%" height={Math.max(230, chartData.length * 36)}>
+                  <BarChart
+                    data={chartData}
+                    layout="vertical"
+                    margin={{ top: 4, right: 34, left: 6, bottom: 4 }}
+                    barSize={18}
+                  >
+                    <defs>
+                      <linearGradient id="kairoDomainBar" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="#0EC5F3" />
+                        <stop offset="100%" stopColor="#0062E6" />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+                    <XAxis
+                      type="number"
+                      allowDecimals={false}
+                      tick={{ fontSize: 11, fill: '#475D7D' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      width={195}
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 11.5, fontWeight: 600, fill: '#07152E' }}
+                      tickFormatter={(v) => (v.length > 29 ? `${v.slice(0, 27)}…` : v)}
+                    />
+                    <Tooltip
+                      cursor={{ fill: '#EFF6FF', opacity: 0.7 }}
+                      content={({ active, payload }) => {
+                        if (!active || !payload?.length) return null;
+                        const row = payload[0].payload;
+                        const cnt = Number(row.student_count || 0);
+                        const share = totalChartInterns ? Math.round((cnt / totalChartInterns) * 100) : 0;
+                        return (
+                          <div className="rounded-xl bg-[#07152E] text-white px-3.5 py-2 shadow-lg text-xs">
+                            <p className="font-bold">{row.name}</p>
+                            <p className="text-cyan-300 mt-0.5 font-semibold">
+                              {cnt} Intern{cnt === 1 ? '' : 's'} ({share}%)
+                            </p>
+                          </div>
+                        );
+                      }}
+                    />
+                    <Bar
+                      dataKey="student_count"
+                      fill="url(#kairoDomainBar)"
+                      radius={[0, 8, 8, 0]}
+                    >
+                      <LabelList
+                        dataKey="student_count"
+                        position="right"
+                        style={{ fontSize: 11, fontWeight: 700, fill: '#07152E' }}
+                      />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            );
+          })()}
         </div>
 
         <div className="lg:col-span-5 kairo-card p-6">
@@ -478,11 +548,30 @@ export function AdminStudentsView({ globalSearch }) {
         </div>
       </div>
 
-      <div className="kairo-card p-5 overflow-x-auto">
-        <div className="flex items-center justify-between mb-3">
-          <p className="text-xs font-bold text-[#475D7D]">
-            Total Students: <span className="text-[#07152E]">{students.length}</span>
-          </p>
+      <div className="kairo-card p-5 overflow-x-auto space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-blue-600/10">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {[
+              { key: '', label: 'All Students', count: students.length, cls: 'bg-[#EFF6FF] text-[#0062E6] border-blue-200' },
+              { key: 'pending', label: 'Pending', count: students.filter((x) => x.status === 'pending').length, cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+              { key: 'approved', label: 'Approved', count: students.filter((x) => x.status === 'approved').length, cls: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+              { key: 'active', label: 'Active', count: students.filter((x) => x.status === 'active').length, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+              { key: 'completed', label: 'Completed', count: students.filter((x) => x.status === 'completed').length, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+              { key: 'disabled', label: 'Disabled', count: students.filter((x) => x.status === 'disabled').length, cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+            ].map((pill) => (
+              <button
+                key={pill.key || 'all'}
+                type="button"
+                onClick={() => setFilters({ ...filters, status: pill.key })}
+                className={`px-3 py-1 rounded-full font-bold border transition-all ${pill.cls} ${
+                  filters.status === pill.key ? 'ring-2 ring-[#0062E6]/35' : 'opacity-85 hover:opacity-100'
+                }`}
+              >
+                {pill.label}: {pill.count}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-[#475D7D]">Click any student row to open full profile &amp; documents</p>
         </div>
         <table className="w-full text-sm">
           <thead>
@@ -1692,6 +1781,31 @@ export function AdminLettersView() {
   const [regFilterType, setRegFilterType] = useState('');
   const [singleAssignModal, setSingleAssignModal] = useState(null);
   const [singleLetterType, setSingleLetterType] = useState('offer');
+  const [letterPreview, setLetterPreview] = useState({ open: false, title: '', subtitle: '', url: '', loading: false, error: '', studentId: null, type: '' });
+
+  const openViewLetter = async (studentId, lType, studentName, subtitle = '') => {
+    const labelMap = { offer: 'Offer Letter', joining: 'Joining Letter', completion: 'Completion Certificate' };
+    setLetterPreview({
+      open: true,
+      title: `${labelMap[lType] || 'Official Letter'} — ${studentName || ''}`,
+      subtitle,
+      url: '',
+      loading: true,
+      error: '',
+      studentId,
+      type: lType,
+    });
+    try {
+      const url = await fetchPdfBlobUrl(`/letters/${studentId}/${lType}?format=pdf&preview=1`);
+      setLetterPreview((p) => ({ ...p, url, loading: false }));
+    } catch (err) {
+      setLetterPreview((p) => ({
+        ...p,
+        loading: false,
+        error: err.response?.data?.error || 'Could not load letter preview',
+      }));
+    }
+  };
 
   const loadAll = async () => {
     try {
@@ -1988,11 +2102,18 @@ export function AdminLettersView() {
                           <button
                             key={lType}
                             type="button"
-                            onClick={() => handleSingleDownload(s, lType, 'pdf')}
-                            title={`Download ${lType} PDF (${letter.ref_no})`}
+                            onClick={() =>
+                              openViewLetter(
+                                s.id,
+                                lType,
+                                s.name,
+                                `${s.domain_name || ''} • ${letter.ref_no}`
+                              )
+                            }
+                            title={`View ${lType} PDF (${letter.ref_no})`}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold hover:bg-emerald-100"
                           >
-                            <CheckCircle2 className="w-3 h-3" /> {lType.toUpperCase()}
+                            <Eye className="w-3 h-3" /> {lType.toUpperCase()}
                           </button>
                         );
                       })}
@@ -2004,16 +2125,33 @@ export function AdminLettersView() {
                     </div>
                   </td>
                   <td className="py-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSingleAssignModal(s);
-                        setSingleLetterType('offer');
-                      }}
-                      className="kairo-btn-primary text-xs py-1.5 px-3 whitespace-nowrap"
-                    >
-                      <Send className="w-3.5 h-3.5 shrink-0" /> Assign Letter
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openViewLetter(
+                            s.id,
+                            bulkType,
+                            s.name,
+                            `${s.domain_name || ''} • ${s.batch_name || 'No Batch'}`
+                          )
+                        }
+                        className="kairo-btn-secondary text-xs py-1.5 px-2.5 whitespace-nowrap"
+                        title={`View ${bulkType.toUpperCase()} Letter`}
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#0062E6] shrink-0" /> View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSingleAssignModal(s);
+                          setSingleLetterType('offer');
+                        }}
+                        className="kairo-btn-primary text-xs py-1.5 px-3 whitespace-nowrap"
+                      >
+                        <Send className="w-3.5 h-3.5 shrink-0" /> Assign Letter
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -2090,13 +2228,29 @@ export function AdminLettersView() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blue-600/10">
-              <button
-                type="button"
-                onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'pdf')}
-                className="kairo-btn-secondary text-xs py-2"
-              >
-                <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Download PDF
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openViewLetter(
+                      singleAssignModal.id,
+                      singleLetterType,
+                      singleAssignModal.name,
+                      `${singleAssignModal.domain_name || ''} • ${singleAssignModal.batch_name || 'No Batch'}`
+                    )
+                  }
+                  className="kairo-btn-secondary text-xs py-2"
+                >
+                  <Eye className="w-3.5 h-3.5 text-[#0062E6]" /> View
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'pdf')}
+                  className="kairo-btn-secondary text-xs py-2"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Download PDF
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={async () => {
@@ -2153,7 +2307,7 @@ export function AdminLettersView() {
                 <th className="py-2.5 pr-4">Generated At</th>
                 <th className="py-2.5 pr-4">Student Download</th>
                 <th className="py-2.5 pr-4">Downloads</th>
-                <th className="py-2.5">Remove</th>
+                <th className="py-2.5">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -2181,22 +2335,49 @@ export function AdminLettersView() {
                   </td>
                   <td className="py-2.5 pr-4 text-xs font-bold text-[#07152E]">{l.download_count}</td>
                   <td className="py-2.5">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await api.delete(`/letters/${l.id}`);
-                          toast.success(`${l.ref_no} moved to Recycle Bin`);
-                          loadAll();
-                        } catch {
-                          toast.error('Failed to delete letter');
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openViewLetter(
+                            l.student_id,
+                            l.type,
+                            l.student_name,
+                            `${l.domain_name || ''} • ${l.ref_no}`
+                          )
                         }
-                      }}
-                      className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
-                      title="Move Letter to Recycle Bin"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                        className="p-1.5 rounded-lg bg-[#EFF6FF] text-[#0062E6] hover:bg-[#DBEAFE]"
+                        title="View Letter PDF"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadFile(`/letters/${l.student_id}/${l.type}?format=pdf`, `${l.student_name}_${l.type}.pdf`)
+                        }
+                        className="p-1.5 rounded-lg bg-[#F4F8FD] text-[#07152E] hover:bg-blue-100"
+                        title="Download PDF"
+                      >
+                        <Download className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await api.delete(`/letters/${l.id}`);
+                            toast.success(`${l.ref_no} moved to Recycle Bin`);
+                            loadAll();
+                          } catch {
+                            toast.error('Failed to delete letter');
+                          }
+                        }}
+                        className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                        title="Move Letter to Recycle Bin"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -2212,6 +2393,22 @@ export function AdminLettersView() {
           onPageSizeChange={regPag.setPageSize}
         />
       </div>
+
+      <LetterPreviewModal
+        open={letterPreview.open}
+        title={letterPreview.title}
+        subtitle={letterPreview.subtitle}
+        previewUrl={letterPreview.url}
+        loading={letterPreview.loading}
+        error={letterPreview.error}
+        onClose={() => setLetterPreview((p) => ({ ...p, open: false, url: '' }))}
+        onDownload={() =>
+          downloadFile(
+            `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf`,
+            `${letterPreview.title || 'KairoEdge_Letter'}.pdf`
+          )
+        }
+      />
     </div>
   );
 }
