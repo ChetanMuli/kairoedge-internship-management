@@ -264,7 +264,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
   );
 
   return (
-    <div className="h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden flex bg-[#F4F8FD] text-[#07152E]">
+    <div className="min-h-[100dvh] lg:h-[100dvh] lg:max-h-[100dvh] w-full max-w-full lg:overflow-hidden flex bg-[#F4F8FD] text-[#07152E]">
       {/* Desktop Sidebar (Isolated Vertical Scroll) */}
       <aside className="hidden lg:block w-64 shrink-0 h-full overflow-hidden">
         {sidebarBody}
@@ -288,10 +288,10 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         </div>
       )}
 
-      {/* Main Column (Independent Scroll Container, zero horizontal overflow) */}
+      {/* Main Column (Mobile uses native window scroll for pull-to-refresh; Desktop uses isolated panel scroll) */}
       <div
         data-scroll-container
-        className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-y-auto overflow-x-hidden overscroll-contain"
+        className="flex-1 flex flex-col min-w-0 lg:min-h-0 lg:h-full lg:overflow-y-auto overflow-x-clip lg:overscroll-contain"
       >
         {/* Top Header */}
         <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-blue-600/10 px-3.5 sm:px-7 py-3 sm:py-3.5 shrink-0">

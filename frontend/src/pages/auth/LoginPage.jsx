@@ -77,7 +77,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden grid lg:grid-cols-12 bg-[#F8FBFF] overflow-x-hidden">
+    <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden grid lg:grid-cols-12 bg-[#F8FBFF] overflow-x-clip">
       {/* Left Clean Executive Banner (Minimal, crisp live production feel) */}
       <div
         className="hidden lg:flex lg:col-span-5 relative overflow-hidden text-white px-9 py-8 flex-col justify-between"
