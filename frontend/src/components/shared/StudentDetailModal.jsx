@@ -4,12 +4,14 @@ import {
   CalendarCheck,
   ClipboardList,
   Download,
+  Edit3,
   ExternalLink,
   Eye,
   FileBadge2,
   GraduationCap,
   Mail,
   Phone,
+  Save,
   Upload,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -17,10 +19,13 @@ import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
 import LetterPreviewModal from './LetterPreviewModal';
 import { LoadingSpinner, Modal, StatusBadge } from '../ui/Components';
 
-export default function StudentDetailModal({ studentId, mode = 'admin', onClose, onUpdated }) {
+export default function StudentDetailModal({ studentId, mode = 'admin', initialEdit = false, onClose, onUpdated }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [editing, setEditing] = useState(Boolean(initialEdit));
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({});
   const [letterPreview, setLetterPreview] = useState({ open: false, title: '', subtitle: '', url: '', loading: false, error: '', studentId: null, type: '' });
 
   const openLetterPreview = async (lType, refNo) => {
@@ -47,6 +52,24 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
     }
   };
 
+  const hydrateEditForm = (s) => {
+    setEditForm({
+      name: s.name || '',
+      email: s.email || '',
+      mobile: s.mobile || '',
+      status: s.status || 'approved',
+      college: s.college || '',
+      course: s.course || 'B.Tech',
+      year: s.year || 'Final Year',
+      internship_type: s.internship_type || 'College Internship',
+      duration_label: s.duration_label || `${s.duration_months || 6} Months`,
+      domain_id: s.domain_id || s.preferred_domain_id || '',
+      batch_id: s.batch_id || '',
+      start_date: s.start_date || '',
+      end_date: s.end_date || '',
+    });
+  };
+
   const loadDetail = async () => {
     if (!studentId) return;
     setLoading(true);
@@ -54,6 +77,7 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
       const url = mode === 'teacher' ? `/teacher/students/${studentId}` : `/admin/students/${studentId}`;
       const res = await api.get(url);
       setData(res.data);
+      if (res.data?.student) hydrateEditForm(res.data.student);
     } catch {
       toast.error('Failed to load full student profile');
       onClose();
@@ -63,16 +87,18 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
   };
 
   useEffect(() => {
+    setEditing(Boolean(initialEdit));
     loadDetail();
-  }, [studentId]);
+  }, [studentId, initialEdit]);
 
   const handleDocUpload = async (field, file) => {
-    if (!file || mode === 'teacher') return;
+    if (!file) return;
     setUploading(true);
     try {
       const fd = new FormData();
       fd.append(field, file);
-      await api.put(`/admin/students/${studentId}`, fd);
+      const endpoint = mode === 'teacher' ? `/teacher/students/${studentId}` : `/admin/students/${studentId}`;
+      await api.put(endpoint, fd);
       toast.success('Document uploaded!');
       await loadDetail();
       onUpdated?.();
@@ -80,6 +106,23 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
       toast.error(err.response?.data?.error || 'Upload failed');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleSaveStudentInfo = async (e) => {
+    e.preventDefault();
+    setSavingEdit(true);
+    try {
+      const endpoint = mode === 'teacher' ? `/teacher/students/${studentId}` : `/admin/students/${studentId}`;
+      await api.put(endpoint, editForm);
+      toast.success('Student profile updated successfully!');
+      setEditing(false);
+      await loadDetail();
+      onUpdated?.();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not update student profile');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -130,42 +173,235 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
                   </div>
                 </div>
               </div>
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-blue-600/15 text-xs">
-                <GraduationCap className="w-4 h-4 text-[#0062E6] shrink-0" />
-                <span className="font-semibold text-[#07152E]">
-                  {data.student.course} ({data.student.year})
-                </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-blue-600/15 text-xs">
+                  <GraduationCap className="w-4 h-4 text-[#0062E6] shrink-0" />
+                  <span className="font-semibold text-[#07152E]">
+                    {data.student.course} ({data.student.year})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!editing && data?.student) hydrateEditForm(data.student);
+                    setEditing((v) => !v);
+                  }}
+                  className={editing ? 'kairo-btn-secondary text-xs py-1.5 px-3' : 'kairo-btn-primary text-xs py-1.5 px-3'}
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> {editing ? 'Cancel Edit' : 'Edit Student Info'}
+                </button>
               </div>
             </div>
 
-            {/* Section 2: Academic & Internship Allocation */}
-            <div className="pt-3 border-t border-blue-600/10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
-                <p className="text-[10px] font-bold uppercase text-[#475D7D]">College</p>
-                <p className="font-semibold text-[#07152E] mt-0.5 truncate" title={data.student.college}>
-                  {data.student.college || '—'}
-                </p>
+            {editing ? (
+              <form
+                onSubmit={handleSaveStudentInfo}
+                className="pt-4 border-t border-blue-600/15 grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs"
+              >
+                <div>
+                  <label className="kairo-label">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    className="kairo-input bg-white"
+                    value={editForm.name || ''}
+                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="kairo-label">Email Address *</label>
+                  <input
+                    type="email"
+                    required
+                    className="kairo-input bg-white"
+                    value={editForm.email || ''}
+                    onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="kairo-label">Mobile Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={10}
+                    className="kairo-input bg-white"
+                    value={editForm.mobile || ''}
+                    onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value.replace(/\D/g, '') })}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="kairo-label">College / Institute</label>
+                  <input
+                    type="text"
+                    className="kairo-input bg-white"
+                    value={editForm.college || ''}
+                    onChange={(e) => setEditForm({ ...editForm, college: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="kairo-label">Status</label>
+                  <select
+                    className="kairo-input bg-white"
+                    value={editForm.status || 'approved'}
+                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="approved">Approved</option>
+                    <option value="active">Active</option>
+                    <option value="completed">Completed</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="disabled">Disabled</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="kairo-label">Course</label>
+                  <select
+                    className="kairo-input bg-white"
+                    value={editForm.course || 'B.Tech'}
+                    onChange={(e) => setEditForm({ ...editForm, course: e.target.value })}
+                  >
+                    {['B.E', 'B.Tech', 'BCA', 'MCA', 'BSc IT', 'Diploma', 'Other'].map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="kairo-label">Academic Year</label>
+                  <select
+                    className="kairo-input bg-white"
+                    value={editForm.year || 'Final Year'}
+                    onChange={(e) => setEditForm({ ...editForm, year: e.target.value })}
+                  >
+                    {['FY', 'SY', 'TY', 'Final Year', 'Passed out'].map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="kairo-label">Active Domain</label>
+                  <select
+                    className="kairo-input bg-white"
+                    value={editForm.domain_id || ''}
+                    onChange={(e) => setEditForm({ ...editForm, domain_id: e.target.value })}
+                  >
+                    <option value="">Select domain...</option>
+                    {(data.activeDomains || []).map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="kairo-label">Assigned Internship</label>
+                  <select
+                    className="kairo-input bg-white"
+                    value={editForm.batch_id || ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const chosen = (data.batches || []).find((b) => String(b.id) === String(nextId));
+                      setEditForm((prev) => ({
+                        ...prev,
+                        batch_id: nextId,
+                        start_date: chosen?.start_date || prev.start_date,
+                        end_date: chosen?.end_date || prev.end_date,
+                        internship_type: chosen?.type || prev.internship_type,
+                        duration_label: chosen?.duration_label || prev.duration_label,
+                      }));
+                    }}
+                  >
+                    <option value="">Unassigned</option>
+                    {(data.batches || []).map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="kairo-label">Internship Type</label>
+                  <select
+                    className="kairo-input bg-white"
+                    value={editForm.internship_type || 'College Internship'}
+                    onChange={(e) => setEditForm({ ...editForm, internship_type: e.target.value })}
+                  >
+                    <option value="OJT">OJT</option>
+                    <option value="College Internship">College Internship</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="kairo-label">Duration</label>
+                  <select
+                    className="kairo-input bg-white"
+                    value={editForm.duration_label || '6 Months'}
+                    onChange={(e) => setEditForm({ ...editForm, duration_label: e.target.value })}
+                  >
+                    {['120 Hours', '45 Days', '3 Months', '6 Months'].map((dl) => (
+                      <option key={dl} value={dl}>{dl}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="kairo-label">Start Date</label>
+                  <input
+                    type="date"
+                    className="kairo-input bg-white"
+                    value={editForm.start_date || ''}
+                    onChange={(e) => setEditForm({ ...editForm, start_date: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="kairo-label">End Date</label>
+                  <input
+                    type="date"
+                    className="kairo-input bg-white"
+                    value={editForm.end_date || ''}
+                    onChange={(e) => setEditForm({ ...editForm, end_date: e.target.value })}
+                  />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3 flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(false)}
+                    className="kairo-btn-secondary text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={savingEdit} className="kairo-btn-primary text-xs">
+                    <Save className="w-3.5 h-3.5" /> {savingEdit ? 'Saving...' : 'Save Student Changes'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              /* Section 2: Academic & Internship Allocation */
+              <div className="pt-3 border-t border-blue-600/10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
+                  <p className="text-[10px] font-bold uppercase text-[#475D7D]">College</p>
+                  <p className="font-semibold text-[#07152E] mt-0.5 truncate" title={data.student.college}>
+                    {data.student.college || '—'}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
+                  <p className="text-[10px] font-bold uppercase text-[#475D7D]">Program &amp; Duration</p>
+                  <p className="font-semibold text-[#07152E] mt-0.5">
+                    {data.student.internship_type} • {data.student.duration_label || `${data.student.duration_months}M`}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
+                  <p className="text-[10px] font-bold uppercase text-[#475D7D]">Domain</p>
+                  <p className="font-bold text-[#0062E6] mt-0.5 truncate">
+                    {data.student.domain_name || data.student.preferred_domain_name || '—'}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
+                  <p className="text-[10px] font-bold uppercase text-[#475D7D]">Internship &amp; Dates</p>
+                  <p className="font-semibold text-[#07152E] mt-0.5 truncate">
+                    {data.student.batch_name || 'Unassigned'}
+                    {data.student.start_date ? ` (${data.student.start_date})` : ''}
+                  </p>
+                </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
-                <p className="text-[10px] font-bold uppercase text-[#475D7D]">Program &amp; Duration</p>
-                <p className="font-semibold text-[#07152E] mt-0.5">
-                  {data.student.internship_type} • {data.student.duration_label || `${data.student.duration_months}M`}
-                </p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
-                <p className="text-[10px] font-bold uppercase text-[#475D7D]">Domain</p>
-                <p className="font-bold text-[#0062E6] mt-0.5 truncate">
-                  {data.student.domain_name || data.student.preferred_domain_name || '—'}
-                </p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-white border border-blue-600/10">
-                <p className="text-[10px] font-bold uppercase text-[#475D7D]">Internship &amp; Dates</p>
-                <p className="font-semibold text-[#07152E] mt-0.5 truncate">
-                  {data.student.batch_name || 'Unassigned'}
-                  {data.student.start_date ? ` (${data.student.start_date})` : ''}
-                </p>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Optional KYC / Academic Documents */}
@@ -208,18 +444,16 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
                       <p className="text-xs text-slate-400 py-3">Not uploaded</p>
                     )}
 
-                    {mode !== 'teacher' && (
-                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#07152E] bg-[#F4F8FD] px-2.5 py-1.5 rounded-lg border border-blue-600/15 cursor-pointer hover:bg-[#E8F2FC]">
-                        <Upload className="w-3 h-3 text-[#0062E6]" />
-                        {uploading ? 'Uploading...' : fileUrl ? 'Replace' : 'Upload'}
-                        <input
-                          type="file"
-                          accept=".jpg,.jpeg,.png,.webp,.pdf"
-                          className="hidden"
-                          onChange={(e) => handleDocUpload(doc.key, e.target.files?.[0])}
-                        />
-                      </label>
-                    )}
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#07152E] bg-[#F4F8FD] px-2.5 py-1.5 rounded-lg border border-blue-600/15 cursor-pointer hover:bg-[#E8F2FC]">
+                      <Upload className="w-3 h-3 text-[#0062E6]" />
+                      {uploading ? 'Uploading...' : fileUrl ? 'Replace' : 'Upload'}
+                      <input
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.webp,.pdf"
+                        className="hidden"
+                        onChange={(e) => handleDocUpload(doc.key, e.target.files?.[0])}
+                      />
+                    </label>
                   </div>
                 );
               })}

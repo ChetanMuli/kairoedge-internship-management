@@ -50,10 +50,11 @@ async function getPublicMeta(req, res) {
       bdMap[r.batch_id].push({ id: r.id, name: r.name });
     }
     const openBatches = openBatchesRaw.map((b) => {
+      const fallbackActiveDom = domains.find((dm) => Number(dm.id) === Number(b.domain_id));
       const doms = bdMap[b.id]?.length
         ? bdMap[b.id]
-        : b.domain_id
-        ? [{ id: b.domain_id, name: b.domain_name }]
+        : fallbackActiveDom
+        ? [{ id: fallbackActiveDom.id, name: fallbackActiveDom.name }]
         : [];
       return {
         ...b,
@@ -149,15 +150,21 @@ async function registerStudent(req, res) {
 
     const cleanEmail = email.trim().toLowerCase();
     const [existing] = await conn.query(
-      'SELECT id, email, mobile FROM users WHERE email = ? OR mobile = ?',
+      'SELECT id, email, mobile, deleted_at FROM users WHERE email = ? OR mobile = ?',
       [cleanEmail, cleanMobile]
     );
     if (existing.length) {
-      const dup = existing[0];
-      if (dup.email === cleanEmail) {
-        return res.status(409).json({ error: 'An account with this email already exists' });
+      const activeDup = existing.find((row) => !row.deleted_at);
+      if (activeDup) {
+        if (activeDup.email === cleanEmail) {
+          return res.status(409).json({ error: 'An account with this email already exists' });
+        }
+        return res.status(409).json({ error: 'An account with this mobile number already exists' });
       }
-      return res.status(409).json({ error: 'An account with this mobile number already exists' });
+      // If previously soft-deleted (Recycle Bin), purge archived placeholder so re-registration succeeds cleanly
+      for (const oldRow of existing) {
+        await conn.query('DELETE FROM users WHERE id = ? AND deleted_at IS NOT NULL', [oldRow.id]);
+      }
     }
 
     const [domRows] = await conn.query('SELECT id, name FROM domains WHERE id = ? AND active = 1', [

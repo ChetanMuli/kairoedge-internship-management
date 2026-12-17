@@ -52,8 +52,8 @@ export default function RegisterPage() {
     course: 'B.Tech',
     year: 'Final Year',
     requested_batch_id: '',
-    internship_type: 'OJT',
-    duration_label: '6 Months',
+    internship_type: '',
+    duration_label: '',
     preferred_domain_id: '',
     password: '',
     confirmPassword: '',
@@ -84,9 +84,6 @@ export default function RegisterPage() {
         setDomains(list);
         setOpenBatches(batches);
         if (cols.length) setCollegeList(cols);
-        if (list.length && !regForm.preferred_domain_id) {
-          setRegForm((prev) => ({ ...prev, preferred_domain_id: String(list[0].id) }));
-        }
       })
       .catch(() => {});
   }, []);
@@ -111,19 +108,35 @@ export default function RegisterPage() {
 
   const handleBatchSelect = (batchId) => {
     if (!batchId) {
-      setRegForm((prev) => ({ ...prev, requested_batch_id: '' }));
+      setRegForm((prev) => ({
+        ...prev,
+        requested_batch_id: '',
+        internship_type: '',
+        duration_label: '',
+        preferred_domain_id: '',
+      }));
+      return;
+    }
+    if (batchId === 'CUSTOM') {
+      setRegForm((prev) => ({
+        ...prev,
+        requested_batch_id: 'CUSTOM',
+        internship_type: prev.internship_type || '',
+        duration_label: prev.duration_label || '',
+        preferred_domain_id: '',
+      }));
       return;
     }
     const chosen = openBatches.find((b) => String(b.id) === String(batchId));
     if (chosen) {
       const doms = chosen.domains?.length ? chosen.domains : chosen.domain_id ? [{ id: chosen.domain_id }] : [];
-      const firstDomId = doms[0]?.id;
+      const singleDomId = doms.length === 1 && doms[0]?.id ? String(doms[0].id) : '';
       setRegForm((prev) => ({
         ...prev,
         requested_batch_id: String(chosen.id),
         internship_type: chosen.type,
         duration_label: chosen.duration_label || `${chosen.duration_months} Months`,
-        preferred_domain_id: doms.length === 1 && firstDomId ? String(firstDomId) : firstDomId ? String(firstDomId) : prev.preferred_domain_id,
+        preferred_domain_id: singleDomId,
       }));
     }
   };
@@ -132,15 +145,30 @@ export default function RegisterPage() {
     e.preventDefault();
     setErrorBanner('');
 
-    const finalCollege =
-      selectedCollegeOption === 'OTHER' ? customCollege.trim() : selectedCollegeOption.trim();
-    if (!finalCollege) {
-      setErrorBanner('Please select your College / Institute or enter it under Other');
+    if (!regForm.requested_batch_id) {
+      setErrorBanner('Please select an Internship Program');
       return;
     }
 
     if (!regForm.preferred_domain_id) {
       setErrorBanner('Please select your preferred internship domain');
+      return;
+    }
+
+    if (!regForm.internship_type) {
+      setErrorBanner('Please select an Internship Type');
+      return;
+    }
+
+    if (!regForm.duration_label) {
+      setErrorBanner('Please select Internship Duration');
+      return;
+    }
+
+    const finalCollege =
+      selectedCollegeOption === 'OTHER' ? customCollege.trim() : selectedCollegeOption.trim();
+    if (!finalCollege) {
+      setErrorBanner('Please select your College / Institute or enter it under Other');
       return;
     }
 
@@ -158,7 +186,9 @@ export default function RegisterPage() {
       fd.append('college', finalCollege);
       fd.append('course', regForm.course);
       fd.append('year', regForm.year);
-      if (regForm.requested_batch_id) fd.append('requested_batch_id', regForm.requested_batch_id);
+      if (regForm.requested_batch_id && regForm.requested_batch_id !== 'CUSTOM') {
+        fd.append('requested_batch_id', regForm.requested_batch_id);
+      }
       fd.append('internship_type', regForm.internship_type);
       fd.append('duration_label', regForm.duration_label);
       fd.append('preferred_domain_id', regForm.preferred_domain_id);
@@ -291,19 +321,20 @@ export default function RegisterPage() {
                         onChange={(val) => handleBatchSelect(val)}
                         searchable={openBatches.length > 5}
                         searchPlaceholder="Search open internships..."
+                        placeholder="-- Select Internship Program --"
                         icon={FolderKanban}
                         options={[
-                          {
-                            value: '',
-                            label: 'General / Custom Track',
-                            sublabel: 'Pick Track Type, Duration & Domain below',
-                          },
                           ...openBatches.map((b) => ({
                             value: String(b.id),
                             label: b.name,
                             sublabel: `${b.domain_names || b.domain_name || 'Multi-Domain'} • Starts ${b.start_date}`,
                             badge: `${b.type} • ${b.duration_label || `${b.duration_months}M`}`,
                           })),
+                          {
+                            value: 'CUSTOM',
+                            label: 'Custom / General Track',
+                            sublabel: 'Pick Track Type, Duration & Domain manually below',
+                          },
                         ]}
                       />
                     </div>
@@ -319,7 +350,7 @@ export default function RegisterPage() {
                         searchable={availableDomains.length > 6}
                         searchPlaceholder="Search technology domain..."
                         icon={Layers}
-                        placeholder="Select your domain..."
+                        placeholder="-- Select Domain --"
                         options={availableDomains.map((d) => ({
                           value: String(d.id),
                           label: d.name,
@@ -479,7 +510,8 @@ export default function RegisterPage() {
                     <div>
                       <label className="kairo-label">Internship Type *</label>
                       <CustomSelect
-                        disabled={Boolean(regForm.requested_batch_id)}
+                        disabled={Boolean(selectedBatch)}
+                        placeholder="-- Select Type --"
                         value={regForm.internship_type}
                         onChange={(val) => setRegForm({ ...regForm, internship_type: val })}
                         options={TYPES.map((t) => ({ value: t, label: t }))}
@@ -488,7 +520,8 @@ export default function RegisterPage() {
                     <div>
                       <label className="kairo-label">Duration *</label>
                       <CustomSelect
-                        disabled={Boolean(regForm.requested_batch_id)}
+                        disabled={Boolean(selectedBatch)}
+                        placeholder="-- Select Duration --"
                         value={regForm.duration_label}
                         onChange={(val) => setRegForm({ ...regForm, duration_label: val })}
                         options={DURATIONS.map((d) => ({ value: d, label: d }))}

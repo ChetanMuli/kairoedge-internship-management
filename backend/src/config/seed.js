@@ -101,6 +101,7 @@ async function seedDatabase() {
       `UPDATE company_settings
        SET letterhead_path = COALESCE(NULLIF(letterhead_path, ''), '/uploads/company/kairoedge-letterhead.jpg'),
            signature_path = COALESCE(NULLIF(signature_path, ''), '/uploads/company/director1-signature.png'),
+           signature2_path = COALESCE(NULLIF(signature2_path, ''), '/uploads/company/director2-signature.png'),
            stamp_path = COALESCE(NULLIF(stamp_path, ''), '/uploads/company/kairoedge-stamp.png'),
            address = 'Swami Samarth Society, F-14, Sai Chowk, Pashan Sus-road, Pune 411021 | Branch: Ahilyanagar, MH',
            email = 'info@kairoedge.com',
@@ -144,15 +145,15 @@ async function seedDatabase() {
   const [domainRows] = await pool.query('SELECT id, name FROM domains');
   const domainMap = Object.fromEntries(domainRows.map((d) => [d.name, d.id]));
 
-  // 2. Seed Company Settings with official KairoEdge Letterhead, Stamp & Signature
+  // 2. Seed Company Settings with official KairoEdge Letterhead, Stamp & Dual Signatures
   await pool.query(
     `INSERT INTO company_settings (
       id, company_name, tagline, address, email, phone, website,
-      logo_path, letterhead_path, signature_path, stamp_path,
+      logo_path, letterhead_path, signature_path, signature2_path, stamp_path,
       signatory_name, signatory_designation,
       signatory2_name, signatory2_designation,
       min_attendance_percent, default_attendance_window_mins, ref_format, qr_verification_enabled
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 75, 10, '{PREFIX}/{YEAR}/{SEQ}', 1)`,
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 75, 10, '{PREFIX}/{YEAR}/{SEQ}', 1)`,
     [
       'KairoEdge Technologies Private Limited',
       'Your Business, Our Technology',
@@ -163,6 +164,7 @@ async function seedDatabase() {
       '/uploads/company/kairoedge-logo-wide.jpg',
       '/uploads/company/kairoedge-letterhead.jpg',
       '/uploads/company/director1-signature.png',
+      '/uploads/company/director2-signature.png',
       '/uploads/company/kairoedge-stamp.png',
       'Chetan Muli',
       'Director & CEO',

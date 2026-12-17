@@ -1,6 +1,6 @@
 const express = require('express');
 const { authenticate, authorize } = require('../middleware/auth');
-const { taskUpload } = require('../middleware/upload');
+const { taskUpload, studentDocsUpload } = require('../middleware/upload');
 const ctrl = require('../controllers/teacherController');
 
 const router = express.Router();
@@ -14,6 +14,15 @@ router.post('/batches', ctrl.createTeacherBatch);
 router.put('/batches/:id', ctrl.updateTeacherBatch);
 router.delete('/batches/:id', ctrl.softDeleteTeacherBatch);
 router.get('/students/:id', ctrl.getTeacherStudentDetail);
+router.put(
+  '/students/:id',
+  studentDocsUpload.fields([
+    { name: 'aadhaar', maxCount: 1 },
+    { name: 'passport_photo', maxCount: 1 },
+    { name: 'college_id', maxCount: 1 },
+  ]),
+  ctrl.updateTeacherStudent
+);
 router.get('/tasks', ctrl.getTeacherTasks);
 router.post('/tasks', taskUpload.single('attachment'), ctrl.createTask);
 router.delete('/tasks/:taskId', ctrl.deleteTask);

@@ -126,7 +126,7 @@ async function getTeacherBatchesAndStudents(req, res) {
     if (bIds.length) {
       const ph = bIds.map(() => '?').join(',');
       const bdRows = await query(
-        `SELECT bd.batch_id, d.id, d.name FROM batch_domains bd JOIN domains d ON d.id = bd.domain_id WHERE bd.batch_id IN (${ph}) AND d.deleted_at IS NULL ORDER BY d.name ASC`,
+        `SELECT bd.batch_id, d.id, d.name FROM batch_domains bd JOIN domains d ON d.id = bd.domain_id WHERE bd.batch_id IN (${ph}) AND d.active = 1 AND d.deleted_at IS NULL ORDER BY d.name ASC`,
         bIds
       );
       for (const r of bdRows) {
@@ -331,6 +331,15 @@ async function updateTeacherBatch(req, res) {
         await query('INSERT IGNORE INTO batch_domains (batch_id, domain_id) VALUES (?, ?)', [batchId, dId]);
       }
     }
+    if (start_date || end_date) {
+      await query(
+        `UPDATE student_profiles
+         SET start_date = COALESCE(?, start_date),
+             end_date = COALESCE(?, end_date)
+         WHERE batch_id = ?`,
+        [start_date || null, end_date || null, batchId]
+      );
+    }
     res.json({ message: 'Batch updated successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update batch' });
@@ -374,11 +383,170 @@ async function getTeacherStudentDetail(req, res) {
       [studentId]
     );
     const demos = await query('SELECT * FROM demos WHERE student_id = ? ORDER BY scheduled_at DESC', [studentId]);
-    const letters = await query('SELECT * FROM letters WHERE student_id = ? ORDER BY generated_at DESC', [studentId]);
+    const letters = await query('SELECT * FROM letters WHERE student_id = ? AND deleted_at IS NULL ORDER BY generated_at DESC', [studentId]);
+    const activeDomains = await query('SELECT id, name FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC');
+    const batches = await query(
+      'SELECT id, name, type, duration_label, duration_months, start_date, end_date, domain_id FROM batches WHERE teacher_id = ? AND deleted_at IS NULL ORDER BY start_date DESC, name ASC',
+      [req.user.id]
+    );
 
-    res.json({ student, attendanceRows, submissions, demos, letters });
+    res.json({ student, attendanceRows, submissions, demos, letters, activeDomains, batches });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load student details' });
+  }
+}
+
+async function updateTeacherStudent(req, res) {
+  try {
+    const studentId = Number(req.params.id);
+    const owned = await query(
+      `SELECT u.id FROM users u
+       JOIN student_profiles sp ON sp.user_id = u.id
+       JOIN batches b ON b.id = sp.batch_id
+       WHERE u.id = ? AND b.teacher_id = ? AND u.deleted_at IS NULL`,
+      [studentId, req.user.id]
+    );
+    if (!owned.length) {
+      return res.status(403).json({ error: 'You can only edit students enrolled in your assigned internships' });
+    }
+
+    const {
+      name,
+      email,
+      mobile,
+      status,
+      college,
+      course,
+      year,
+      internship_type,
+      duration_label,
+      duration_months,
+      domain_id,
+      batch_id,
+      start_date,
+      end_date,
+    } = req.body;
+
+    if (status && !['pending', 'approved', 'active', 'completed', 'rejected', 'disabled'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid student status' });
+    }
+
+    const cleanEmail = email ? email.trim().toLowerCase() : null;
+    if (cleanEmail) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ error: 'Invalid email address' });
+      }
+      const dupEmail = await query('SELECT id FROM users WHERE email = ? AND id <> ?', [cleanEmail, studentId]);
+      if (dupEmail.length) {
+        return res.status(409).json({ error: 'Another user already uses this email address' });
+      }
+    }
+
+    const cleanMobile = mobile ? String(mobile).replace(/\D/g, '') : null;
+    if (cleanMobile) {
+      const dupMob = await query('SELECT id FROM users WHERE mobile = ? AND id <> ?', [cleanMobile, studentId]);
+      if (dupMob.length) {
+        return res.status(409).json({ error: 'Another user already uses this mobile number' });
+      }
+    }
+
+    const files = req.files || {};
+    const aadhaarPath = files.aadhaar?.[0] ? `/uploads/student_docs/${files.aadhaar[0].filename}` : null;
+    const aadhaarName = files.aadhaar?.[0]?.originalname || null;
+    const passportPath = files.passport_photo?.[0]
+      ? `/uploads/student_docs/${files.passport_photo[0].filename}`
+      : null;
+    const passportName = files.passport_photo?.[0]?.originalname || null;
+    const collegeIdPath = files.college_id?.[0]
+      ? `/uploads/student_docs/${files.college_id[0].filename}`
+      : null;
+    const collegeIdName = files.college_id?.[0]?.originalname || null;
+
+    await query(
+      `UPDATE users
+       SET name = COALESCE(?, name),
+           email = COALESCE(?, email),
+           mobile = COALESCE(?, mobile),
+           status = COALESCE(?, status),
+           avatar_url = COALESCE(?, avatar_url)
+       WHERE id = ? AND role = 'student'`,
+      [name ? name.trim() : null, cleanEmail, cleanMobile, status || null, passportPath, studentId]
+    );
+
+    const hasBatchField = batch_id !== undefined && batch_id !== '' && batch_id !== null;
+    let batchRow = null;
+    if (hasBatchField) {
+      const bRows = await query('SELECT * FROM batches WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL', [
+        Number(batch_id),
+        req.user.id,
+      ]);
+      if (!bRows.length) {
+        return res.status(403).json({ error: 'Target internship does not belong to you' });
+      }
+      batchRow = bRows[0];
+    }
+
+    const effStartDate = start_date || batchRow?.start_date || null;
+    const effDurationLabel = duration_label || (duration_months ? `${duration_months} Months` : null) || batchRow?.duration_label || null;
+    const effDurationMonths = effDurationLabel ? durationLabelToMonths(effDurationLabel) : null;
+    const computedEnd =
+      end_date ||
+      (effStartDate && effDurationLabel ? computeEndDate(effStartDate, effDurationLabel) : batchRow?.end_date || null);
+    const effType = internship_type || batchRow?.type || null;
+
+    await query(
+      `UPDATE student_profiles
+       SET college = COALESCE(?, college),
+           course = COALESCE(?, course),
+           year = COALESCE(?, year),
+           internship_type = COALESCE(?, internship_type),
+           duration_months = COALESCE(?, duration_months),
+           duration_label = COALESCE(?, duration_label),
+           domain_id = COALESCE(?, domain_id),
+           batch_id = COALESCE(?, batch_id),
+           start_date = COALESCE(?, start_date),
+           end_date = COALESCE(?, end_date),
+           aadhaar_path = COALESCE(?, aadhaar_path),
+           aadhaar_name = COALESCE(?, aadhaar_name),
+           passport_photo_path = COALESCE(?, passport_photo_path),
+           passport_photo_name = COALESCE(?, passport_photo_name),
+           college_id_path = COALESCE(?, college_id_path),
+           college_id_name = COALESCE(?, college_id_name)
+       WHERE user_id = ?`,
+      [
+        college ? college.trim() : null,
+        course || null,
+        year || null,
+        effType,
+        effDurationMonths,
+        effDurationLabel,
+        domain_id ? Number(domain_id) : null,
+        hasBatchField ? Number(batch_id) : null,
+        effStartDate,
+        computedEnd,
+        aadhaarPath,
+        aadhaarName,
+        passportPath,
+        passportName,
+        collegeIdPath,
+        collegeIdName,
+        studentId,
+      ]
+    );
+
+    await logAudit({
+      user: req.user,
+      action: 'TEACHER_UPDATE_STUDENT',
+      entityType: 'user',
+      entityId: studentId,
+      details: { batch_id, domain_id, status },
+      req,
+    });
+
+    res.json({ message: 'Student information updated successfully' });
+  } catch (err) {
+    console.error('updateTeacherStudent error:', err);
+    res.status(500).json({ error: 'Failed to update student information' });
   }
 }
 
@@ -867,6 +1035,7 @@ module.exports = {
   updateTeacherBatch,
   softDeleteTeacherBatch,
   getTeacherStudentDetail,
+  updateTeacherStudent,
   getTeacherTasks,
   createTask,
   deleteTask,

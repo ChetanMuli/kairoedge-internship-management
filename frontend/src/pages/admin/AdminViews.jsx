@@ -416,7 +416,7 @@ export function AdminStudentsView({ globalSearch }) {
     try {
       const [sRes, dRes, bRes] = await Promise.all([
         api.get('/admin/students', { params: { ...filters, search: globalSearch || undefined } }),
-        api.get('/admin/domains'),
+        api.get('/admin/domains?active_only=1'),
         api.get('/admin/batches'),
       ]);
       setStudents(sRes.data.students || []);
@@ -434,11 +434,13 @@ export function AdminStudentsView({ globalSearch }) {
   }, [filters, globalSearch]);
 
   const openApprove = (s) => {
+    const targetBatchId = String(s.batch_id || s.requested_batch_id || '');
+    const matchedBatch = batches.find((b) => String(b.id) === targetBatchId);
     setApproveModal(s);
     setApproveForm({
       domain_id: String(s.preferred_domain_id || s.domain_id || ''),
-      batch_id: String(s.batch_id || s.requested_batch_id || ''),
-      start_date: s.start_date || new Date().toISOString().slice(0, 10),
+      batch_id: targetBatchId,
+      start_date: matchedBatch?.start_date || s.start_date || '',
       status: 'approved',
       auto_assign_offer: true,
     });
@@ -651,15 +653,19 @@ export function AdminStudentsView({ globalSearch }) {
                       onClick={() => {
                         setEditModal(s);
                         setEditForm({
-                          name: s.name,
-                          mobile: s.mobile,
-                          status: s.status,
-                          college: s.college,
+                          name: s.name || '',
+                          email: s.email || '',
+                          mobile: s.mobile || '',
+                          status: s.status || 'approved',
+                          college: s.college || '',
+                          course: s.course || 'B.Tech',
+                          year: s.year || 'Final Year',
+                          internship_type: s.internship_type || 'College Internship',
+                          duration_label: s.duration_label || `${s.duration_months || 6} Months`,
                           domain_id: s.domain_id || s.preferred_domain_id || '',
                           batch_id: s.batch_id || '',
                           start_date: s.start_date || '',
                           end_date: s.end_date || '',
-                          duration_label: s.duration_label || `${s.duration_months} Months`,
                         });
                       }}
                       className="p-1.5 rounded-lg bg-[#F4F8FD] text-[#0062E6] hover:bg-[#E8F2FC]"
@@ -748,7 +754,15 @@ export function AdminStudentsView({ globalSearch }) {
             <select
               className="kairo-input"
               value={approveForm.batch_id}
-              onChange={(e) => setApproveForm({ ...approveForm, batch_id: e.target.value })}
+              onChange={(e) => {
+                const nextBatchId = e.target.value;
+                const chosen = batches.find((b) => String(b.id) === String(nextBatchId));
+                setApproveForm((prev) => ({
+                  ...prev,
+                  batch_id: nextBatchId,
+                  start_date: chosen?.start_date || prev.start_date,
+                }));
+              }}
             >
               <option value="">— Allocate Later —</option>
               {batches.map((b) => (
@@ -832,15 +846,39 @@ export function AdminStudentsView({ globalSearch }) {
         open={Boolean(editModal)}
         onClose={() => setEditModal(null)}
         title={`Edit Student: ${editModal?.name || ''}`}
+        subtitle="Update personal, academic, internship batch, active domain, and timeline details"
+        maxWidth="max-w-2xl"
       >
         <form onSubmit={handleEditSave} className="grid sm:grid-cols-2 gap-3.5">
           <div>
-            <label className="kairo-label">Full Name</label>
+            <label className="kairo-label">Full Name *</label>
             <input
               type="text"
+              required
               className="kairo-input"
               value={editForm.name || ''}
               onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="kairo-label">Email Address *</label>
+            <input
+              type="email"
+              required
+              className="kairo-input"
+              value={editForm.email || ''}
+              onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="kairo-label">Mobile Number *</label>
+            <input
+              type="tel"
+              required
+              maxLength={10}
+              className="kairo-input"
+              value={editForm.mobile || ''}
+              onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value.replace(/\D/g, '') })}
             />
           </div>
           <div>
@@ -854,17 +892,52 @@ export function AdminStudentsView({ globalSearch }) {
               <option value="approved">Approved</option>
               <option value="active">Active</option>
               <option value="completed">Completed</option>
+              <option value="rejected">Rejected</option>
               <option value="disabled">Disabled</option>
             </select>
           </div>
+          <div className="sm:col-span-2">
+            <label className="kairo-label">College / Institute</label>
+            <input
+              type="text"
+              className="kairo-input"
+              value={editForm.college || ''}
+              onChange={(e) => setEditForm({ ...editForm, college: e.target.value })}
+            />
+          </div>
           <div>
-            <label className="kairo-label">Domain</label>
+            <label className="kairo-label">Course</label>
+            <select
+              className="kairo-input"
+              value={editForm.course || 'B.Tech'}
+              onChange={(e) => setEditForm({ ...editForm, course: e.target.value })}
+            >
+              {['B.E', 'B.Tech', 'BCA', 'MCA', 'BSc IT', 'Diploma', 'Other'].map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="kairo-label">Academic Year</label>
+            <select
+              className="kairo-input"
+              value={editForm.year || 'Final Year'}
+              onChange={(e) => setEditForm({ ...editForm, year: e.target.value })}
+            >
+              {['FY', 'SY', 'TY', 'Final Year', 'Passed out'].map((y) => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="kairo-label">Active Domain</label>
             <select
               className="kairo-input"
               value={editForm.domain_id || ''}
               onChange={(e) => setEditForm({ ...editForm, domain_id: e.target.value })}
             >
-              {domains.map((d) => (
+              <option value="">Select active domain...</option>
+              {domains.filter((d) => Number(d.active) !== 0).map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
                 </option>
@@ -872,17 +945,51 @@ export function AdminStudentsView({ globalSearch }) {
             </select>
           </div>
           <div>
-            <label className="kairo-label">Batch</label>
+            <label className="kairo-label">Assigned Internship / Batch</label>
             <select
               className="kairo-input"
               value={editForm.batch_id || ''}
-              onChange={(e) => setEditForm({ ...editForm, batch_id: e.target.value })}
+              onChange={(e) => {
+                const nextBId = e.target.value;
+                const chosen = batches.find((b) => String(b.id) === String(nextBId));
+                setEditForm((prev) => ({
+                  ...prev,
+                  batch_id: nextBId,
+                  start_date: chosen?.start_date || prev.start_date,
+                  end_date: chosen?.end_date || prev.end_date,
+                  internship_type: chosen?.type || prev.internship_type,
+                  duration_label: chosen?.duration_label || prev.duration_label,
+                }));
+              }}
             >
               <option value="">Unassigned</option>
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="kairo-label">Internship Type</label>
+            <select
+              className="kairo-input"
+              value={editForm.internship_type || 'College Internship'}
+              onChange={(e) => setEditForm({ ...editForm, internship_type: e.target.value })}
+            >
+              <option value="OJT">OJT</option>
+              <option value="College Internship">College Internship</option>
+            </select>
+          </div>
+          <div>
+            <label className="kairo-label">Duration</label>
+            <select
+              className="kairo-input"
+              value={editForm.duration_label || '6 Months'}
+              onChange={(e) => setEditForm({ ...editForm, duration_label: e.target.value })}
+            >
+              {['120 Hours', '45 Days', '3 Months', '6 Months'].map((dl) => (
+                <option key={dl} value={dl}>{dl}</option>
               ))}
             </select>
           </div>
@@ -956,7 +1063,7 @@ export function AdminBatchesView() {
     try {
       const [bRes, dRes, tRes, sRes] = await Promise.all([
         api.get('/admin/batches'),
-        api.get('/admin/domains'),
+        api.get('/admin/domains?active_only=1'),
         api.get('/admin/teachers'),
         api.get('/admin/students'),
       ]);
@@ -1817,7 +1924,7 @@ export function AdminLettersView() {
         }),
         api.get('/letters/register', { params: { type: regFilterType || undefined } }),
         api.get('/admin/batches'),
-        api.get('/admin/domains'),
+        api.get('/admin/domains?active_only=1'),
       ]);
       setStudents(sRes.data.students || []);
       setRegister(rRes.data.letters || []);
@@ -2474,7 +2581,7 @@ export function AdminReportsView() {
   const repPag = usePagination(preview.rows || [], 12);
 
   useEffect(() => {
-    Promise.all([api.get('/admin/batches'), api.get('/admin/domains')]).then(([bRes, dRes]) => {
+    Promise.all([api.get('/admin/batches'), api.get('/admin/domains?active_only=1')]).then(([bRes, dRes]) => {
       setBatches(bRes.data.batches || []);
       setDomains(dRes.data.domains || []);
     });

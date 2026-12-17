@@ -255,12 +255,19 @@ async function getStudentDetail(req, res) {
       `SELECT l.*, u.name AS generated_by_name
        FROM letters l
        LEFT JOIN users u ON u.id = l.generated_by
-       WHERE l.student_id = ?
+       WHERE l.student_id = ? AND l.deleted_at IS NULL
        ORDER BY l.generated_at DESC`,
       [studentId]
     );
 
-    res.json({ student, attendanceRows, submissions, demos, letters });
+    const activeDomains = await query(
+      'SELECT id, name FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC'
+    );
+    const batches = await query(
+      'SELECT id, name, type, duration_label, duration_months, start_date, end_date, domain_id FROM batches WHERE deleted_at IS NULL ORDER BY start_date DESC, name ASC'
+    );
+
+    res.json({ student, attendanceRows, submissions, demos, letters, activeDomains, batches });
   } catch (err) {
     console.error('getStudentDetail error:', err);
     res.status(500).json({ error: 'Failed to load student details' });
@@ -385,6 +392,7 @@ async function updateStudent(req, res) {
     const studentId = Number(req.params.id);
     const {
       name,
+      email,
       mobile,
       status,
       college,
@@ -403,6 +411,25 @@ async function updateStudent(req, res) {
       return res.status(400).json({ error: 'Invalid student status' });
     }
 
+    const cleanEmail = email ? email.trim().toLowerCase() : null;
+    if (cleanEmail) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ error: 'Invalid email address' });
+      }
+      const dupEmail = await query('SELECT id FROM users WHERE email = ? AND id <> ?', [cleanEmail, studentId]);
+      if (dupEmail.length) {
+        return res.status(409).json({ error: 'Another user already uses this email address' });
+      }
+    }
+
+    const cleanMobile = mobile ? String(mobile).replace(/\D/g, '') : null;
+    if (cleanMobile) {
+      const dupMob = await query('SELECT id FROM users WHERE mobile = ? AND id <> ?', [cleanMobile, studentId]);
+      if (dupMob.length) {
+        return res.status(409).json({ error: 'Another user already uses this mobile number' });
+      }
+    }
+
     const files = req.files || {};
     const aadhaarPath = files.aadhaar?.[0] ? `/uploads/student_docs/${files.aadhaar[0].filename}` : null;
     const aadhaarName = files.aadhaar?.[0]?.originalname || null;
@@ -416,15 +443,31 @@ async function updateStudent(req, res) {
     const collegeIdName = files.college_id?.[0]?.originalname || null;
 
     await query(
-      `UPDATE users SET name = COALESCE(?, name), mobile = COALESCE(?, mobile), status = COALESCE(?, status), avatar_url = COALESCE(?, avatar_url)
+      `UPDATE users
+       SET name = COALESCE(?, name),
+           email = COALESCE(?, email),
+           mobile = COALESCE(?, mobile),
+           status = COALESCE(?, status),
+           avatar_url = COALESCE(?, avatar_url)
        WHERE id = ? AND role = 'student'`,
-      [name || null, mobile || null, status || null, passportPath, studentId]
+      [name ? name.trim() : null, cleanEmail, cleanMobile, status || null, passportPath, studentId]
     );
 
-    const effDurationLabel = duration_label || (duration_months ? `${duration_months} Months` : null);
+    const hasBatchField = batch_id !== undefined;
+    const numericBatchId = batch_id === '' || batch_id === null || batch_id === undefined ? null : Number(batch_id);
+    let batchRow = null;
+    if (numericBatchId) {
+      const bRows = await query('SELECT * FROM batches WHERE id = ? AND deleted_at IS NULL', [numericBatchId]);
+      if (bRows.length) batchRow = bRows[0];
+    }
+
+    const effStartDate = start_date || batchRow?.start_date || null;
+    const effDurationLabel = duration_label || (duration_months ? `${duration_months} Months` : null) || batchRow?.duration_label || null;
     const effDurationMonths = effDurationLabel ? durationLabelToMonths(effDurationLabel) : null;
     const computedEnd =
-      end_date || (start_date && effDurationLabel ? computeEndDate(start_date, effDurationLabel) : null);
+      end_date ||
+      (effStartDate && effDurationLabel ? computeEndDate(effStartDate, effDurationLabel) : batchRow?.end_date || null);
+    const effType = internship_type || batchRow?.type || null;
 
     await query(
       `UPDATE student_profiles
@@ -435,7 +478,7 @@ async function updateStudent(req, res) {
            duration_months = COALESCE(?, duration_months),
            duration_label = COALESCE(?, duration_label),
            domain_id = COALESCE(?, domain_id),
-           batch_id = ?,
+           batch_id = ${hasBatchField ? '?' : 'batch_id'},
            start_date = COALESCE(?, start_date),
            end_date = COALESCE(?, end_date),
            aadhaar_path = COALESCE(?, aadhaar_path),
@@ -446,15 +489,15 @@ async function updateStudent(req, res) {
            college_id_name = COALESCE(?, college_id_name)
        WHERE user_id = ?`,
       [
-        college || null,
+        college ? college.trim() : null,
         course || null,
         year || null,
-        internship_type || null,
+        effType,
         effDurationMonths,
         effDurationLabel,
         domain_id ? Number(domain_id) : null,
-        batch_id === '' || batch_id === null || batch_id === undefined ? null : Number(batch_id),
-        start_date || null,
+        ...(hasBatchField ? [numericBatchId] : []),
+        effStartDate,
         computedEnd,
         aadhaarPath,
         aadhaarName,
@@ -484,12 +527,13 @@ async function updateStudent(req, res) {
 
 async function listDomains(req, res) {
   try {
+    const activeOnly = req.query.active_only === '1' || req.query.active_only === 'true';
     const domains = await query(`
       SELECT d.*,
              (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.domain_id = d.id AND su.deleted_at IS NULL) AS student_count,
              (SELECT COUNT(*) FROM batches b WHERE b.domain_id = d.id AND b.deleted_at IS NULL) AS batch_count
       FROM domains d
-      WHERE d.deleted_at IS NULL
+      WHERE d.deleted_at IS NULL ${activeOnly ? 'AND d.active = 1' : ''}
       ORDER BY d.name ASC
     `);
     res.json({ domains });
@@ -572,7 +616,7 @@ async function attachDomainsToBatches(batches) {
     `SELECT bd.batch_id, d.id, d.name
      FROM batch_domains bd
      JOIN domains d ON d.id = bd.domain_id
-     WHERE bd.batch_id IN (${placeholders}) AND d.deleted_at IS NULL
+     WHERE bd.batch_id IN (${placeholders}) AND d.active = 1 AND d.deleted_at IS NULL
      ORDER BY d.name ASC`,
     ids
   );
@@ -767,6 +811,20 @@ async function updateBatch(req, res) {
     );
     if (pickedDomainIds) {
       await syncBatchDomains(batchId, pickedDomainIds, primaryDomainId);
+    }
+
+    // Keep allocated students in sync when batch start/end dates or duration change
+    if (start_date || computedEnd || label || type) {
+      await query(
+        `UPDATE student_profiles
+         SET start_date = COALESCE(?, start_date),
+             end_date = COALESCE(?, end_date),
+             duration_label = COALESCE(?, duration_label),
+             duration_months = COALESCE(?, duration_months),
+             internship_type = COALESCE(?, internship_type)
+         WHERE batch_id = ?`,
+        [start_date || null, computedEnd, label, months, type || null, batchId]
+      );
     }
 
     await logAudit({

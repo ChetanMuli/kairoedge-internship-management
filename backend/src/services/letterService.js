@@ -52,7 +52,14 @@ async function getStudentLetterContext(studentId) {
   const rows = await query(
     `SELECT u.id, u.name, u.email, u.mobile, u.status,
             sp.college, sp.course, sp.year, sp.internship_type, sp.duration_months, sp.duration_label,
-            sp.start_date, sp.end_date, sp.batch_id, sp.domain_id,
+            CASE
+              WHEN b.start_date IS NOT NULL
+                   AND (sp.start_date IS NULL OR sp.start_date = DATE(u.created_at) OR sp.start_date = DATE(u.updated_at))
+                THEN b.start_date
+              ELSE COALESCE(sp.start_date, b.start_date, rb.start_date)
+            END AS start_date,
+            COALESCE(sp.end_date, b.end_date, rb.end_date) AS end_date,
+            sp.batch_id, sp.domain_id,
             COALESCE(d.name, pd.name, 'General Engineering') AS domain_name,
             COALESCE(b.name, 'Unassigned') AS batch_name
      FROM users u
@@ -60,6 +67,7 @@ async function getStudentLetterContext(studentId) {
      LEFT JOIN domains d ON d.id = sp.domain_id
      LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
      LEFT JOIN batches b ON b.id = sp.batch_id
+     LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
      WHERE u.id = ? AND u.role = 'student'`,
     [studentId]
   );
@@ -393,32 +401,32 @@ async function generateLetterPDFBuffer({
       drawSummaryCard();
     }
 
-    // Lowered Executive Signature Zone (Blank space above each Director's name for real sign + compact QR box clear of corner graphic)
+    // Lowered Executive Signature, Stamp & Compact QR Zone (Clear of bottom footer graphic starting at y=746pt)
     const sigBaseY = letterheadFile
-      ? Math.min(Math.max(doc.y + 10, 594), 618)
-      : Math.max(doc.y + 20, pageHeight - 172);
+      ? Math.min(Math.max(doc.y + 12, 628), 646)
+      : Math.max(doc.y + 20, pageHeight - 166);
 
     if (qrBuffer) {
-      const qrBoxX = pageWidth - 150;
+      const qrBoxX = pageWidth - 134;
       doc
-        .roundedRect(qrBoxX - 4, sigBaseY + 2, 78, 70, 5)
+        .roundedRect(qrBoxX - 3, sigBaseY + 4, 64, 59, 5)
         .lineWidth(0.6)
         .strokeColor('#CBD5E1')
         .fillAndStroke('#FFFFFF', '#CBD5E1');
-      doc.image(qrBuffer, qrBoxX + 10, sigBaseY + 6, { width: 49 });
+      doc.image(qrBuffer, qrBoxX + 9.5, sigBaseY + 7, { width: 39 });
       doc
         .font('Helvetica-Bold')
-        .fontSize(5.8)
+        .fontSize(5.3)
         .fillColor('#07152E')
-        .text(letterRecord.ref_no, qrBoxX - 2, sigBaseY + 56, {
-          width: 74,
+        .text(letterRecord.ref_no, qrBoxX - 2, sigBaseY + 48, {
+          width: 62,
           align: 'center',
         })
         .font('Helvetica')
-        .fontSize(5.2)
+        .fontSize(4.9)
         .fillColor('#475D7D')
-        .text('Scan to verify', qrBoxX - 2, sigBaseY + 63.5, {
-          width: 74,
+        .text('Scan to verify', qrBoxX - 2, sigBaseY + 54.5, {
+          width: 62,
           align: 'center',
         });
     }
@@ -442,7 +450,7 @@ async function generateLetterPDFBuffer({
         name: settings.signatory2_name || 'Tejas Walunjkar',
         role: settings.signatory2_designation || 'Director & CTO',
         sigFile: signature2File,
-        x: 224,
+        x: 216,
       },
     ];
 
@@ -475,7 +483,7 @@ async function generateLetterPDFBuffer({
     // Official Company Round Stamp placed neatly beside Directors and clear of the QR box
     if (includeStamp && stampFile) {
       try {
-        doc.image(stampFile, 362, sigBaseY + 2, { fit: [68, 68] });
+        doc.image(stampFile, 372, sigBaseY + 4, { fit: [64, 64] });
       } catch {
         // leave blank space if stamp image cannot be read
       }

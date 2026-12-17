@@ -666,6 +666,7 @@ function TeacherStudentsOnlyView({ globalSearch }) {
   const [filters, setFilters] = useState({ batch_id: '', domain_id: '' });
   const [loading, setLoading] = useState(true);
   const [selectedStudentId, setSelectedStudentId] = useState(null);
+  const [openInEditMode, setOpenInEditMode] = useState(false);
 
   const load = async () => {
     try {
@@ -750,7 +751,10 @@ function TeacherStudentsOnlyView({ globalSearch }) {
                   return (
                     <tr
                       key={s.id}
-                      onClick={() => setSelectedStudentId(s.id)}
+                      onClick={() => {
+                        setOpenInEditMode(false);
+                        setSelectedStudentId(s.id);
+                      }}
                       className="hover:bg-[#F4F8FD] cursor-pointer"
                     >
                       <td className="py-3 pr-3 font-bold text-[#475D7D]">
@@ -770,16 +774,31 @@ function TeacherStudentsOnlyView({ globalSearch }) {
                         <StatusBadge status={s.status} />
                       </td>
                       <td className="py-3">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedStudentId(s.id);
-                          }}
-                          className="kairo-btn-secondary text-xs py-1 px-2.5"
-                        >
-                          <Eye className="w-3.5 h-3.5" /> View
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenInEditMode(false);
+                              setSelectedStudentId(s.id);
+                            }}
+                            className="kairo-btn-secondary text-xs py-1 px-2.5"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> View
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenInEditMode(true);
+                              setSelectedStudentId(s.id);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[#EFF6FF] text-[#0062E6] hover:bg-[#DBEAFE] text-xs font-bold inline-flex items-center gap-1"
+                            title="Edit Student Information"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Edit
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -801,7 +820,11 @@ function TeacherStudentsOnlyView({ globalSearch }) {
       <StudentDetailModal
         studentId={selectedStudentId}
         mode="teacher"
-        onClose={() => setSelectedStudentId(null)}
+        initialEdit={openInEditMode}
+        onClose={() => {
+          setSelectedStudentId(null);
+          setOpenInEditMode(false);
+        }}
         onUpdated={load}
       />
     </div>
