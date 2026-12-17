@@ -356,6 +356,12 @@ export default function StudentDetailModal({ studentId, mode = 'admin', onClose,
             `${letterPreview.title || 'KairoEdge_Letter'}.pdf`
           )
         }
+        onDownloadManual={() =>
+          downloadFile(
+            `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf&manual=1`,
+            `${letterPreview.title || 'KairoEdge_Letter'}_Manual.pdf`
+          )
+        }
       />
     </Modal>
   );

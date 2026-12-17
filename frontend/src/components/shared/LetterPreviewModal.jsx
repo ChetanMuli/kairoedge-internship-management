@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import { LoadingSpinner, Modal } from '../ui/Components';
 
 export default function LetterPreviewModal({
@@ -11,6 +11,9 @@ export default function LetterPreviewModal({
   error,
   onClose,
   onDownload,
+  onDownloadManual,
+  manualMode = false,
+  onToggleManualMode,
 }) {
   useEffect(() => {
     return () => {
@@ -41,15 +44,52 @@ export default function LetterPreviewModal({
           />
         ) : null}
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-blue-600/10">
-          <button type="button" onClick={onClose} className="kairo-btn-secondary text-xs">
-            Close
-          </button>
-          {onDownload && !loading && !error && (
-            <button type="button" onClick={onDownload} className="kairo-btn-primary text-xs">
-              <Download className="w-3.5 h-3.5" /> Download PDF
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blue-600/10">
+          {onToggleManualMode ? (
+            <div className="inline-flex rounded-xl bg-[#F4F8FD] p-1 border border-blue-600/10">
+              <button
+                type="button"
+                onClick={() => onToggleManualMode(false)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  !manualMode ? 'bg-[#0062E6] text-white shadow-xs' : 'text-[#475D7D] hover:text-[#07152E]'
+                }`}
+              >
+                With Stamp &amp; Sign
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleManualMode(true)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  manualMode ? 'bg-amber-600 text-white shadow-xs' : 'text-[#475D7D] hover:text-[#07152E]'
+                }`}
+              >
+                Manual (No Stamp/Sign)
+              </button>
+            </div>
+          ) : (
+            <div />
           )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button type="button" onClick={onClose} className="kairo-btn-secondary text-xs">
+              Close
+            </button>
+            {onDownloadManual && !loading && !error && (
+              <button
+                type="button"
+                onClick={onDownloadManual}
+                className="kairo-btn-secondary text-xs"
+                title="Download clean PDF without digital stamp & signatures for physical stamping/signing"
+              >
+                <Printer className="w-3.5 h-3.5 text-amber-600" /> Download Blank (Manual)
+              </button>
+            )}
+            {onDownload && !loading && !error && (
+              <button type="button" onClick={onDownload} className="kairo-btn-primary text-xs">
+                <Download className="w-3.5 h-3.5" /> {manualMode ? 'Download Manual PDF' : 'Download PDF'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </Modal>

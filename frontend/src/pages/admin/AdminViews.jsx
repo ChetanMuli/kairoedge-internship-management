@@ -1781,9 +1781,11 @@ export function AdminLettersView() {
   const [regFilterType, setRegFilterType] = useState('');
   const [singleAssignModal, setSingleAssignModal] = useState(null);
   const [singleLetterType, setSingleLetterType] = useState('offer');
+  const [manualPrintMode, setManualPrintMode] = useState(false);
   const [letterPreview, setLetterPreview] = useState({ open: false, title: '', subtitle: '', url: '', loading: false, error: '', studentId: null, type: '' });
 
-  const openViewLetter = async (studentId, lType, studentName, subtitle = '') => {
+  const openViewLetter = async (studentId, lType, studentName, subtitle = '', overrideManual = null) => {
+    const useManual = overrideManual !== null ? overrideManual : manualPrintMode;
     const labelMap = { offer: 'Offer Letter', joining: 'Joining Letter', completion: 'Completion Certificate' };
     setLetterPreview({
       open: true,
@@ -1796,7 +1798,7 @@ export function AdminLettersView() {
       type: lType,
     });
     try {
-      const url = await fetchPdfBlobUrl(`/letters/${studentId}/${lType}?format=pdf&preview=1`);
+      const url = await fetchPdfBlobUrl(`/letters/${studentId}/${lType}?format=pdf&preview=1${useManual ? '&manual=1' : ''}`);
       setLetterPreview((p) => ({ ...p, url, loading: false }));
     } catch (err) {
       setLetterPreview((p) => ({
@@ -1875,13 +1877,14 @@ export function AdminLettersView() {
     try {
       await downloadFile(
         '/letters/bulk-zip',
-        `KairoEdge_${bulkType}_Bulk.zip`,
+        `KairoEdge_${bulkType}${manualPrintMode ? '_Manual' : ''}_Bulk.zip`,
         'POST',
         {
           student_ids: selectedIds,
           batch_id: filterBatch || undefined,
           domain_id: filterDomain || undefined,
           type: bulkType,
+          manual: manualPrintMode,
         }
       );
       toast.success('Bulk ZIP generated & downloaded!');
@@ -1891,13 +1894,14 @@ export function AdminLettersView() {
     }
   };
 
-  const handleSingleDownload = async (student, type, format) => {
+  const handleSingleDownload = async (student, type, format, forceManual = null) => {
+    const useManual = forceManual !== null ? forceManual : manualPrintMode;
     try {
       await downloadFile(
-        `/letters/${student.id}/${type}?format=${format}`,
-        `${student.name.replace(/\s+/g, '_')}_${type}.${format}`
+        `/letters/${student.id}/${type}?format=${format}${useManual ? '&manual=1' : ''}`,
+        `${student.name.replace(/\s+/g, '_')}_${type}${useManual ? '_Manual' : ''}.${format}`
       );
-      toast.success(`Generated ${type.toUpperCase()} (${format.toUpperCase()})`);
+      toast.success(`Generated ${type.toUpperCase()} (${useManual ? 'Manual Print' : 'With Stamp & Sign'})`);
       loadAll();
     } catch (err) {
       // blob error decoding
@@ -1971,31 +1975,53 @@ export function AdminLettersView() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-3">
-          <select
-            className="kairo-input w-auto"
-            value={filterBatch}
-            onChange={(e) => setFilterBatch(e.target.value)}
-          >
-            <option value="">All Batches</option>
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} ({b.type})
-              </option>
-            ))}
-          </select>
-          <select
-            className="kairo-input w-auto"
-            value={filterDomain}
-            onChange={(e) => setFilterDomain(e.target.value)}
-          >
-            <option value="">All Domains</option>
-            {domains.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-3">
+            <select
+              className="kairo-input w-auto"
+              value={filterBatch}
+              onChange={(e) => setFilterBatch(e.target.value)}
+            >
+              <option value="">All Batches</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.type})
+                </option>
+              ))}
+            </select>
+            <select
+              className="kairo-input w-auto"
+              value={filterDomain}
+              onChange={(e) => setFilterDomain(e.target.value)}
+            >
+              <option value="">All Domains</option>
+              {domains.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="inline-flex rounded-xl bg-[#F4F8FD] p-1 border border-blue-600/10">
+            <button
+              type="button"
+              onClick={() => setManualPrintMode(false)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                !manualPrintMode ? 'bg-[#0062E6] text-white shadow-xs' : 'text-[#475D7D] hover:text-[#07152E]'
+              }`}
+            >
+              With Stamp &amp; Sign
+            </button>
+            <button
+              type="button"
+              onClick={() => setManualPrintMode(true)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                manualPrintMode ? 'bg-amber-600 text-white shadow-xs' : 'text-[#475D7D] hover:text-[#07152E]'
+              }`}
+            >
+              Manual (No Stamp/Sign)
+            </button>
+          </div>
         </div>
 
         {/* Dedicated Selected-Students Action Bar (appears when students are selected) */}
@@ -2228,7 +2254,7 @@ export function AdminLettersView() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blue-600/10">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() =>
@@ -2245,10 +2271,17 @@ export function AdminLettersView() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'pdf')}
+                  onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'pdf', false)}
                   className="kairo-btn-secondary text-xs py-2"
                 >
-                  <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Download PDF
+                  <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Download (Stamp &amp; Sign)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSingleDownload(singleAssignModal, singleLetterType, 'pdf', true)}
+                  className="kairo-btn-secondary text-xs py-2"
+                >
+                  <Download className="w-3.5 h-3.5 text-amber-600" /> Download Blank (Manual)
                 </button>
               </div>
               <button
@@ -2354,10 +2387,13 @@ export function AdminLettersView() {
                       <button
                         type="button"
                         onClick={() =>
-                          downloadFile(`/letters/${l.student_id}/${l.type}?format=pdf`, `${l.student_name}_${l.type}.pdf`)
+                          downloadFile(
+                            `/letters/${l.student_id}/${l.type}?format=pdf${manualPrintMode ? '&manual=1' : ''}`,
+                            `${l.student_name}_${l.type}${manualPrintMode ? '_Manual' : ''}.pdf`
+                          )
                         }
                         className="p-1.5 rounded-lg bg-[#F4F8FD] text-[#07152E] hover:bg-blue-100"
-                        title="Download PDF"
+                        title={manualPrintMode ? 'Download Blank PDF (Manual Sign/Stamp)' : 'Download PDF'}
                       >
                         <Download className="w-4 h-4" />
                       </button>
@@ -2401,11 +2437,25 @@ export function AdminLettersView() {
         previewUrl={letterPreview.url}
         loading={letterPreview.loading}
         error={letterPreview.error}
+        manualMode={manualPrintMode}
+        onToggleManualMode={(nextManual) => {
+          setManualPrintMode(nextManual);
+          if (letterPreview.studentId && letterPreview.type) {
+            const namePart = (letterPreview.title || '').split('—')[1]?.trim() || '';
+            openViewLetter(letterPreview.studentId, letterPreview.type, namePart, letterPreview.subtitle, nextManual);
+          }
+        }}
         onClose={() => setLetterPreview((p) => ({ ...p, open: false, url: '' }))}
         onDownload={() =>
           downloadFile(
-            `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf`,
-            `${letterPreview.title || 'KairoEdge_Letter'}.pdf`
+            `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf${manualPrintMode ? '&manual=1' : ''}`,
+            `${letterPreview.title || 'KairoEdge_Letter'}${manualPrintMode ? '_Manual' : ''}.pdf`
+          )
+        }
+        onDownloadManual={() =>
+          downloadFile(
+            `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf&manual=1`,
+            `${letterPreview.title || 'KairoEdge_Letter'}_Manual.pdf`
           )
         }
       />

@@ -187,7 +187,15 @@ function applyPlaceholders(text, student, letterRecord, settings) {
   return output;
 }
 
-async function generateLetterPDFBuffer({ student, letterRecord, settings, template, verifyBaseUrl }) {
+async function generateLetterPDFBuffer({
+  student,
+  letterRecord,
+  settings,
+  template,
+  verifyBaseUrl,
+  includeStamp = true,
+  includeSignatures = true,
+}) {
   const subject = applyPlaceholders(template.subject, student, letterRecord, settings);
   const body = applyPlaceholders(template.body_html, student, letterRecord, settings);
 
@@ -439,7 +447,7 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
     ];
 
     directors.forEach((dir) => {
-      if (dir.sigFile) {
+      if (includeSignatures && dir.sigFile) {
         try {
           doc.image(dir.sigFile, dir.x + 8, sigBaseY + 12, { fit: [115, 34] });
         } catch {
@@ -463,6 +471,15 @@ async function generateLetterPDFBuffer({ student, letterRecord, settings, templa
         .fillColor('#475D7D')
         .text(dir.role, dir.x, sigBaseY + 67, { width: 145 });
     });
+
+    // Official Company Round Stamp placed neatly beside Directors and clear of the QR box
+    if (includeStamp && stampFile) {
+      try {
+        doc.image(stampFile, 362, sigBaseY + 2, { fit: [68, 68] });
+      } catch {
+        // leave blank space if stamp image cannot be read
+      }
+    }
 
     // Bottom bar
     if (!letterheadFile) {

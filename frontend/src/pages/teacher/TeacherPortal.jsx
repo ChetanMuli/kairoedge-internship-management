@@ -815,10 +815,12 @@ function TeacherLettersView() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [filterBatch, setFilterBatch] = useState('');
   const [letterType, setLetterType] = useState('offer');
+  const [manualPrintMode, setManualPrintMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [preview, setPreview] = useState({ open: false, title: '', url: '', loading: false, error: '', studentId: null, type: '' });
 
-  const openViewLetter = async (studentId, lType, studentName) => {
+  const openViewLetter = async (studentId, lType, studentName, overrideManual = null) => {
+    const useManual = overrideManual !== null ? overrideManual : manualPrintMode;
     const labelMap = { offer: 'Offer Letter', joining: 'Joining Letter', completion: 'Completion Certificate' };
     setPreview({
       open: true,
@@ -830,7 +832,7 @@ function TeacherLettersView() {
       type: lType,
     });
     try {
-      const url = await fetchPdfBlobUrl(`/letters/${studentId}/${lType}?format=pdf&preview=1`);
+      const url = await fetchPdfBlobUrl(`/letters/${studentId}/${lType}?format=pdf&preview=1${useManual ? '&manual=1' : ''}`);
       setPreview((p) => ({ ...p, url, loading: false }));
     } catch (err) {
       setPreview((p) => ({
@@ -921,16 +923,42 @@ function TeacherLettersView() {
             <button
               type="button"
               onClick={() =>
-                downloadFile('/letters/bulk-zip', `Batch_${letterType}_Letters.zip`, 'POST', {
-                  student_ids: selectedIds,
-                  batch_id: filterBatch || undefined,
-                  type: letterType,
-                })
+                downloadFile(
+                  '/letters/bulk-zip',
+                  `Batch_${letterType}${manualPrintMode ? '_Manual' : ''}_Letters.zip`,
+                  'POST',
+                  {
+                    student_ids: selectedIds,
+                    batch_id: filterBatch || undefined,
+                    type: letterType,
+                    manual: manualPrintMode,
+                  }
+                )
               }
               className="kairo-btn-secondary text-xs"
             >
               <Archive className="w-3.5 h-3.5" /> Bulk ZIP
             </button>
+            <div className="inline-flex rounded-xl bg-[#F4F8FD] p-1 border border-blue-600/10">
+              <button
+                type="button"
+                onClick={() => setManualPrintMode(false)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                  !manualPrintMode ? 'bg-[#0062E6] text-white shadow-xs' : 'text-[#475D7D] hover:text-[#07152E]'
+                }`}
+              >
+                Stamp &amp; Sign
+              </button>
+              <button
+                type="button"
+                onClick={() => setManualPrintMode(true)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                  manualPrintMode ? 'bg-amber-600 text-white shadow-xs' : 'text-[#475D7D] hover:text-[#07152E]'
+                }`}
+              >
+                Manual
+              </button>
+            </div>
           </div>
         </div>
 
@@ -989,7 +1017,10 @@ function TeacherLettersView() {
                       <button
                         type="button"
                         onClick={() =>
-                          downloadFile(`/letters/${s.id}/${letterType}?format=pdf`, `${s.name}_${letterType}.pdf`)
+                          downloadFile(
+                            `/letters/${s.id}/${letterType}?format=pdf${manualPrintMode ? '&manual=1' : ''}`,
+                            `${s.name}_${letterType}${manualPrintMode ? '_Manual' : ''}.pdf`
+                          )
                         }
                         className="px-2.5 py-1 rounded-lg bg-[#EFF6FF] text-[#0062E6] text-xs font-bold"
                       >
@@ -1053,7 +1084,10 @@ function TeacherLettersView() {
                     <button
                       type="button"
                       onClick={() =>
-                        downloadFile(`/letters/${l.student_id}/${l.type}?format=pdf`, `${l.student_name}_${l.type}.pdf`)
+                        downloadFile(
+                          `/letters/${l.student_id}/${l.type}?format=pdf${manualPrintMode ? '&manual=1' : ''}`,
+                          `${l.student_name}_${l.type}${manualPrintMode ? '_Manual' : ''}.pdf`
+                        )
                       }
                       className="px-2 py-1 rounded-lg bg-[#EFF6FF] text-[#0062E6] font-bold inline-flex items-center gap-1"
                     >
@@ -1081,9 +1115,26 @@ function TeacherLettersView() {
         previewUrl={preview.url}
         loading={preview.loading}
         error={preview.error}
+        manualMode={manualPrintMode}
+        onToggleManualMode={(nextManual) => {
+          setManualPrintMode(nextManual);
+          if (preview.studentId && preview.type) {
+            const namePart = (preview.title || '').split('—')[1]?.trim() || '';
+            openViewLetter(preview.studentId, preview.type, namePart, nextManual);
+          }
+        }}
         onClose={() => setPreview((p) => ({ ...p, open: false, url: '' }))}
         onDownload={() =>
-          downloadFile(`/letters/${preview.studentId}/${preview.type}?format=pdf`, `${preview.title || 'Letter'}.pdf`)
+          downloadFile(
+            `/letters/${preview.studentId}/${preview.type}?format=pdf${manualPrintMode ? '&manual=1' : ''}`,
+            `${preview.title || 'Letter'}${manualPrintMode ? '_Manual' : ''}.pdf`
+          )
+        }
+        onDownloadManual={() =>
+          downloadFile(
+            `/letters/${preview.studentId}/${preview.type}?format=pdf&manual=1`,
+            `${preview.title || 'Letter'}_Manual.pdf`
+          )
         }
       />
     </div>

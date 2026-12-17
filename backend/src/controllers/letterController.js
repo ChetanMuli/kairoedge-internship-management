@@ -267,6 +267,9 @@ async function downloadSingleLetter(req, res) {
     }
 
     const isPreview = req.query.preview === '1';
+    const manualMode = req.query.manual === '1' || req.query.manual === 'true';
+    const includeStamp = !manualMode && req.query.stamp !== '0';
+    const includeSignatures = !manualMode && req.query.sign !== '0';
 
     const { letterRecord, student, settings } = await ensureLetterRecord({
       studentId,
@@ -318,6 +321,8 @@ async function downloadSingleLetter(req, res) {
       settings,
       template,
       verifyBaseUrl: resolveVerifyBaseUrl(req),
+      includeStamp,
+      includeSignatures,
     });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
@@ -388,6 +393,8 @@ async function downloadBulkZip(req, res) {
     const skipped = [];
     let generatedCount = 0;
     const verifyBaseUrl = resolveVerifyBaseUrl(req);
+    const bulkManualMode =
+      req.body?.manual === true || req.body?.manual === '1' || req.query.manual === '1';
 
     for (const sid of ids) {
       try {
@@ -404,6 +411,8 @@ async function downloadBulkZip(req, res) {
           settings,
           template,
           verifyBaseUrl,
+          includeStamp: !bulkManualMode,
+          includeSignatures: !bulkManualMode,
         });
         const fileName = `${sanitizeFilename(student.name)}_${TITLE_MAP[type]}.pdf`;
         archive.append(pdfBuf, { name: fileName });
