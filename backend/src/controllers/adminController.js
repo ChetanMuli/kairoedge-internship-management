@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const { query, getPool } = require('../config/db');
 const { logAudit, createNotification } = require('../utils/audit');
+const { delCache } = require('../utils/cache');
 const {
   computeEndDate,
   durationLabelToMonths,
@@ -558,6 +559,7 @@ async function createDomain(req, res) {
       details: { name: name.trim() },
       req,
     });
+    delCache('public_meta');
     res.status(201).json({ id: result.insertId, message: 'Domain created' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -587,6 +589,7 @@ async function updateDomain(req, res) {
       details: { name, active },
       req,
     });
+    delCache('public_meta');
     res.json({ message: 'Domain updated' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update domain' });
@@ -759,6 +762,7 @@ async function createBatch(req, res) {
       details: { name: name.trim(), type, domain_ids: pickedDomainIds, duration_label: label, registration_open: regOpen },
       req,
     });
+    delCache('public_meta');
     res.status(201).json({ id: resIns.insertId, message: 'Internship created successfully' });
   } catch (err) {
     console.error('createBatch error:', err);
@@ -835,6 +839,7 @@ async function updateBatch(req, res) {
       details: { name, domain_ids: pickedDomainIds, teacher_id, status, registration_open },
       req,
     });
+    delCache('public_meta');
     res.json({ message: 'Internship updated successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update internship' });
@@ -1117,6 +1122,7 @@ async function softDeleteDomain(req, res) {
       details: { name: rows[0].name },
       req,
     });
+    delCache('public_meta');
     res.json({ message: 'Domain moved to Recycle Bin' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete domain' });
@@ -1137,6 +1143,7 @@ async function softDeleteBatch(req, res) {
       details: { name: rows[0].name },
       req,
     });
+    delCache('public_meta');
     res.json({ message: 'Internship moved to Recycle Bin' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete internship' });

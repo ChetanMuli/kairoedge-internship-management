@@ -74,6 +74,8 @@ function parseTeacherPermissions(raw) {
   }
 }
 
+let lastExpiredSyncMs = 0;
+
 module.exports = {
   DURATION_OPTIONS,
   durationLabelToMonths,
@@ -83,7 +85,10 @@ module.exports = {
   sanitizeFilename,
   DEFAULT_TEACHER_PERMISSIONS,
   parseTeacherPermissions,
-  async syncExpiredBatches(queryFn) {
+  async syncExpiredBatches(queryFn, force = false) {
+    const now = Date.now();
+    if (!force && now - lastExpiredSyncMs < 60000) return;
+    lastExpiredSyncMs = now;
     try {
       await queryFn(
         `UPDATE batches

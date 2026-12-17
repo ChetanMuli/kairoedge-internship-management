@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { query, getPool } = require('../config/db');
 const { logAudit } = require('../utils/audit');
+const { delCache } = require('../utils/cache');
 const { DEFAULT_TEACHER_PERMISSIONS, parseTeacherPermissions } = require('../utils/helpers');
 
 async function getCompanySettings(req, res) {
@@ -109,6 +110,7 @@ async function updateCompanySettings(req, res) {
       req,
     });
 
+    delCache('public_meta');
     const updated = await query('SELECT * FROM company_settings WHERE id = 1');
     res.json({ message: 'Company settings saved', settings: updated[0] });
   } catch (err) {

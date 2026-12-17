@@ -385,6 +385,25 @@ const MIGRATIONS = [
   ['attendance_records', 'mode', "ALTER TABLE attendance_records ADD COLUMN mode ENUM('Online','Offline') NOT NULL DEFAULT 'Offline'"],
 ];
 
+const INDEX_MIGRATIONS = [
+  ['users', 'idx_users_del_role_status', 'CREATE INDEX idx_users_del_role_status ON users (deleted_at, role, status)'],
+  ['users', 'idx_users_created', 'CREATE INDEX idx_users_created ON users (created_at)'],
+  ['domains', 'idx_domains_active_del', 'CREATE INDEX idx_domains_active_del ON domains (active, deleted_at)'],
+  ['batches', 'idx_batches_reg_open', 'CREATE INDEX idx_batches_reg_open ON batches (registration_open, status, deleted_at, start_date)'],
+  ['colleges', 'idx_colleges_active_del', 'CREATE INDEX idx_colleges_active_del ON colleges (active, deleted_at, city)'],
+  ['student_profiles', 'idx_sp_req_batch', 'CREATE INDEX idx_sp_req_batch ON student_profiles (requested_batch_id)'],
+  ['student_profiles', 'idx_sp_pref_domain', 'CREATE INDEX idx_sp_pref_domain ON student_profiles (preferred_domain_id)'],
+  ['student_profiles', 'idx_sp_college', 'CREATE INDEX idx_sp_college ON student_profiles (college(100))'],
+  ['letters', 'idx_letters_student_del', 'CREATE INDEX idx_letters_student_del ON letters (student_id, deleted_at)'],
+  ['notifications', 'idx_notif_user_created', 'CREATE INDEX idx_notif_user_created ON notifications (user_id, created_at)'],
+  ['attendance_sessions', 'idx_att_sess_live', 'CREATE INDEX idx_att_sess_live ON attendance_sessions (batch_id, is_active, open_from, open_to)'],
+  ['tasks', 'idx_tasks_del', 'CREATE INDEX idx_tasks_del ON tasks (deleted_at, batch_id, domain_id)'],
+  ['announcements', 'idx_ann_del_created', 'CREATE INDEX idx_ann_del_created ON announcements (deleted_at, created_at)'],
+  ['support_queries', 'idx_sq_del_status', 'CREATE INDEX idx_sq_del_status ON support_queries (deleted_at, status)'],
+  ['teams', 'idx_teams_del_batch', 'CREATE INDEX idx_teams_del_batch ON teams (deleted_at, batch_id)'],
+  ['projects', 'idx_proj_del_team', 'CREATE INDEX idx_proj_del_team ON projects (deleted_at, team_id, batch_id)'],
+];
+
 async function initSchema() {
   await ensureDatabaseExists();
   const pool = getPool();
@@ -395,6 +414,12 @@ async function initSchema() {
     const [cols] = await pool.query(`SHOW COLUMNS FROM \`${table}\` LIKE ?`, [column]);
     if (!cols.length) {
       await pool.query(alterSql);
+    }
+  }
+  for (const [table, idxName, createIdxSql] of INDEX_MIGRATIONS) {
+    const [idxs] = await pool.query(`SHOW INDEX FROM \`${table}\` WHERE Key_name = ?`, [idxName]);
+    if (!idxs.length) {
+      await pool.query(createIdxSql).catch(() => {});
     }
   }
 }

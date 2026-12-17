@@ -1,5 +1,6 @@
 const { query } = require('../config/db');
 const { logAudit, createNotification } = require('../utils/audit');
+const { delCache } = require('../utils/cache');
 const {
   computeEndDate,
   durationLabelToMonths,
@@ -232,6 +233,7 @@ async function createTeacherBatch(req, res) {
       details: { name: name.trim(), type, domain_ids: pickedDomainIds, duration_label: label },
       req,
     });
+    delCache('public_meta');
     res.status(201).json({ id: resIns.insertId, message: 'Internship created successfully!' });
   } catch (err) {
     console.error('createTeacherBatch error:', err);
@@ -340,6 +342,7 @@ async function updateTeacherBatch(req, res) {
         [start_date || null, end_date || null, batchId]
       );
     }
+    delCache('public_meta');
     res.json({ message: 'Batch updated successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update batch' });
@@ -1021,6 +1024,7 @@ async function softDeleteTeacherBatch(req, res) {
       details: { name: rows[0].name },
       req,
     });
+    delCache('public_meta');
     res.json({ message: 'Internship moved to Recycle Bin' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete internship' });

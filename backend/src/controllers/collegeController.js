@@ -1,5 +1,6 @@
 const { query } = require('../config/db');
 const { logAudit } = require('../utils/audit');
+const { delCache } = require('../utils/cache');
 
 async function listColleges(req, res) {
   try {
@@ -51,6 +52,7 @@ async function createCollege(req, res) {
       details: { name: name.trim(), city: cleanCity },
       req,
     });
+    delCache('public_meta');
     res.status(201).json({ id: resIns.insertId, message: 'College added successfully' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -80,6 +82,7 @@ async function updateCollege(req, res) {
         id,
       ]
     );
+    delCache('public_meta');
     res.json({ message: 'College updated successfully' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -103,6 +106,7 @@ async function softDeleteCollege(req, res) {
       details: { name: rows[0].name },
       req,
     });
+    delCache('public_meta');
     res.json({ message: 'College moved to Recycle Bin' });
   } catch {
     res.status(500).json({ error: 'Failed to delete college' });

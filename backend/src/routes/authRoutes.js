@@ -1,13 +1,30 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const { authenticate } = require('../middleware/auth');
 const { studentDocsUpload } = require('../middleware/upload');
 const ctrl = require('../controllers/authController');
 
 const router = express.Router();
 
+// Dedicated burst-safe limiters (public-meta & me stay unrestricted; campus NAT bursts supported)
+const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1000,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 400,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 router.get('/public-meta', ctrl.getPublicMeta);
 router.post(
   '/register',
+  registerLimiter,
   studentDocsUpload.fields([
     { name: 'aadhaar', maxCount: 1 },
     { name: 'passport_photo', maxCount: 1 },
@@ -15,7 +32,7 @@ router.post(
   ]),
   ctrl.registerStudent
 );
-router.post('/login', ctrl.login);
+router.post('/login', loginLimiter, ctrl.login);
 router.get('/me', authenticate, ctrl.getMe);
 router.put(
   '/profile',

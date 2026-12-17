@@ -1,7 +1,8 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { query, getPool } = require('../config/db');
-const { logAudit, createNotification } = require('../utils/audit');
+const { logAudit } = require('../utils/audit');
+const { getOrSetCache } = require('../utils/cache');
 const {
   DURATION_OPTIONS,
   durationLabelToMonths,
@@ -23,62 +24,71 @@ function signToken(user) {
 
 async function getPublicMeta(req, res) {
   try {
-    await syncExpiredBatches(query);
-    const domains = await query(
-      'SELECT id, name, description FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC'
-    );
-    const openBatchesRaw = await query(
-      `SELECT b.id, b.name, b.domain_id, b.type, b.duration_months, b.duration_label,
-              b.start_date, b.end_date, b.description, d.name AS domain_name
-       FROM batches b
-       LEFT JOIN domains d ON d.id = b.domain_id
-       WHERE b.registration_open = 1 AND b.deleted_at IS NULL AND b.status IN ('upcoming', 'active')
-       ORDER BY b.start_date ASC, b.name ASC`
-    );
-    const bdRows = openBatchesRaw.length
-      ? await query(
-          `SELECT bd.batch_id, d.id, d.name
-           FROM batch_domains bd
-           JOIN domains d ON d.id = bd.domain_id
-           WHERE d.active = 1 AND d.deleted_at IS NULL
-           ORDER BY d.name ASC`
-        )
-      : [];
-    const bdMap = {};
-    for (const r of bdRows) {
-      if (!bdMap[r.batch_id]) bdMap[r.batch_id] = [];
-      bdMap[r.batch_id].push({ id: r.id, name: r.name });
-    }
-    const openBatches = openBatchesRaw.map((b) => {
-      const fallbackActiveDom = domains.find((dm) => Number(dm.id) === Number(b.domain_id));
-      const doms = bdMap[b.id]?.length
-        ? bdMap[b.id]
-        : fallbackActiveDom
-        ? [{ id: fallbackActiveDom.id, name: fallbackActiveDom.name }]
+    const payload = await getOrSetCache('public_meta', 30000, async () => {
+      await syncExpiredBatches(query);
+      const [domains, openBatchesRaw, settingsRows, colleges] = await Promise.all([
+        query(
+          'SELECT id, name, description FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC'
+        ),
+        query(
+          `SELECT b.id, b.name, b.domain_id, b.type, b.duration_months, b.duration_label,
+                  b.start_date, b.end_date, b.description, d.name AS domain_name
+           FROM batches b
+           LEFT JOIN domains d ON d.id = b.domain_id
+           WHERE b.registration_open = 1 AND b.deleted_at IS NULL AND b.status IN ('upcoming', 'active')
+           ORDER BY b.start_date ASC, b.name ASC`
+        ),
+        query(
+          'SELECT company_name, tagline, address, email, phone, website, logo_path, qr_verification_enabled FROM company_settings WHERE id = 1'
+        ),
+        query(
+          'SELECT id, name, city FROM colleges WHERE active = 1 AND deleted_at IS NULL ORDER BY city ASC, name ASC'
+        ),
+      ]);
+
+      const bdRows = openBatchesRaw.length
+        ? await query(
+            `SELECT bd.batch_id, d.id, d.name
+             FROM batch_domains bd
+             JOIN domains d ON d.id = bd.domain_id
+             WHERE d.active = 1 AND d.deleted_at IS NULL
+             ORDER BY d.name ASC`
+          )
         : [];
+      const bdMap = {};
+      for (const r of bdRows) {
+        if (!bdMap[r.batch_id]) bdMap[r.batch_id] = [];
+        bdMap[r.batch_id].push({ id: r.id, name: r.name });
+      }
+      const openBatches = openBatchesRaw.map((b) => {
+        const fallbackActiveDom = domains.find((dm) => Number(dm.id) === Number(b.domain_id));
+        const doms = bdMap[b.id]?.length
+          ? bdMap[b.id]
+          : fallbackActiveDom
+          ? [{ id: fallbackActiveDom.id, name: fallbackActiveDom.name }]
+          : [];
+        return {
+          ...b,
+          domains: doms,
+          domain_names: doms.map((x) => x.name).join(', '),
+        };
+      });
+
       return {
-        ...b,
-        domains: doms,
-        domain_names: doms.map((x) => x.name).join(', '),
+        domains,
+        colleges,
+        openBatches,
+        durationOptions: DURATION_OPTIONS,
+        company: settingsRows[0] || {
+          company_name: 'KairoEdge Technologies Private Limited',
+          tagline: 'Your Business, Our Technology',
+          address: 'Pune (HQ) & Ahilyanagar, Maharashtra, India',
+        },
       };
     });
-    const settingsRows = await query(
-      'SELECT company_name, tagline, address, email, phone, website, logo_path, qr_verification_enabled FROM company_settings WHERE id = 1'
-    );
-    const colleges = await query(
-      'SELECT id, name, city FROM colleges WHERE active = 1 AND deleted_at IS NULL ORDER BY city ASC, name ASC'
-    );
-    res.json({
-      domains,
-      colleges,
-      openBatches,
-      durationOptions: DURATION_OPTIONS,
-      company: settingsRows[0] || {
-        company_name: 'KairoEdge Technologies Private Limited',
-        tagline: 'Your Business, Our Technology',
-        address: 'Pune (HQ) & Ahilyanagar, Maharashtra, India',
-      },
-    });
+
+    res.setHeader('Cache-Control', 'public, max-age=15');
+    res.json(payload);
   } catch (err) {
     console.error('getPublicMeta error:', err);
     res.status(500).json({ error: 'Failed to load portal metadata' });
@@ -224,28 +234,43 @@ async function registerStudent(req, res) {
     );
     await conn.commit();
 
-    const admins = await query("SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active'");
-    for (const adm of admins) {
-      await createNotification({
-        userId: adm.id,
-        title: 'New Student Registration',
-        message: `${name.trim()} (${college.trim()}) registered for ${domRows[0].name} (${finalDurationLabel} ${finalType}).`,
-        type: 'approval',
-      });
-    }
-
-    await logAudit({
-      user: { id: userId, name: name.trim(), role: 'student' },
-      action: 'STUDENT_REGISTERED',
-      entityType: 'user',
-      entityId: userId,
-      details: { email: cleanEmail, domain: domRows[0].name, internship_type: finalType, duration: finalDurationLabel, requested_batch_id: reqBatchId },
-      req,
-    });
-
     res.status(201).json({
       message: 'Registration submitted successfully! Your application is pending Admin approval.',
       status: 'pending',
+    });
+
+    // Notify admins in one batch insert & write audit log asynchronously off the response path
+    setImmediate(async () => {
+      try {
+        const admins = await query(
+          "SELECT id FROM users WHERE role IN ('admin', 'super_admin') AND status = 'active' AND deleted_at IS NULL"
+        );
+        if (admins.length) {
+          const notifMsg = `${name.trim()} (${college.trim()}) registered for ${domRows[0].name} (${finalDurationLabel} ${finalType}).`;
+          const placeholders = admins.map(() => '(?, ?, ?, ?)').join(',');
+          const vals = admins.flatMap((a) => [a.id, 'New Student Registration', notifMsg, 'approval']);
+          await query(
+            `INSERT INTO notifications (user_id, title, message, type) VALUES ${placeholders}`,
+            vals
+          );
+        }
+        await logAudit({
+          user: { id: userId, name: name.trim(), role: 'student' },
+          action: 'STUDENT_REGISTERED',
+          entityType: 'user',
+          entityId: userId,
+          details: {
+            email: cleanEmail,
+            domain: domRows[0].name,
+            internship_type: finalType,
+            duration: finalDurationLabel,
+            requested_batch_id: reqBatchId,
+          },
+          req,
+        });
+      } catch {
+        // non-blocking post-registration hooks
+      }
     });
   } catch (err) {
     await conn.rollback().catch(() => {});

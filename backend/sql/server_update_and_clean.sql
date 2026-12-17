@@ -485,6 +485,55 @@ PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 ALTER TABLE users
   MODIFY COLUMN status ENUM('pending','approved','active','completed','rejected','disabled') NOT NULL DEFAULT 'pending';
 
+-- High-Concurrency Performance Indexes (MySQL CLI & phpMyAdmin safe, idempotent)
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'idx_users_del_role_status') = 0, 'CREATE INDEX idx_users_del_role_status ON users (deleted_at, role, status)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'idx_users_created') = 0, 'CREATE INDEX idx_users_created ON users (created_at)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'domains' AND INDEX_NAME = 'idx_domains_active_del') = 0, 'CREATE INDEX idx_domains_active_del ON domains (active, deleted_at)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'batches' AND INDEX_NAME = 'idx_batches_reg_open') = 0, 'CREATE INDEX idx_batches_reg_open ON batches (registration_open, status, deleted_at, start_date)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'colleges' AND INDEX_NAME = 'idx_colleges_active_del') = 0, 'CREATE INDEX idx_colleges_active_del ON colleges (active, deleted_at, city)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND INDEX_NAME = 'idx_sp_req_batch') = 0, 'CREATE INDEX idx_sp_req_batch ON student_profiles (requested_batch_id)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND INDEX_NAME = 'idx_sp_pref_domain') = 0, 'CREATE INDEX idx_sp_pref_domain ON student_profiles (preferred_domain_id)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'student_profiles' AND INDEX_NAME = 'idx_sp_college') = 0, 'CREATE INDEX idx_sp_college ON student_profiles (college(100))', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'letters' AND INDEX_NAME = 'idx_letters_student_del') = 0, 'CREATE INDEX idx_letters_student_del ON letters (student_id, deleted_at)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notifications' AND INDEX_NAME = 'idx_notif_user_created') = 0, 'CREATE INDEX idx_notif_user_created ON notifications (user_id, created_at)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'attendance_sessions' AND INDEX_NAME = 'idx_att_sess_live') = 0, 'CREATE INDEX idx_att_sess_live ON attendance_sessions (batch_id, is_active, open_from, open_to)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND INDEX_NAME = 'idx_tasks_del') = 0, 'CREATE INDEX idx_tasks_del ON tasks (deleted_at, batch_id, domain_id)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'announcements' AND INDEX_NAME = 'idx_ann_del_created') = 0, 'CREATE INDEX idx_ann_del_created ON announcements (deleted_at, created_at)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'support_queries' AND INDEX_NAME = 'idx_sq_del_status') = 0, 'CREATE INDEX idx_sq_del_status ON support_queries (deleted_at, status)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'teams' AND INDEX_NAME = 'idx_teams_del_batch') = 0, 'CREATE INDEX idx_teams_del_batch ON teams (deleted_at, batch_id)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND INDEX_NAME = 'idx_proj_del_team') = 0, 'CREATE INDEX idx_proj_del_team ON projects (deleted_at, team_id, batch_id)', 'DO 0');
+PREPARE stmt FROM @idx; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
 -- ============================================================================
 -- PART 2: UPDATE OFFICIAL COMPANY BRANDING, DUAL DIRECTORS & LETTER TEMPLATES
 -- ============================================================================

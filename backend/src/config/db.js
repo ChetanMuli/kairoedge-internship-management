@@ -10,9 +10,15 @@ const DB_CONFIG = {
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'kairoedge_ims',
   waitForConnections: true,
-  connectionLimit: 20,
+  connectionLimit: Number(process.env.DB_POOL_LIMIT || 50),
+  maxIdle: 20,
+  idleTimeout: 60000,
   queueLimit: 0,
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 10000,
+  connectTimeout: 10000,
   dateStrings: true,
+  charset: 'utf8mb4',
 };
 
 let pool;

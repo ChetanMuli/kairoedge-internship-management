@@ -1,14 +1,23 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoadingSpinner } from './components/ui/Components';
-import LoginPage from './pages/auth/LoginPage';
-import RegisterPage from './pages/auth/RegisterPage';
-import VerifyLetterPage from './pages/public/VerifyLetterPage';
-import StudentPortal from './pages/student/StudentPortal';
-import TeacherPortal from './pages/teacher/TeacherPortal';
-import AdminPortal from './pages/admin/AdminPortal';
-import SuperAdminPortal from './pages/superadmin/SuperAdminPortal';
+
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
+const VerifyLetterPage = lazy(() => import('./pages/public/VerifyLetterPage'));
+const StudentPortal = lazy(() => import('./pages/student/StudentPortal'));
+const TeacherPortal = lazy(() => import('./pages/teacher/TeacherPortal'));
+const AdminPortal = lazy(() => import('./pages/admin/AdminPortal'));
+const SuperAdminPortal = lazy(() => import('./pages/superadmin/SuperAdminPortal'));
+
+function PageLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#F4F8FD]">
+      <LoadingSpinner />
+    </div>
+  );
+}
 
 function homeRouteForRole(role) {
   if (role === 'student') return '/student';
@@ -50,45 +59,47 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<RootRedirect />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/verify" element={<VerifyLetterPage />} />
-          <Route
-            path="/student/*"
-            element={
-              <ProtectedRoute roles={['student']}>
-                <StudentPortal />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/teacher/*"
-            element={
-              <ProtectedRoute roles={['teacher']}>
-                <TeacherPortal />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/*"
-            element={
-              <ProtectedRoute roles={['admin', 'super_admin']}>
-                <AdminPortal />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/superadmin/*"
-            element={
-              <ProtectedRoute roles={['super_admin']}>
-                <SuperAdminPortal />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<RootRedirect />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/verify" element={<VerifyLetterPage />} />
+            <Route
+              path="/student/*"
+              element={
+                <ProtectedRoute roles={['student']}>
+                  <StudentPortal />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/teacher/*"
+              element={
+                <ProtectedRoute roles={['teacher']}>
+                  <TeacherPortal />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/*"
+              element={
+                <ProtectedRoute roles={['admin', 'super_admin']}>
+                  <AdminPortal />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/superadmin/*"
+              element={
+                <ProtectedRoute roles={['super_admin']}>
+                  <SuperAdminPortal />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </BrowserRouter>
     </AuthProvider>
   );
