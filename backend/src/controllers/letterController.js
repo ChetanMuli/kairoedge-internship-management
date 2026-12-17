@@ -141,7 +141,7 @@ async function assignLettersBulk(req, res) {
         FROM users u
         JOIN student_profiles sp ON sp.user_id = u.id
         LEFT JOIN batches b ON b.id = sp.batch_id
-        WHERE u.role = 'student'
+        WHERE u.role = 'student' AND u.deleted_at IS NULL
       `;
       const params = [];
       if (req.user.role === 'teacher') {
@@ -198,6 +198,14 @@ async function assignLettersBulk(req, res) {
       details: { type, requested: ids.length, assigned: assignedCount, skippedCount: skipped.length, batch_id },
       req,
     });
+
+    if (assignedCount === 0 && skipped.length > 0) {
+      return res.status(400).json({
+        error: skipped[0].reason || 'Could not assign letters to selected students',
+        assignedCount: 0,
+        skipped,
+      });
+    }
 
     res.json({
       message: `Assigned ${assignedCount} ${type} letter(s) to students`,

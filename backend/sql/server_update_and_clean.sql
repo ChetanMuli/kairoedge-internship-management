@@ -589,8 +589,8 @@ INSERT IGNORE INTO letter_templates (type, subject, body_html) VALUES
 'Dear {name},\n\nFollowing our evaluation and selection process, we are pleased to extend an official offer to join {company_name} as an Intern in the {domain} track under our {internship_type} program, commencing on {start_date}.\n\nDuring your {duration} internship tenure, you will collaborate with our engineering mentors on structured project modules, technical deliverables, daily attendance sessions, and team reviews.\n\nPlease sign in to the KairoEdge IMS portal to confirm your onboarding and access your assigned tasks. We look forward to welcoming you to {company_name}.'),
 ('joining', 'Internship Joining Confirmation Letter ({ref_no})',
 'To Whomsoever It May Concern,\n\nThis is to formally confirm that {name}, a student of {college} ({course}), has officially joined {company_name} for our {duration} {internship_type} program in the {domain} domain, starting on {start_date}.\n\nThe intern has completed all onboarding formalities and is actively participating in mentor-guided project sprints, deliverables, and regular attendance tracking at our organization.\n\nThis letter is issued upon request for official academic and institutional record purposes.'),
-('completion', 'Internship Completion Certificate ({ref_no})',
-'To Whomsoever It May Concern,\n\nThis is to proudly certify that {name}, a student of {college} ({course}), has successfully completed a {duration} {internship_type} program specializing in {domain} at {company_name}, having commenced on {start_date}.\n\nThroughout the internship, {name} demonstrated strong technical competence, consistent professionalism, disciplined attendance, and timely execution of all assigned project milestones.\n\nWe wish {name} continued growth and every success in future academic and professional endeavors.');
+('completion', 'Certificate of Internship Completion — {domain} ({ref_no})',
+'This is to formally certify that {name}, a student of {college} ({course}), has successfully completed the {duration} {internship_type} program in the {domain} domain at {company_name}, having commenced on {start_date}.\n\nDuring this corporate engagement, {name} worked closely with our engineering leadership and technical mentors across production-oriented project sprints, architecture reviews, collaborative team deliverables, and structured attendance evaluations, consistently demonstrating technical proficiency, accountability, and professional conduct.\n\nWe commend {name} on their dedicated contribution and extend our best wishes for continued excellence and success in all future career and academic endeavors.');
 
 -- Update existing templates if they still contain old placeholders (Assigned Batch / Expected Completion / end_date)
 UPDATE letter_templates
@@ -606,10 +606,10 @@ WHERE type = 'joining'
   AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%' OR body_html LIKE '%to {end_date}%');
 
 UPDATE letter_templates
-SET subject = 'Internship Completion Certificate ({ref_no})',
-    body_html = 'To Whomsoever It May Concern,\n\nThis is to proudly certify that {name}, a student of {college} ({course}), has successfully completed a {duration} {internship_type} program specializing in {domain} at {company_name}, having commenced on {start_date}.\n\nThroughout the internship, {name} demonstrated strong technical competence, consistent professionalism, disciplined attendance, and timely execution of all assigned project milestones.\n\nWe wish {name} continued growth and every success in future academic and professional endeavors.'
+SET subject = 'Certificate of Internship Completion — {domain} ({ref_no})',
+    body_html = 'This is to formally certify that {name}, a student of {college} ({course}), has successfully completed the {duration} {internship_type} program in the {domain} domain at {company_name}, having commenced on {start_date}.\n\nDuring this corporate engagement, {name} worked closely with our engineering leadership and technical mentors across production-oriented project sprints, architecture reviews, collaborative team deliverables, and structured attendance evaluations, consistently demonstrating technical proficiency, accountability, and professional conduct.\n\nWe commend {name} on their dedicated contribution and extend our best wishes for continued excellence and success in all future career and academic endeavors.'
 WHERE type = 'completion'
-  AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%' OR body_html LIKE '%to {end_date}%');
+  AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%' OR body_html LIKE '%to {end_date}%' OR body_html LIKE '%proudly certify%');
 
 -- Ensure the 12 core technology domains exist
 INSERT IGNORE INTO domains (name, description, active) VALUES

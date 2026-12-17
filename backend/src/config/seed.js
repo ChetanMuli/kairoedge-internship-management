@@ -44,14 +44,12 @@ This letter is issued upon request for official academic and institutional recor
   },
   {
     type: 'completion',
-    subject: 'Internship Completion Certificate ({ref_no})',
-    body_html: `To Whomsoever It May Concern,
+    subject: 'Certificate of Internship Completion — {domain} ({ref_no})',
+    body_html: `This is to formally certify that {name}, a student of {college} ({course}), has successfully completed the {duration} {internship_type} program in the {domain} domain at {company_name}, having commenced on {start_date}.
 
-This is to proudly certify that {name}, a student of {college} ({course}), has successfully completed a {duration} {internship_type} program specializing in {domain} at {company_name}, having commenced on {start_date}.
+During this corporate engagement, {name} worked closely with our engineering leadership and technical mentors across production-oriented project sprints, architecture reviews, collaborative team deliverables, and structured attendance evaluations, consistently demonstrating technical proficiency, accountability, and professional conduct.
 
-Throughout the internship, {name} demonstrated strong technical competence, consistent professionalism, disciplined attendance, and timely execution of all assigned project milestones.
-
-We wish {name} continued growth and every success in future academic and professional endeavors.`,
+We commend {name} on their dedicated contribution and extend our best wishes for continued excellence and success in all future career and academic endeavors.`,
   },
 ];
 
@@ -117,7 +115,7 @@ async function seedDatabase() {
       await pool.query(
         `UPDATE letter_templates
          SET subject = ?, body_html = ?
-         WHERE type = ? AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%' OR body_html LIKE '%to {end_date}%' OR body_html LIKE '%selection review%')`,
+         WHERE type = ? AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%' OR body_html LIKE '%to {end_date}%' OR body_html LIKE '%selection review%' OR body_html LIKE '%proudly certify%')`,
         [tpl.subject, tpl.body_html, tpl.type]
       );
     }

@@ -839,6 +839,7 @@ function TeacherLettersView() {
   const [filterBatch, setFilterBatch] = useState('');
   const [letterType, setLetterType] = useState('offer');
   const [manualPrintMode, setManualPrintMode] = useState(false);
+  const [assignAlert, setAssignAlert] = useState(null);
   const [loading, setLoading] = useState(true);
   const [preview, setPreview] = useState({ open: false, title: '', url: '', loading: false, error: '', studentId: null, type: '' });
 
@@ -887,6 +888,7 @@ function TeacherLettersView() {
   }, [filterBatch]);
 
   const handleBulkAssign = async (explicitStudentId = null, explicitBatchId = null) => {
+    setAssignAlert(null);
     try {
       const res = await api.post('/letters/assign', {
         student_id: explicitStudentId || undefined,
@@ -894,11 +896,17 @@ function TeacherLettersView() {
         batch_id: explicitBatchId || filterBatch || undefined,
         type: letterType,
       });
+      const skipNote = res.data.skipped?.length
+        ? ` (${res.data.skipped.length} skipped: ${res.data.skipped[0].reason})`
+        : '';
+      setAssignAlert({ type: 'success', text: `${res.data.message}${skipNote}` });
       toast.success(res.data.message);
       setSelectedIds([]);
       loadAll();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Could not assign letters');
+      const errMsg = err.response?.data?.error || 'Could not assign letters';
+      setAssignAlert({ type: 'error', text: errMsg });
+      toast.error(errMsg);
     }
   };
 
@@ -910,6 +918,20 @@ function TeacherLettersView() {
   return (
     <div className="space-y-6">
       <div className="kairo-card p-6 space-y-4">
+        {assignAlert && (
+          <div
+            className={`rounded-xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-3 border ${
+              assignAlert.type === 'error'
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}
+          >
+            <span>{assignAlert.text}</span>
+            <button type="button" onClick={() => setAssignAlert(null)} className="underline shrink-0">
+              Dismiss
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-display font-bold text-[#07152E]">Create &amp; Assign Letters (Single, Selected, or Batch)</h2>

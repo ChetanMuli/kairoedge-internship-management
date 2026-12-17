@@ -1889,6 +1889,7 @@ export function AdminLettersView() {
   const [singleAssignModal, setSingleAssignModal] = useState(null);
   const [singleLetterType, setSingleLetterType] = useState('offer');
   const [manualPrintMode, setManualPrintMode] = useState(false);
+  const [assignAlert, setAssignAlert] = useState(null);
   const [letterPreview, setLetterPreview] = useState({ open: false, title: '', subtitle: '', url: '', loading: false, error: '', studentId: null, type: '' });
 
   const openViewLetter = async (studentId, lType, studentName, subtitle = '', overrideManual = null) => {
@@ -1946,6 +1947,7 @@ export function AdminLettersView() {
   };
 
   const handleBulkAssign = async (singleStudentId = null, singleType = null) => {
+    setAssignAlert(null);
     try {
       const targetType = singleType || bulkType;
       const res = await api.post('/letters/assign', {
@@ -1955,6 +1957,10 @@ export function AdminLettersView() {
         domain_id: singleStudentId ? undefined : filterDomain || undefined,
         type: targetType,
       });
+      const skipNote = res.data.skipped?.length
+        ? ` (${res.data.skipped.length} skipped: ${res.data.skipped[0].reason})`
+        : '';
+      setAssignAlert({ type: 'success', text: `${res.data.message}${skipNote}` });
       toast.success(res.data.message);
       if (res.data.skipped?.length) {
         toast(`${res.data.skipped.length} student(s) skipped: ${res.data.skipped[0].reason}`, {
@@ -1964,7 +1970,9 @@ export function AdminLettersView() {
       if (!singleStudentId) setSelectedIds([]);
       loadAll();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Could not assign letters');
+      const errMsg = err.response?.data?.error || 'Could not assign letters';
+      setAssignAlert({ type: 'error', text: errMsg });
+      toast.error(errMsg);
     }
   };
 
@@ -2081,6 +2089,21 @@ export function AdminLettersView() {
             </button>
           </div>
         </div>
+
+        {assignAlert && (
+          <div
+            className={`rounded-xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-3 border ${
+              assignAlert.type === 'error'
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}
+          >
+            <span>{assignAlert.text}</span>
+            <button type="button" onClick={() => setAssignAlert(null)} className="underline shrink-0">
+              Dismiss
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-3">
