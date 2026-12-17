@@ -5,6 +5,8 @@ export const COURSE_OPTIONS = [
   'MCA',
   'MCS',
   'MSc CA',
+  'BSc CA',
+  'BCS',
   'BSc IT',
   'BSc CS',
   'MSc CS',

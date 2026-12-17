@@ -10,23 +10,6 @@ const {
   syncExpiredBatches,
 } = require('../utils/helpers');
 
-const VALID_COURSES = [
-  'B.E',
-  'B.Tech',
-  'BCA',
-  'MCA',
-  'MCS',
-  'MSc CA',
-  'BSc IT',
-  'BSc CS',
-  'MSc CS',
-  'MSc IT',
-  'BBA CA',
-  'M.E',
-  'M.Tech',
-  'Diploma',
-  'Other',
-];
 const VALID_YEARS = ['FY', 'SY', 'TY', 'Final Year', 'Passed out'];
 const VALID_TYPES = ['OJT', 'College Internship'];
 
@@ -138,7 +121,8 @@ async function registerStudent(req, res) {
       return res.status(400).json({ error: 'Mobile number must be exactly 10 digits' });
     }
     if (!college || !college.trim()) return res.status(400).json({ error: 'College Name is required' });
-    if (!VALID_COURSES.includes(course)) return res.status(400).json({ error: 'Invalid Course / Stream' });
+    const cleanCourse = String(course || '').trim().slice(0, 100);
+    if (!cleanCourse) return res.status(400).json({ error: 'Course / Stream is required' });
     if (!VALID_YEARS.includes(year)) return res.status(400).json({ error: 'Invalid Academic Year' });
 
     let finalType = internship_type;
@@ -232,7 +216,7 @@ async function registerStudent(req, res) {
       [
         userId,
         college.trim(),
-        course,
+        cleanCourse,
         year,
         finalType,
         approxMonths,
@@ -469,8 +453,9 @@ async function updateMyProfile(req, res) {
     }
 
     if (req.user.role === 'student') {
-      if (course && !VALID_COURSES.includes(course)) {
-        return res.status(400).json({ error: 'Invalid Course / Stream' });
+      const cleanCourse = course !== undefined && course !== null ? String(course).trim().slice(0, 100) : null;
+      if (course !== undefined && course !== null && !cleanCourse) {
+        return res.status(400).json({ error: 'Course / Stream cannot be empty' });
       }
       if (year && !VALID_YEARS.includes(year)) {
         return res.status(400).json({ error: 'Invalid Academic Year' });
@@ -489,7 +474,7 @@ async function updateMyProfile(req, res) {
          WHERE user_id = ?`,
         [
           college?.trim() || null,
-          course || null,
+          cleanCourse || null,
           year || null,
           aadhaarPath,
           aadhaarName,
