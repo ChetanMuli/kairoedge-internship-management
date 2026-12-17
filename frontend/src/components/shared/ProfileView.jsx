@@ -17,9 +17,9 @@ import {
 import toast from 'react-hot-toast';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { COURSE_OPTIONS as COURSES } from '../../data/courses';
 import { StatusBadge } from '../ui/Components';
 
-const COURSES = ['B.E', 'B.Tech', 'BCA', 'MCA', 'BSc IT', 'Diploma', 'Other'];
 const YEARS = ['FY', 'SY', 'TY', 'Final Year', 'Passed out'];
 
 export default function ProfileView() {
@@ -39,6 +39,7 @@ export default function ProfileView() {
   const [files, setFiles] = useState({});
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '' });
   const [saving, setSaving] = useState(false);
+  const [saveBanner, setSaveBanner] = useState(null);
 
   useEffect(() => {
     if (user) {
@@ -67,6 +68,7 @@ export default function ProfileView() {
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     setSaving(true);
+    setSaveBanner(null);
     try {
       const fd = new FormData();
       fd.append('name', form.name);
@@ -87,9 +89,15 @@ export default function ProfileView() {
       await api.put('/auth/profile', fd);
       await refreshMe();
       setFiles({});
+      setSaveBanner({
+        type: 'success',
+        text: 'Profile updated successfully! Changes automatically apply to your Letters & Certificates.',
+      });
       toast.success('Profile updated successfully!');
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to update profile');
+      const msg = err.response?.data?.error || 'Failed to update profile';
+      setSaveBanner({ type: 'error', text: msg });
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -195,6 +203,18 @@ export default function ProfileView() {
             </button>
           </div>
 
+          {saveBanner && (
+            <div
+              className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
+                saveBanner.type === 'error'
+                  ? 'bg-red-50 border-red-200 text-red-700'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
+              {saveBanner.text}
+            </div>
+          )}
+
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label className="kairo-label">Full Name *</label>
@@ -265,12 +285,18 @@ export default function ProfileView() {
                     value={form.course}
                     onChange={(e) => setForm({ ...form, course: e.target.value })}
                   >
+                    {!COURSES.includes(form.course) && form.course && (
+                      <option value={form.course}>{form.course}</option>
+                    )}
                     {COURSES.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
                     ))}
                   </select>
+                  <p className="text-[11px] text-[#475D7D] mt-1">
+                    Updating Course or College automatically updates your Offer, Joining &amp; Completion Letters.
+                  </p>
                 </div>
                 <div>
                   <label className="kairo-label">Academic Year</label>

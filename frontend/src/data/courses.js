@@ -1,0 +1,17 @@
+export const COURSE_OPTIONS = [
+  'B.E',
+  'B.Tech',
+  'BCA',
+  'MCA',
+  'MCS',
+  'MSc CA',
+  'BSc IT',
+  'BSc CS',
+  'MSc CS',
+  'MSc IT',
+  'BBA CA',
+  'M.E',
+  'M.Tech',
+  'Diploma',
+  'Other',
+];

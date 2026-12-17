@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
+import { COURSE_OPTIONS } from '../../data/courses';
 import StudentDetailModal from '../../components/shared/StudentDetailModal';
 import BatchWorkspaceModal from '../../components/shared/BatchWorkspaceModal';
 import StartPresentyModal from '../../components/shared/StartPresentyModal';
@@ -912,7 +913,10 @@ export function AdminStudentsView({ globalSearch }) {
               value={editForm.course || 'B.Tech'}
               onChange={(e) => setEditForm({ ...editForm, course: e.target.value })}
             >
-              {['B.E', 'B.Tech', 'BCA', 'MCA', 'BSc IT', 'Diploma', 'Other'].map((c) => (
+              {editForm.course && !COURSE_OPTIONS.includes(editForm.course) && (
+                <option value={editForm.course}>{editForm.course}</option>
+              )}
+              {COURSE_OPTIONS.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>

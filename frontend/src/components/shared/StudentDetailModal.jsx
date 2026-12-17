@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
+import { COURSE_OPTIONS } from '../../data/courses';
 import LetterPreviewModal from './LetterPreviewModal';
 import { LoadingSpinner, Modal, StatusBadge } from '../ui/Components';
 
@@ -260,7 +261,10 @@ export default function StudentDetailModal({ studentId, mode = 'admin', initialE
                     value={editForm.course || 'B.Tech'}
                     onChange={(e) => setEditForm({ ...editForm, course: e.target.value })}
                   >
-                    {['B.E', 'B.Tech', 'BCA', 'MCA', 'BSc IT', 'Diploma', 'Other'].map((c) => (
+                    {editForm.course && !COURSE_OPTIONS.includes(editForm.course) && (
+                      <option value={editForm.course}>{editForm.course}</option>
+                    )}
+                    {COURSE_OPTIONS.map((c) => (
                       <option key={c} value={c}>{c}</option>
                     ))}
                   </select>

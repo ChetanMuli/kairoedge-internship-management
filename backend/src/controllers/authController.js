@@ -10,7 +10,23 @@ const {
   syncExpiredBatches,
 } = require('../utils/helpers');
 
-const VALID_COURSES = ['B.E', 'B.Tech', 'BCA', 'MCA', 'BSc IT', 'Diploma', 'Other'];
+const VALID_COURSES = [
+  'B.E',
+  'B.Tech',
+  'BCA',
+  'MCA',
+  'MCS',
+  'MSc CA',
+  'BSc IT',
+  'BSc CS',
+  'MSc CS',
+  'MSc IT',
+  'BBA CA',
+  'M.E',
+  'M.Tech',
+  'Diploma',
+  'Other',
+];
 const VALID_YEARS = ['FY', 'SY', 'TY', 'Final Year', 'Passed out'];
 const VALID_TYPES = ['OJT', 'College Internship'];
 
@@ -453,6 +469,12 @@ async function updateMyProfile(req, res) {
     }
 
     if (req.user.role === 'student') {
+      if (course && !VALID_COURSES.includes(course)) {
+        return res.status(400).json({ error: 'Invalid Course / Stream' });
+      }
+      if (year && !VALID_YEARS.includes(year)) {
+        return res.status(400).json({ error: 'Invalid Academic Year' });
+      }
       await query(
         `UPDATE student_profiles
          SET college = COALESCE(?, college),

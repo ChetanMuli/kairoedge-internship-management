@@ -23,8 +23,8 @@ import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { CustomSelect } from '../../components/ui/Components';
 import { ALL_COLLEGES } from '../../data/colleges';
+import { COURSE_OPTIONS as COURSES } from '../../data/courses';
 
-const COURSES = ['B.E', 'B.Tech', 'BCA', 'MCA', 'BSc IT', 'Diploma', 'Other'];
 const YEARS = ['FY', 'SY', 'TY', 'Final Year', 'Passed out'];
 const TYPES = ['OJT', 'College Internship'];
 const DURATIONS = ['120 Hours', '45 Days', '3 Months', '6 Months'];
