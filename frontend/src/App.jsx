@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoadingSpinner } from './components/ui/Components';
+import MobilePullToRefresh from './components/shared/MobilePullToRefresh';
 
 const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
@@ -58,6 +59,7 @@ function RootRedirect() {
 export default function App() {
   return (
     <AuthProvider>
+      <MobilePullToRefresh />
       <BrowserRouter>
         <Suspense fallback={<PageLoader />}>
           <Routes>

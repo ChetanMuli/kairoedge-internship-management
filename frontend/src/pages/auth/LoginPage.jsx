@@ -174,7 +174,7 @@ export default function LoginPage() {
       </div>
 
       {/* Right Airy Floating-Shape Sign-In Canvas (WardSetu-inspired clean layout in KairoEdge colors) */}
-      <div className="lg:col-span-7 relative flex flex-col items-center justify-center p-4 sm:p-8 min-h-[100dvh] lg:min-h-0 overflow-hidden bg-gradient-to-br from-[#F8FBFF] via-white to-[#EEF6FF]">
+      <div className="lg:col-span-7 relative flex flex-col items-center justify-center p-4 sm:p-8 min-h-[100dvh] lg:min-h-0 overflow-x-clip lg:overflow-hidden bg-gradient-to-br from-[#F8FBFF] via-white to-[#EEF6FF]">
         {/* Organic Soft Gradient Blobs Behind Card */}
         <div
           className="pointer-events-none absolute -top-20 -left-24 w-72 h-72 sm:w-96 sm:h-96 opacity-45"

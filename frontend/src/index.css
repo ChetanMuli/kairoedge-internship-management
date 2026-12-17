@@ -5,10 +5,13 @@
 @layer base {
   html,
   body {
-    overflow-x: clip;
-    max-width: 100%;
-    overscroll-behavior-x: none;
     overscroll-behavior-y: auto;
+  }
+
+  #root {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   body {
