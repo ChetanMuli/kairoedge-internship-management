@@ -116,11 +116,19 @@ async function registerStudent(req, res) {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       return res.status(400).json({ error: 'A valid Email address is required' });
     }
-    const cleanMobile = String(mobile || '').replace(/\D/g, '');
+    const rawDigits = String(mobile || '').replace(/\D/g, '');
+    const cleanMobile =
+      rawDigits.length === 12 && rawDigits.startsWith('91')
+        ? rawDigits.slice(2)
+        : rawDigits.length === 11 && rawDigits.startsWith('0')
+        ? rawDigits.slice(1)
+        : rawDigits;
     if (!/^\d{10}$/.test(cleanMobile)) {
       return res.status(400).json({ error: 'Mobile number must be exactly 10 digits' });
     }
-    if (!college || !college.trim()) return res.status(400).json({ error: 'College Name is required' });
+    const cleanName = name.trim().slice(0, 150);
+    const cleanCollege = college && college.trim() ? college.trim().slice(0, 200) : '';
+    if (!cleanCollege) return res.status(400).json({ error: 'College Name is required' });
     const cleanCourse = String(course || '').trim().slice(0, 100);
     if (!cleanCourse) return res.status(400).json({ error: 'Course / Stream is required' });
     if (!VALID_YEARS.includes(year)) return res.status(400).json({ error: 'Invalid Academic Year' });
@@ -158,7 +166,7 @@ async function registerStudent(req, res) {
       return res.status(400).json({ error: 'Password must be at least 8 characters' });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = email.trim().toLowerCase().slice(0, 150);
     const [existing] = await conn.query(
       'SELECT id, email, mobile, deleted_at FROM users WHERE email = ? OR mobile = ?',
       [cleanEmail, cleanMobile]
@@ -186,15 +194,19 @@ async function registerStudent(req, res) {
 
     const files = req.files || {};
     const aadhaarPath = files.aadhaar?.[0] ? `/uploads/student_docs/${files.aadhaar[0].filename}` : null;
-    const aadhaarName = files.aadhaar?.[0]?.originalname || null;
+    const aadhaarName = files.aadhaar?.[0]?.originalname ? files.aadhaar[0].originalname.slice(0, 250) : null;
     const passportPath = files.passport_photo?.[0]
       ? `/uploads/student_docs/${files.passport_photo[0].filename}`
       : null;
-    const passportName = files.passport_photo?.[0]?.originalname || null;
+    const passportName = files.passport_photo?.[0]?.originalname
+      ? files.passport_photo[0].originalname.slice(0, 250)
+      : null;
     const collegeIdPath = files.college_id?.[0]
       ? `/uploads/student_docs/${files.college_id[0].filename}`
       : null;
-    const collegeIdName = files.college_id?.[0]?.originalname || null;
+    const collegeIdName = files.college_id?.[0]?.originalname
+      ? files.college_id[0].originalname.slice(0, 250)
+      : null;
 
     const hash = await bcrypt.hash(password, 10);
     const approxMonths = durationLabelToMonths(finalDurationLabel);
@@ -203,7 +215,7 @@ async function registerStudent(req, res) {
     const [userRes] = await conn.query(
       `INSERT INTO users (role, name, email, mobile, password_hash, status, avatar_url)
        VALUES ('student', ?, ?, ?, ?, 'pending', ?)`,
-      [name.trim(), cleanEmail, cleanMobile, hash, passportPath]
+      [cleanName, cleanEmail, cleanMobile, hash, passportPath]
     );
     const userId = userRes.insertId;
 
@@ -215,7 +227,7 @@ async function registerStudent(req, res) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         userId,
-        college.trim(),
+        cleanCollege,
         cleanCourse,
         year,
         finalType,
@@ -274,7 +286,10 @@ async function registerStudent(req, res) {
     });
   } catch (err) {
     await conn.rollback().catch(() => {});
-    console.error('registerStudent error:', err);
+    console.error('registerStudent error:', err?.code || '', err?.message || err);
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ error: 'An account with this email or mobile number already exists' });
+    }
     res.status(500).json({ error: 'Registration failed. Please try again.' });
   } finally {
     conn.release();

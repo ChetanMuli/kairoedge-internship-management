@@ -2,18 +2,33 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 
+const MIME_EXT_MAP = {
+  'image/jpeg': '.jpg',
+  'image/pjpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'application/pdf': '.pdf',
+};
+
+function resolveFileExt(file) {
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  if (ext) return ext;
+  return MIME_EXT_MAP[(file.mimetype || '').toLowerCase()] || '';
+}
+
 function makeStorage(subFolder) {
   const dest = path.join(__dirname, '..', '..', 'uploads', subFolder);
   fs.mkdirSync(dest, { recursive: true });
   return multer.diskStorage({
     destination: (req, file, cb) => cb(null, dest),
     filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase();
+      const ext = resolveFileExt(file);
       const base = path
-        .basename(file.originalname, ext)
+        .basename(file.originalname || 'file', path.extname(file.originalname || ''))
         .replace(/[^a-zA-Z0-9_-]/g, '_')
-        .slice(0, 40);
-      cb(null, `${Date.now()}_${base}${ext}`);
+        .slice(0, 40) || 'file';
+      const uniq = Math.random().toString(36).slice(2, 7);
+      cb(null, `${Date.now()}_${uniq}_${base}${ext}`);
     },
   });
 }
@@ -58,13 +73,17 @@ const companyUpload = multer({
   },
 });
 
+const STUDENT_DOC_EXTS = new Set(['.png', '.jpg', '.jpeg', '.jfif', '.webp', '.pdf']);
+
 const studentDocsUpload = multer({
   storage: makeStorage('student_docs'),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (!['.png', '.jpg', '.jpeg', '.webp', '.pdf'].includes(ext)) {
-      return cb(new Error('Documents must be PNG, JPG, JPEG, WEBP, or PDF'));
+    const ext = resolveFileExt(file);
+    if (!STUDENT_DOC_EXTS.has(ext)) {
+      const err = new Error('Documents must be PNG, JPG, JPEG, JFIF, WEBP, or PDF');
+      err.status = 400;
+      return cb(err);
     }
     cb(null, true);
   },

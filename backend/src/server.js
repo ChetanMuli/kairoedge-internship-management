@@ -60,9 +60,12 @@ app.use('/api', documentRoutes);
 app.use('/api', supportRoutes);
 
 app.use((err, req, res, next) => {
-  console.error('Unhandled API Error:', err);
+  console.error('Unhandled API Error:', err.code || err.status || '', err.message || err);
   if (err.code === 'LIMIT_FILE_SIZE') {
-    return res.status(400).json({ error: 'Uploaded file exceeds maximum allowed size' });
+    return res.status(400).json({ error: 'Uploaded file exceeds maximum allowed size (max 10 MB per file)' });
+  }
+  if (err.name === 'MulterError') {
+    return res.status(400).json({ error: err.message || 'Invalid file upload' });
   }
   res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
 });

@@ -29,6 +29,91 @@ const YEARS = ['FY', 'SY', 'TY', 'Final Year', 'Passed out'];
 const TYPES = ['OJT', 'College Internship'];
 const DURATIONS = ['120 Hours', '45 Days', '3 Months', '6 Months'];
 
+/** Resize/compress phone camera images so registration stays fast & under reverse-proxy limits. */
+async function compressImageForUpload(file) {
+  if (!file || !file.type || !file.type.startsWith('image/') || file.size <= 180 * 1024) {
+    return file;
+  }
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 1280;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          return resolve(file);
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            URL.revokeObjectURL(objectUrl);
+            if (!blob || blob.size >= file.size) return resolve(file);
+            const cleanBase = (file.name || 'document').replace(/\.[^.]+$/, '');
+            resolve(new File([blob], `${cleanBase}.jpg`, { type: 'image/jpeg' }));
+          },
+          'image/jpeg',
+          0.8
+        );
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
+function extractRegisterError(err) {
+  const data = err?.response?.data;
+  if (data && typeof data === 'object' && data.error) {
+    return data.error;
+  }
+  if (typeof data === 'string') {
+    const trimmed = data.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed?.error) return parsed.error;
+      } catch {
+        // ignore JSON parse fallback
+      }
+    }
+  }
+  const status = err?.response?.status;
+  if (status === 413) {
+    return 'Uploaded files are too large for the server. Please upload smaller photos/PDFs or skip optional documents and upload later in My Profile.';
+  }
+  if (status === 429) {
+    return 'Too many attempts from this network right now. Please wait 1 minute and try again.';
+  }
+  if (err?.code === 'ECONNABORTED') {
+    return 'Upload timed out on your network. Please try again or skip optional documents and upload them later in My Profile.';
+  }
+  if (!err?.response) {
+    return 'Network connection interrupted while submitting. Please check your internet and try again.';
+  }
+  return `Registration failed (${status}). Please try again.`;
+}
+
 export default function RegisterPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -141,48 +226,68 @@ export default function RegisterPage() {
     }
   };
 
+  const showRegisterError = (msg) => {
+    setErrorBanner(msg);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleRegister = async (e) => {
     e.preventDefault();
     setErrorBanner('');
 
     if (!regForm.requested_batch_id) {
-      setErrorBanner('Please select an Internship Program');
+      showRegisterError('Please select an Internship Program');
       return;
     }
 
     if (!regForm.preferred_domain_id) {
-      setErrorBanner('Please select your preferred internship domain');
+      showRegisterError('Please select your preferred internship domain');
       return;
     }
 
     if (!regForm.internship_type) {
-      setErrorBanner('Please select an Internship Type');
+      showRegisterError('Please select an Internship Type');
       return;
     }
 
     if (!regForm.duration_label) {
-      setErrorBanner('Please select Internship Duration');
+      showRegisterError('Please select Internship Duration');
       return;
     }
 
     const finalCollege =
       selectedCollegeOption === 'OTHER' ? customCollege.trim() : selectedCollegeOption.trim();
     if (!finalCollege) {
-      setErrorBanner('Please select your College / Institute or enter it under Other');
+      showRegisterError('Please select your College / Institute or enter it under Other');
       return;
     }
 
     if (regForm.password !== regForm.confirmPassword) {
-      setErrorBanner('Password and Confirm Password do not match');
+      showRegisterError('Password and Confirm Password do not match');
       return;
     }
 
     setSubmitting(true);
     try {
+      const [aadhaarFile, passportFile, collegeIdFile] = await Promise.all([
+        docFiles.aadhaar ? compressImageForUpload(docFiles.aadhaar) : null,
+        docFiles.passport_photo ? compressImageForUpload(docFiles.passport_photo) : null,
+        docFiles.college_id ? compressImageForUpload(docFiles.college_id) : null,
+      ]);
+
+      const totalBytes =
+        (aadhaarFile?.size || 0) + (passportFile?.size || 0) + (collegeIdFile?.size || 0);
+      if (totalBytes > 24 * 1024 * 1024) {
+        showRegisterError(
+          'Total uploaded documents exceed 24 MB. Please select smaller files or upload them later in My Profile.'
+        );
+        return;
+      }
+
       const fd = new FormData();
-      fd.append('name', regForm.name);
-      fd.append('email', regForm.email);
-      fd.append('mobile', regForm.mobile);
+      fd.append('name', regForm.name.trim());
+      fd.append('email', regForm.email.trim());
+      fd.append('mobile', regForm.mobile.trim());
       fd.append('college', finalCollege);
       fd.append('course', regForm.course);
       fd.append('year', regForm.year);
@@ -194,15 +299,15 @@ export default function RegisterPage() {
       fd.append('preferred_domain_id', regForm.preferred_domain_id);
       fd.append('password', regForm.password);
 
-      if (docFiles.aadhaar) fd.append('aadhaar', docFiles.aadhaar);
-      if (docFiles.passport_photo) fd.append('passport_photo', docFiles.passport_photo);
-      if (docFiles.college_id) fd.append('college_id', docFiles.college_id);
+      if (aadhaarFile) fd.append('aadhaar', aadhaarFile);
+      if (passportFile) fd.append('passport_photo', passportFile);
+      if (collegeIdFile) fd.append('college_id', collegeIdFile);
 
-      await api.post('/auth/register', fd);
+      await api.post('/auth/register', fd, { timeout: 120000 });
       setRegSuccess(true);
       setDocFiles({ aadhaar: null, passport_photo: null, college_id: null });
     } catch (err) {
-      setErrorBanner(err.response?.data?.error || 'Registration failed');
+      showRegisterError(extractRegisterError(err));
     } finally {
       setSubmitting(false);
     }
@@ -407,13 +512,19 @@ export default function RegisterPage() {
                           type="tel"
                           required
                           pattern="\d{10}"
-                          maxLength={10}
                           placeholder="9876543210"
                           className="kairo-input pl-9"
                           value={regForm.mobile}
-                          onChange={(e) =>
-                            setRegForm({ ...regForm, mobile: e.target.value.replace(/\D/g, '') })
-                          }
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, '');
+                            const normalized =
+                              digits.length === 12 && digits.startsWith('91')
+                                ? digits.slice(2)
+                                : digits.length === 11 && digits.startsWith('0')
+                                ? digits.slice(1)
+                                : digits.slice(0, 10);
+                            setRegForm({ ...regForm, mobile: normalized });
+                          }}
                         />
                       </div>
                     </div>
@@ -611,7 +722,7 @@ export default function RegisterPage() {
                         </span>
                         <input
                           type="file"
-                          accept=".jpg,.jpeg,.png,.webp,.pdf"
+                          accept=".jpg,.jpeg,.jfif,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
                           className="hidden"
                           onChange={(e) =>
                             setDocFiles({ ...docFiles, [doc.key]: e.target.files?.[0] || null })
