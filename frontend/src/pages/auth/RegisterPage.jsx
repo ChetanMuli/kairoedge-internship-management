@@ -262,7 +262,14 @@ export default function RegisterPage() {
       return;
     }
 
-    if (regForm.password !== regForm.confirmPassword) {
+    const cleanPwd = regForm.password.trim();
+    const cleanConfirmPwd = regForm.confirmPassword.trim();
+    if (cleanPwd.length < 8) {
+      showRegisterError('Password must be at least 8 characters');
+      return;
+    }
+
+    if (cleanPwd !== cleanConfirmPwd) {
       showRegisterError('Password and Confirm Password do not match');
       return;
     }
@@ -297,7 +304,7 @@ export default function RegisterPage() {
       fd.append('internship_type', regForm.internship_type);
       fd.append('duration_label', regForm.duration_label);
       fd.append('preferred_domain_id', regForm.preferred_domain_id);
-      fd.append('password', regForm.password);
+      fd.append('password', cleanPwd);
 
       if (aadhaarFile) fd.append('aadhaar', aadhaarFile);
       if (passportFile) fd.append('passport_photo', passportFile);
@@ -497,6 +504,9 @@ export default function RegisterPage() {
                         <input
                           type="email"
                           required
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           placeholder="rohan@college.edu"
                           className="kairo-input pl-9"
                           value={regForm.email}
@@ -657,6 +667,10 @@ export default function RegisterPage() {
                           type={showPwd ? 'text' : 'password'}
                           required
                           minLength={8}
+                          autoComplete="new-password"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           placeholder="Create password"
                           className="kairo-input pr-10"
                           value={regForm.password}
@@ -679,6 +693,10 @@ export default function RegisterPage() {
                         type={showPwd ? 'text' : 'password'}
                         required
                         minLength={8}
+                        autoComplete="new-password"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         placeholder="Re-enter password"
                         className={`kairo-input ${
                           regForm.confirmPassword && regForm.password !== regForm.confirmPassword

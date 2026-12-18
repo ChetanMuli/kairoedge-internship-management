@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
   Archive,
@@ -16,9 +16,11 @@ import {
   Megaphone,
   Plus,
   Radio,
+  Search,
   Send,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
@@ -664,6 +666,7 @@ function TeacherBatchesOnlyView({ globalSearch }) {
 function TeacherStudentsOnlyView({ globalSearch }) {
   const [data, setData] = useState({ batches: [], students: [], domains: [] });
   const [filters, setFilters] = useState({ batch_id: '', domain_id: '' });
+  const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedStudentId, setSelectedStudentId] = useState(null);
   const [openInEditMode, setOpenInEditMode] = useState(false);
@@ -671,7 +674,7 @@ function TeacherStudentsOnlyView({ globalSearch }) {
   const load = async () => {
     try {
       const res = await api.get('/teacher/batches', {
-        params: { ...filters, search: globalSearch || undefined },
+        params: { ...filters },
       });
       setData(res.data);
     } catch {
@@ -683,9 +686,29 @@ function TeacherStudentsOnlyView({ globalSearch }) {
 
   useEffect(() => {
     load();
-  }, [filters.batch_id, filters.domain_id, globalSearch]);
+  }, [filters.batch_id, filters.domain_id]);
 
-  const stuPag = usePagination(data.students || [], 10);
+  const combinedSearch = (searchText || globalSearch || '').trim().toLowerCase();
+  const filteredStudents = useMemo(() => {
+    const list = data.students || [];
+    if (!combinedSearch) return list;
+    const digitsOnly = combinedSearch.replace(/\D/g, '');
+    return list.filter((s) => {
+      const haystack = [s.name, s.email, s.mobile, s.college, s.domain_name, s.batch_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (haystack.includes(combinedSearch)) return true;
+      if (digitsOnly && String(s.mobile || '').includes(digitsOnly)) return true;
+      return false;
+    });
+  }, [data.students, combinedSearch]);
+
+  const stuPag = usePagination(filteredStudents, 10);
+
+  useEffect(() => {
+    stuPag.setPage(1);
+  }, [combinedSearch, filters.batch_id, filters.domain_id]);
 
   if (loading) return <LoadingSpinner />;
 
@@ -700,6 +723,26 @@ function TeacherStudentsOnlyView({ globalSearch }) {
             </p>
           </div>
           <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+            <div className="relative w-full sm:w-56">
+              <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search name, mobile, email..."
+                className="kairo-input pl-9 pr-8 w-full"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+              />
+              {searchText && (
+                <button
+                  type="button"
+                  onClick={() => setSearchText('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             <div className="w-full sm:w-48">
               <CustomSelect
                 compact
@@ -726,7 +769,7 @@ function TeacherStudentsOnlyView({ globalSearch }) {
           </div>
         </div>
 
-        {data.students.length === 0 ? (
+        {filteredStudents.length === 0 ? (
           <EmptyState icon={Users} title="No students match the selected filters" />
         ) : (
           <div className="overflow-x-auto">

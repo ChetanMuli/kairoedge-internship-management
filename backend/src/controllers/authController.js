@@ -162,7 +162,8 @@ async function registerStudent(req, res) {
       return res.status(400).json({ error: 'Invalid Internship Duration' });
     }
     if (!finalDomainId) return res.status(400).json({ error: 'Preferred Domain is required' });
-    if (!password || password.length < 8) {
+    const cleanPassword = String(password || '').trim();
+    if (cleanPassword.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters' });
     }
 
@@ -208,7 +209,7 @@ async function registerStudent(req, res) {
       ? files.college_id[0].originalname.slice(0, 250)
       : null;
 
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await bcrypt.hash(cleanPassword, 10);
     const approxMonths = durationLabelToMonths(finalDurationLabel);
 
     await conn.beginTransaction();

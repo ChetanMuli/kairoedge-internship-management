@@ -168,10 +168,10 @@ async function getTeacherBatchesAndStudents(req, res) {
       sql += ' AND sp.domain_id = ?';
       params.push(Number(domain_id));
     }
-    if (search) {
-      sql += ' AND (u.name LIKE ? OR u.email LIKE ? OR sp.college LIKE ?)';
-      const like = `%${search}%`;
-      params.push(like, like, like);
+    if (search && search.trim()) {
+      sql += ' AND (u.name LIKE ? OR u.email LIKE ? OR u.mobile LIKE ? OR sp.college LIKE ?)';
+      const like = `%${search.trim()}%`;
+      params.push(like, like, like, like);
     }
     sql += ' ORDER BY u.name ASC';
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -35,6 +35,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -418,11 +419,12 @@ export function AdminStudentsView({ globalSearch }) {
   const [pwdValue, setPwdValue] = useState('');
   const [pwdShow, setPwdShow] = useState(false);
   const [pwdSaving, setPwdSaving] = useState(false);
+  const [searchText, setSearchText] = useState('');
 
   const loadAll = async () => {
     try {
       const [sRes, dRes, bRes] = await Promise.all([
-        api.get('/admin/students', { params: { ...filters, search: globalSearch || undefined } }),
+        api.get('/admin/students', { params: { ...filters } }),
         api.get('/admin/domains?active_only=1'),
         api.get('/admin/batches'),
       ]);
@@ -438,7 +440,7 @@ export function AdminStudentsView({ globalSearch }) {
 
   useEffect(() => {
     loadAll();
-  }, [filters, globalSearch]);
+  }, [filters]);
 
   const openApprove = (s) => {
     const targetBatchId = String(s.batch_id || s.requested_batch_id || '');
@@ -511,17 +513,66 @@ export function AdminStudentsView({ globalSearch }) {
     }
   };
 
-  const stuPag = usePagination(students, 10);
+  const combinedSearch = (searchText || globalSearch || '').trim().toLowerCase();
+  const filteredStudents = useMemo(() => {
+    if (!combinedSearch) return students;
+    const digitsOnly = combinedSearch.replace(/\D/g, '');
+    return students.filter((s) => {
+      const haystack = [
+        s.name,
+        s.email,
+        s.mobile,
+        s.college,
+        s.course,
+        s.domain_name,
+        s.preferred_domain_name,
+        s.batch_name,
+        s.requested_batch_name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (haystack.includes(combinedSearch)) return true;
+      if (digitsOnly && String(s.mobile || '').includes(digitsOnly)) return true;
+      return false;
+    });
+  }, [students, combinedSearch]);
+
+  const stuPag = usePagination(filteredStudents, 10);
+
+  useEffect(() => {
+    stuPag.setPage(1);
+  }, [combinedSearch, filters]);
 
   if (loading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-5">
       <div className="kairo-card p-4 grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
+        <div className="relative w-full sm:w-64">
+          <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Search name, mobile, email..."
+            className="kairo-input pl-9 pr-8 w-full"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+          />
+          {searchText && (
+            <button
+              type="button"
+              onClick={() => setSearchText('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
         <input
           type="text"
           placeholder="Filter by college..."
-          className="kairo-input w-full sm:w-48"
+          className="kairo-input w-full sm:w-44"
           value={filters.college}
           onChange={(e) => setFilters({ ...filters, college: e.target.value })}
         />
@@ -617,7 +668,13 @@ export function AdminStudentsView({ globalSearch }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {stuPag.pagedItems.map((s, idx) => (
+            {stuPag.pagedItems.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="py-10 text-center text-sm text-[#475D7D]">
+                  No students match your search or selected filters.
+                </td>
+              </tr>
+            ) : stuPag.pagedItems.map((s, idx) => (
               <tr
                 key={s.id}
                 onClick={() => setDetailStudentId(s.id)}

@@ -147,10 +147,10 @@ async function listStudents(req, res) {
     `;
     const params = [];
 
-    if (search) {
-      sql += ' AND (u.name LIKE ? OR u.email LIKE ? OR u.mobile LIKE ? OR sp.college LIKE ?)';
-      const like = `%${search}%`;
-      params.push(like, like, like, like);
+    if (search && search.trim()) {
+      sql += ' AND (u.name LIKE ? OR u.email LIKE ? OR u.mobile LIKE ? OR sp.college LIKE ? OR d.name LIKE ? OR b.name LIKE ?)';
+      const like = `%${search.trim()}%`;
+      params.push(like, like, like, like, like, like);
     }
     if (domain_id) {
       sql += ' AND (sp.domain_id = ? OR sp.preferred_domain_id = ?)';
