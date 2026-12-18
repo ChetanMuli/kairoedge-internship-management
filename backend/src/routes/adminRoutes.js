@@ -23,6 +23,7 @@ router.put(
   ctrl.updateStudent
 );
 router.put('/students/:id/status', ctrl.toggleStudentStatus);
+router.put('/students/:id/password', ctrl.resetStudentPassword);
 router.delete('/students/:id', ctrl.softDeleteStudent);
 
 router.get('/domains', ctrl.listDomains);

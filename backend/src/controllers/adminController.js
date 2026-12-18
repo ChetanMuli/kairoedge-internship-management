@@ -406,10 +406,20 @@ async function updateStudent(req, res) {
       batch_id,
       start_date,
       end_date,
+      new_password,
     } = req.body;
 
     if (status && !['pending', 'approved', 'active', 'completed', 'rejected', 'disabled'].includes(status)) {
       return res.status(400).json({ error: 'Invalid student status' });
+    }
+
+    let nextPasswordHash = null;
+    if (new_password !== undefined && String(new_password).trim() !== '') {
+      const cleanNewPwd = String(new_password).trim();
+      if (cleanNewPwd.length < 6) {
+        return res.status(400).json({ error: 'New password must be at least 6 characters' });
+      }
+      nextPasswordHash = await bcrypt.hash(cleanNewPwd, 10);
     }
 
     const cleanEmail = email ? email.trim().toLowerCase() : null;
@@ -449,9 +459,10 @@ async function updateStudent(req, res) {
            email = COALESCE(?, email),
            mobile = COALESCE(?, mobile),
            status = COALESCE(?, status),
-           avatar_url = COALESCE(?, avatar_url)
+           avatar_url = COALESCE(?, avatar_url),
+           password_hash = COALESCE(?, password_hash)
        WHERE id = ? AND role = 'student'`,
-      [name ? name.trim() : null, cleanEmail, cleanMobile, status || null, passportPath, studentId]
+      [name ? name.trim() : null, cleanEmail, cleanMobile, status || null, passportPath, nextPasswordHash, studentId]
     );
 
     const hasBatchField = batch_id !== undefined;
@@ -1170,6 +1181,48 @@ async function softDeleteTeacher(req, res) {
   }
 }
 
+async function resetStudentPassword(req, res) {
+  try {
+    const studentId = Number(req.params.id);
+    const cleanNewPwd = String(req.body?.newPassword || req.body?.password || '').trim();
+    if (cleanNewPwd.length < 6 || cleanNewPwd.length > 128) {
+      return res.status(400).json({ error: 'New password must be between 6 and 128 characters' });
+    }
+
+    const rows = await query(
+      "SELECT id, name, email FROM users WHERE id = ? AND role = 'student' AND deleted_at IS NULL",
+      [studentId]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+
+    const hash = await bcrypt.hash(cleanNewPwd, 10);
+    await query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, studentId]);
+
+    await createNotification({
+      userId: studentId,
+      title: 'Portal Password Updated',
+      message: 'Your KairoEdge IMS password was updated by Administration. You can now sign in with your new password.',
+      type: 'security',
+    });
+
+    await logAudit({
+      user: req.user,
+      action: 'RESET_STUDENT_PASSWORD',
+      entityType: 'user',
+      entityId: studentId,
+      details: { studentName: rows[0].name, email: rows[0].email },
+      req,
+    });
+
+    res.json({ message: `Password updated for ${rows[0].name}` });
+  } catch (err) {
+    console.error('resetStudentPassword error:', err);
+    res.status(500).json({ error: 'Failed to update student password' });
+  }
+}
+
 module.exports = {
   getAdminDashboard,
   listStudents,
@@ -1177,6 +1230,7 @@ module.exports = {
   approveStudent,
   rejectStudent,
   updateStudent,
+  resetStudentPassword,
   toggleStudentStatus,
   softDeleteStudent,
   listDomains,

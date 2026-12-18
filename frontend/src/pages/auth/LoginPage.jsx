@@ -67,7 +67,7 @@ export default function LoginPage() {
     setErrorBanner('');
     setSubmitting(true);
     try {
-      const loggedUser = await login(loginForm.email, loginForm.password);
+      const loggedUser = await login(loginForm.email.trim(), loginForm.password);
       redirectByRole(loggedUser.role);
     } catch (err) {
       setErrorBanner(err.response?.data?.error || 'Unable to sign in. Please check credentials.');
@@ -231,14 +231,18 @@ export default function LoginPage() {
             <form onSubmit={handleLogin} className="space-y-3.5">
               <div>
                 <label className="kairo-label normal-case text-[13px] font-bold text-[#07152E] tracking-normal">
-                  Your email address
+                  Your email or mobile number
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-[#475D7D] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type="email"
+                    type="text"
                     required
-                    placeholder="e.g. you@kairoedge.com"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="e.g. you@gmail.com or 9876543210"
                     className="kairo-input pl-10 py-2.5 bg-[#F9FBFF]"
                     value={loginForm.email}
                     onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
@@ -255,6 +259,9 @@ export default function LoginPage() {
                   <input
                     type={showPwd ? 'text' : 'password'}
                     required
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="Enter your password"
                     className="kairo-input pl-10 pr-10 py-2.5 bg-[#F9FBFF]"
                     value={loginForm.password}

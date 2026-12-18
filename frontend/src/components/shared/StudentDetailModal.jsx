@@ -7,8 +7,10 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  EyeOff,
   FileBadge2,
   GraduationCap,
+  KeyRound,
   Mail,
   Phone,
   Save,
@@ -27,6 +29,10 @@ export default function StudentDetailModal({ studentId, mode = 'admin', initialE
   const [editing, setEditing] = useState(Boolean(initialEdit));
   const [savingEdit, setSavingEdit] = useState(false);
   const [editForm, setEditForm] = useState({});
+  const [pwdOpen, setPwdOpen] = useState(false);
+  const [newPwd, setNewPwd] = useState('');
+  const [showNewPwd, setShowNewPwd] = useState(false);
+  const [savingPwd, setSavingPwd] = useState(false);
   const [letterPreview, setLetterPreview] = useState({ open: false, title: '', subtitle: '', url: '', loading: false, error: '', studentId: null, type: '' });
 
   const openLetterPreview = async (lType, refNo) => {
@@ -127,6 +133,27 @@ export default function StudentDetailModal({ studentId, mode = 'admin', initialE
     }
   };
 
+  const handleResetStudentPassword = async (e) => {
+    e.preventDefault();
+    const clean = newPwd.trim();
+    if (clean.length < 6) {
+      toast.error('Password must be at least 6 characters');
+      return;
+    }
+    setSavingPwd(true);
+    try {
+      await api.put(`/admin/students/${studentId}/password`, { newPassword: clean });
+      toast.success(`Password updated for ${data?.student?.name || 'student'}`);
+      setPwdOpen(false);
+      setNewPwd('');
+      setShowNewPwd(false);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update password');
+    } finally {
+      setSavingPwd(false);
+    }
+  };
+
   if (!studentId) return null;
 
   return (
@@ -185,16 +212,83 @@ export default function StudentDetailModal({ studentId, mode = 'admin', initialE
                   type="button"
                   onClick={() => {
                     if (!editing && data?.student) hydrateEditForm(data.student);
+                    setPwdOpen(false);
                     setEditing((v) => !v);
                   }}
                   className={editing ? 'kairo-btn-secondary text-xs py-1.5 px-3' : 'kairo-btn-primary text-xs py-1.5 px-3'}
                 >
                   <Edit3 className="w-3.5 h-3.5" /> {editing ? 'Cancel Edit' : 'Edit Student Info'}
                 </button>
+                {mode === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(false);
+                      setNewPwd('');
+                      setShowNewPwd(false);
+                      setPwdOpen((v) => !v);
+                    }}
+                    className={pwdOpen ? 'kairo-btn-secondary text-xs py-1.5 px-3' : 'px-3 py-1.5 rounded-xl border border-blue-600/20 bg-white text-[#0062E6] hover:bg-[#EFF6FF] text-xs font-bold inline-flex items-center gap-1.5'}
+                  >
+                    <KeyRound className="w-3.5 h-3.5" /> {pwdOpen ? 'Close Password' : 'Change Password'}
+                  </button>
+                )}
               </div>
             </div>
 
-            {editing ? (
+            {mode === 'admin' && pwdOpen ? (
+              <form
+                onSubmit={handleResetStudentPassword}
+                className="pt-4 border-t border-blue-600/15 flex flex-col sm:flex-row sm:items-end gap-3 text-xs"
+              >
+                <div className="flex-1">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="kairo-label mb-0">Set New Student Password (Min 6 Chars) *</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewPwd('Student@2026');
+                        setShowNewPwd(true);
+                      }}
+                      className="text-[11px] font-bold text-[#0062E6] hover:underline"
+                    >
+                      Use Default (Student@2026)
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showNewPwd ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="Enter new password for student"
+                      className="kairo-input bg-white pr-10"
+                      value={newPwd}
+                      onChange={(e) => setNewPwd(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPwd((v) => !v)}
+                      aria-label={showNewPwd ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#475D7D]"
+                    >
+                      {showNewPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPwdOpen(false)}
+                    className="kairo-btn-secondary text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={savingPwd} className="kairo-btn-primary text-xs">
+                    <KeyRound className="w-3.5 h-3.5" /> {savingPwd ? 'Saving...' : 'Update Password'}
+                  </button>
+                </div>
+              </form>
+            ) : editing ? (
               <form
                 onSubmit={handleSaveStudentInfo}
                 className="pt-4 border-t border-blue-600/15 grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs"

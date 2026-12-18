@@ -19,9 +19,11 @@ import {
   Download,
   Edit3,
   Eye,
+  EyeOff,
   FileSpreadsheet,
   FileText,
   FolderKanban,
+  KeyRound,
   Layers,
   Megaphone,
   Plus,
@@ -412,6 +414,10 @@ export function AdminStudentsView({ globalSearch }) {
   const [editForm, setEditForm] = useState({});
   const [rejectModal, setRejectModal] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [pwdModal, setPwdModal] = useState(null);
+  const [pwdValue, setPwdValue] = useState('');
+  const [pwdShow, setPwdShow] = useState(false);
+  const [pwdSaving, setPwdSaving] = useState(false);
 
   const loadAll = async () => {
     try {
@@ -481,6 +487,27 @@ export function AdminStudentsView({ globalSearch }) {
       loadAll();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Update failed');
+    }
+  };
+
+  const handlePasswordReset = async (e) => {
+    e.preventDefault();
+    const cleanPwd = pwdValue.trim();
+    if (cleanPwd.length < 6) {
+      toast.error('Password must be at least 6 characters');
+      return;
+    }
+    setPwdSaving(true);
+    try {
+      await api.put(`/admin/students/${pwdModal.id}/password`, { newPassword: cleanPwd });
+      toast.success(`Password updated for ${pwdModal.name}`);
+      setPwdModal(null);
+      setPwdValue('');
+      setPwdShow(false);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update password');
+    } finally {
+      setPwdSaving(false);
     }
   };
 
@@ -673,6 +700,18 @@ export function AdminStudentsView({ globalSearch }) {
                       title="Edit Student"
                     >
                       <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPwdModal(s);
+                        setPwdValue('');
+                        setPwdShow(false);
+                      }}
+                      className="p-1.5 rounded-lg bg-cyan-50 text-[#0062E6] hover:bg-cyan-100"
+                      title="Change Student Password"
+                    >
+                      <KeyRound className="w-4 h-4" />
                     </button>
                     {s.status !== 'pending' && s.status !== 'rejected' && (
                       <button
@@ -1015,12 +1054,90 @@ export function AdminStudentsView({ globalSearch }) {
               onChange={(e) => setEditForm({ ...editForm, end_date: e.target.value })}
             />
           </div>
+          <div className="sm:col-span-2">
+            <label className="kairo-label">New Password (Optional — Leave blank to keep unchanged)</label>
+            <input
+              type="text"
+              placeholder="Enter new password (min 6 chars) if resetting"
+              className="kairo-input"
+              value={editForm.new_password || ''}
+              onChange={(e) => setEditForm({ ...editForm, new_password: e.target.value })}
+            />
+          </div>
           <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setEditModal(null)} className="kairo-btn-secondary">
               Cancel
             </button>
             <button type="submit" className="kairo-btn-primary">
               Save Changes
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Change Student Password Modal */}
+      <Modal
+        open={Boolean(pwdModal)}
+        onClose={() => {
+          setPwdModal(null);
+          setPwdValue('');
+        }}
+        title={`Change Student Password: ${pwdModal?.name || ''}`}
+        subtitle={pwdModal ? `${pwdModal.email} • ${pwdModal.mobile}` : ''}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handlePasswordReset} className="space-y-4">
+          <div className="p-3 rounded-xl bg-[#F4F8FD] border border-blue-600/15 text-xs text-[#475D7D]">
+            Set a new portal login password for <strong className="text-[#07152E]">{pwdModal?.name}</strong>.
+            The student can immediately sign in using their email or mobile number and this password.
+          </div>
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="kairo-label mb-0">New Password (Min 6 Characters) *</label>
+              <button
+                type="button"
+                onClick={() => {
+                  setPwdValue('Student@2026');
+                  setPwdShow(true);
+                }}
+                className="text-[11px] font-bold text-[#0062E6] hover:underline"
+              >
+                Use Default (Student@2026)
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                type={pwdShow ? 'text' : 'password'}
+                required
+                minLength={6}
+                placeholder="Enter new password"
+                className="kairo-input pr-10"
+                value={pwdValue}
+                onChange={(e) => setPwdValue(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => setPwdShow((v) => !v)}
+                aria-label={pwdShow ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#475D7D]"
+              >
+                {pwdShow ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setPwdModal(null);
+                setPwdValue('');
+              }}
+              className="kairo-btn-secondary"
+            >
+              Cancel
+            </button>
+            <button type="submit" disabled={pwdSaving} className="kairo-btn-primary">
+              <KeyRound className="w-4 h-4" /> {pwdSaving ? 'Updating...' : 'Update Password'}
             </button>
           </div>
         </form>

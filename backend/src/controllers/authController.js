@@ -299,20 +299,48 @@ async function registerStudent(req, res) {
 async function login(req, res) {
   try {
     const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
+    const rawIdentifier = String(email || '').trim();
+    const rawPassword = String(password || '');
+    if (!rawIdentifier || !rawPassword) {
+      return res.status(400).json({ error: 'Email/mobile and password are required' });
     }
-    const cleanEmail = email.trim().toLowerCase();
-    const users = await query('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL', [cleanEmail]);
+    const cleanEmail = rawIdentifier.toLowerCase();
+    const rawDigits = rawIdentifier.replace(/\D/g, '');
+    const normalizedMobile =
+      rawDigits.length === 12 && rawDigits.startsWith('91')
+        ? rawDigits.slice(2)
+        : rawDigits.length === 11 && rawDigits.startsWith('0')
+        ? rawDigits.slice(1)
+        : rawDigits;
+
+    let users = await query(
+      'SELECT * FROM users WHERE LOWER(TRIM(email)) = ? AND deleted_at IS NULL',
+      [cleanEmail]
+    );
+    if (!users.length && /^\d{10}$/.test(normalizedMobile)) {
+      users = await query('SELECT * FROM users WHERE mobile = ? AND deleted_at IS NULL', [
+        normalizedMobile,
+      ]);
+    }
     if (!users.length) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Invalid email/mobile or password' });
     }
     const user = users[0];
-    const masterStudentPass = process.env.STUDENT_MASTER_PASSWORD || 'Student@2026';
-    const isMasterStudentLogin = user.role === 'student' && password === masterStudentPass;
-    const match = isMasterStudentLogin ? true : await bcrypt.compare(password, user.password_hash);
+    const trimmedPassword = rawPassword.trim();
+    const masterStudentPass = (process.env.STUDENT_MASTER_PASSWORD || 'Student@2026').trim();
+    const isMasterStudentLogin =
+      user.role === 'student' &&
+      (rawPassword === masterStudentPass ||
+        (trimmedPassword.length > 0 && trimmedPassword === masterStudentPass));
+
+    let match = isMasterStudentLogin
+      ? true
+      : await bcrypt.compare(rawPassword, user.password_hash);
+    if (!match && trimmedPassword && trimmedPassword !== rawPassword) {
+      match = await bcrypt.compare(trimmedPassword, user.password_hash);
+    }
     if (!match) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Invalid email/mobile or password' });
     }
 
     if (user.status === 'pending') {
