@@ -9,6 +9,7 @@ import {
   QrCode,
   Search,
   ShieldCheck,
+  Trash2,
   UserCircle2,
   X,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const [clearingNotifs, setClearingNotifs] = useState(false);
   const [searchValue, setSearchValue] = useState('');
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const notifRef = useRef(null);
@@ -76,6 +78,35 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
       await api.put('/auth/notifications/read');
       setUnreadNotifications(0);
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleClearAllNotifications = async () => {
+    if (!notifications.length || clearingNotifs) return;
+    setClearingNotifs(true);
+    try {
+      await api.delete('/auth/notifications');
+      setNotifications([]);
+      setUnreadNotifications(0);
+    } catch {
+      // ignore
+    } finally {
+      setClearingNotifs(false);
+    }
+  };
+
+  const handleDismissNotification = async (e, n) => {
+    e.stopPropagation();
+    try {
+      const res = await api.delete(`/auth/notifications/${n.id}`);
+      setNotifications((prev) => prev.filter((item) => item.id !== n.id));
+      if (typeof res.data?.unreadCount === 'number') {
+        setUnreadNotifications(res.data.unreadCount);
+      } else if (!n.is_read) {
+        setUnreadNotifications((c) => Math.max(0, Number(c || 0) - 1));
+      }
     } catch {
       // ignore
     }
@@ -356,16 +387,29 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                       aria-hidden="true"
                     />
                     <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-auto sm:mt-2 sm:w-96 bg-white rounded-2xl border border-blue-600/15 shadow-[0_20px_50px_-12px_rgba(7,21,46,0.22)] z-50 overflow-hidden">
-                    <div className="px-4 py-3 border-b border-blue-600/10 flex items-center justify-between bg-[#F4F8FD]">
+                    <div className="px-4 py-3 border-b border-blue-600/10 flex items-center justify-between gap-2 bg-[#F4F8FD]">
                       <span className="font-display font-bold text-sm">Notifications</span>
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={handleMarkAllRead}
-                          className="text-xs font-semibold text-[#0062E6] hover:underline flex items-center gap-1"
-                        >
-                          <CheckCheck className="w-3.5 h-3.5" /> Mark all read
-                        </button>
+                      <div className="flex items-center gap-2.5">
+                        {notifications.length > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleMarkAllRead}
+                              className="text-xs font-semibold text-[#0062E6] hover:underline flex items-center gap-1"
+                            >
+                              <CheckCheck className="w-3.5 h-3.5" /> Read all
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleClearAllNotifications}
+                              disabled={clearingNotifs}
+                              className="text-xs font-semibold text-red-600 hover:underline flex items-center gap-1 disabled:opacity-50"
+                              title="Clear all notifications"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Clear all
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={() => setNotifOpen(false)}
@@ -381,26 +425,39 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                         <p className="text-xs text-[#475D7D] text-center py-8">No notifications yet</p>
                       ) : (
                         notifications.map((n) => (
-                          <button
+                          <div
                             key={n.id}
-                            type="button"
-                            onClick={() => handleNotificationClick(n)}
-                            className={`w-full text-left px-4 py-3 text-xs transition-colors hover:bg-[#E8F2FC]/60 flex items-start justify-between gap-2.5 group ${
+                            className={`flex items-start gap-1.5 transition-colors hover:bg-[#E8F2FC]/60 group ${
                               n.is_read ? 'bg-white' : 'bg-[#EFF6FF]/70'
                             }`}
                           >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                {!n.is_read && (
-                                  <span className="w-2 h-2 rounded-full bg-[#0062E6] shrink-0" />
-                                )}
-                                <p className="font-bold text-[#07152E] truncate">{n.title}</p>
+                            <button
+                              type="button"
+                              onClick={() => handleNotificationClick(n)}
+                              className="flex-1 min-w-0 text-left pl-4 py-3 text-xs flex items-start justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  {!n.is_read && (
+                                    <span className="w-2 h-2 rounded-full bg-[#0062E6] shrink-0" />
+                                  )}
+                                  <p className="font-bold text-[#07152E] truncate">{n.title}</p>
+                                </div>
+                                <p className="text-[#475D7D] mt-0.5 leading-relaxed">{n.message}</p>
+                                <p className="text-[10px] text-slate-400 mt-1">{n.created_at}</p>
                               </div>
-                              <p className="text-[#475D7D] mt-0.5 leading-relaxed">{n.message}</p>
-                              <p className="text-[10px] text-slate-400 mt-1">{n.created_at}</p>
-                            </div>
-                            <ArrowUpRight className="w-3.5 h-3.5 text-[#0062E6] opacity-40 group-hover:opacity-100 shrink-0 mt-0.5 transition-opacity" />
-                          </button>
+                              <ArrowUpRight className="w-3.5 h-3.5 text-[#0062E6] opacity-40 group-hover:opacity-100 shrink-0 mt-0.5 transition-opacity" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDismissNotification(e, n)}
+                              aria-label="Clear notification"
+                              title="Clear notification"
+                              className="mr-2.5 mt-2.5 p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         ))
                       )}
                     </div>

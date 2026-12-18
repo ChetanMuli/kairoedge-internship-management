@@ -48,5 +48,7 @@ router.put(
 router.put('/password', authenticate, ctrl.updatePassword);
 router.get('/notifications', authenticate, ctrl.getNotifications);
 router.put('/notifications/read', authenticate, ctrl.markNotificationsRead);
+router.delete('/notifications', authenticate, ctrl.clearNotifications);
+router.delete('/notifications/:id', authenticate, ctrl.clearNotifications);
 
 module.exports = router;

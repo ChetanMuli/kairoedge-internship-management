@@ -602,6 +602,27 @@ async function markNotificationsRead(req, res) {
   }
 }
 
+async function clearNotifications(req, res) {
+  try {
+    const id = req.params?.id ? Number(req.params.id) : req.body?.id ? Number(req.body.id) : null;
+    if (id) {
+      await query('DELETE FROM notifications WHERE id = ? AND user_id = ?', [id, req.user.id]);
+    } else {
+      await query('DELETE FROM notifications WHERE user_id = ?', [req.user.id]);
+    }
+    const [cntRows] = await query(
+      'SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0',
+      [req.user.id]
+    );
+    res.json({
+      message: id ? 'Notification cleared' : 'All notifications cleared',
+      unreadCount: Number(cntRows?.cnt || 0),
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to clear notifications' });
+  }
+}
+
 module.exports = {
   getPublicMeta,
   registerStudent,
@@ -611,5 +632,6 @@ module.exports = {
   updatePassword,
   getNotifications,
   markNotificationsRead,
+  clearNotifications,
   buildUserPayload,
 };
