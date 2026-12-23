@@ -1388,7 +1388,12 @@ export function AdminBatchesView() {
                 <p>Dates: <strong className="text-[#07152E]">{b.start_date} → {b.end_date}</strong></p>
                 <p>Mentor: <strong className="text-[#07152E]">{b.teacher_name || 'Unassigned'}</strong></p>
                 <p>
-                  Default Fee:{' '}
+                  Internship Fee:{' '}
+                  {Number(b.original_fee || 0) > Number(b.default_fee || 0) && (
+                    <span className="line-through text-slate-400 mr-1.5">
+                      ₹{Number(b.original_fee || 0).toLocaleString('en-IN')}
+                    </span>
+                  )}
                   <strong className="text-[#0062E6]">
                     ₹{Number(b.default_fee || 0).toLocaleString('en-IN')}
                   </strong>
@@ -1436,6 +1441,7 @@ export function AdminBatchesView() {
                     end_date: b.end_date || '',
                     teacher_id: b.teacher_id ? String(b.teacher_id) : '',
                     registration_open: Boolean(b.registration_open),
+                    original_fee: b.original_fee !== undefined && b.original_fee !== null ? String(b.original_fee) : '',
                     default_fee: b.default_fee !== undefined && b.default_fee !== null ? String(b.default_fee) : '',
                     description: b.description || '',
                     status: b.status,
@@ -1531,7 +1537,7 @@ export function AdminBatchesView() {
               })}
             </div>
           </div>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-3 gap-3">
             <div>
               <label className="kairo-label">Assign Mentor</label>
               <select
@@ -1548,12 +1554,24 @@ export function AdminBatchesView() {
               </select>
             </div>
             <div>
-              <label className="kairo-label">Default Internship Fee (₹)</label>
+              <label className="kairo-label">Program Fee MRP (₹)</label>
               <input
                 type="number"
                 min="0"
                 step="0.01"
-                placeholder="e.g. 5000"
+                placeholder="e.g. 4999"
+                className="kairo-input"
+                value={form.original_fee ?? ''}
+                onChange={(e) => setForm({ ...form, original_fee: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">Offer / Payable Fee (₹)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="e.g. 2999"
                 className="kairo-input"
                 value={form.default_fee ?? ''}
                 onChange={(e) => setForm({ ...form, default_fee: e.target.value })}

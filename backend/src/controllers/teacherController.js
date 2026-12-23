@@ -190,7 +190,7 @@ async function createTeacherBatch(req, res) {
     if (!perms.can_create_batch) {
       return res.status(403).json({ error: 'You do not have permission to create internships. Contact Admin.' });
     }
-    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, registration_open, default_fee, description, status } = req.body;
+    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, registration_open, original_fee, default_fee, description, status } = req.body;
     const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
       ? domain_ids.map(Number).filter(Boolean)
       : domain_id
@@ -205,10 +205,11 @@ async function createTeacherBatch(req, res) {
     const computedEnd = end_date || computeEndDate(start_date, label);
     const regOpen = registration_open === false || registration_open === 0 || registration_open === '0' ? 0 : 1;
     const parsedFee = Math.max(0, Number(default_fee || 0) || 0);
+    const parsedOrig = Math.max(parsedFee, Number(original_fee || parsedFee) || 0);
 
     const resIns = await query(
-      `INSERT INTO batches (name, domain_id, type, duration_months, duration_label, start_date, end_date, teacher_id, registration_open, default_fee, description, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO batches (name, domain_id, type, duration_months, duration_label, start_date, end_date, teacher_id, registration_open, original_fee, default_fee, description, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         name.trim(),
         primaryDomainId,
@@ -219,6 +220,7 @@ async function createTeacherBatch(req, res) {
         computedEnd,
         req.user.id,
         regOpen,
+        parsedOrig,
         parsedFee,
         description || null,
         status || 'active',

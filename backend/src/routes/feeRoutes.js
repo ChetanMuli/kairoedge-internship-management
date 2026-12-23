@@ -13,7 +13,9 @@ router.get('/my', authorize('student'), ctrl.getMyFees);
 router.get('/summary', authorize('admin', 'super_admin', 'teacher'), ctrl.getFeeSummary);
 router.put('/batches/:batchId/default-fee', authorize('admin', 'super_admin', 'teacher'), ctrl.setBatchDefaultFee);
 router.put('/students/:studentId/fee', authorize('admin', 'super_admin', 'teacher'), ctrl.setStudentCustomFee);
+router.post('/bulk-set-fee', authorize('admin', 'super_admin', 'teacher'), ctrl.bulkSetFees);
 router.post('/students/:studentId/payments', authorize('admin', 'super_admin', 'teacher'), ctrl.recordPayment);
+router.post('/bulk-record-payment', authorize('admin', 'super_admin', 'teacher'), ctrl.bulkRecordPayments);
 router.delete('/payments/:paymentId', authorize('admin', 'super_admin', 'teacher'), ctrl.deletePayment);
 
 // Receipt & Statement PDFs (Staff + Owning Student)

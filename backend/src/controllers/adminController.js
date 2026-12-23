@@ -730,7 +730,7 @@ async function getBatchWorkspace(req, res) {
 
 async function createBatch(req, res) {
   try {
-    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, default_fee, description } = req.body;
+    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, original_fee, default_fee, description } = req.body;
     const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
       ? domain_ids.map(Number).filter(Boolean)
       : domain_id
@@ -745,11 +745,12 @@ async function createBatch(req, res) {
     const months = durationLabelToMonths(label);
     const computedEnd = end_date || computeEndDate(start_date, label);
     const regOpen = registration_open === false || registration_open === 0 || registration_open === '0' ? 0 : 1;
-    const parsedFee = Math.max(0, Number(default_fee || 0) || 0);
+    const parsedPayable = Math.max(0, Number(default_fee || 0) || 0);
+    const parsedOriginal = Math.max(parsedPayable, Number(original_fee || parsedPayable) || 0);
 
     const resIns = await query(
-      `INSERT INTO batches (name, domain_id, type, duration_months, duration_label, start_date, end_date, teacher_id, registration_open, default_fee, description, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO batches (name, domain_id, type, duration_months, duration_label, start_date, end_date, teacher_id, registration_open, original_fee, default_fee, description, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         name.trim(),
         primaryDomainId,
@@ -760,7 +761,8 @@ async function createBatch(req, res) {
         computedEnd,
         teacher_id ? Number(teacher_id) : null,
         regOpen,
-        parsedFee,
+        parsedOriginal,
+        parsedPayable,
         description || null,
         status || 'active',
       ]
@@ -786,7 +788,7 @@ async function createBatch(req, res) {
 async function updateBatch(req, res) {
   try {
     const batchId = Number(req.params.id);
-    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, default_fee, description } = req.body;
+    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, original_fee, default_fee, description } = req.body;
     const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
       ? domain_ids.map(Number).filter(Boolean)
       : domain_id
@@ -800,6 +802,10 @@ async function updateBatch(req, res) {
       default_fee !== undefined && default_fee !== '' && default_fee !== null
         ? Math.max(0, Number(default_fee) || 0)
         : null;
+    const parsedOrig =
+      original_fee !== undefined && original_fee !== '' && original_fee !== null
+        ? Math.max(parsedFee ?? 0, Number(original_fee) || 0)
+        : null;
 
     await query(
       `UPDATE batches
@@ -812,6 +818,7 @@ async function updateBatch(req, res) {
            end_date = COALESCE(?, end_date),
            teacher_id = ?,
            registration_open = COALESCE(?, registration_open),
+           original_fee = COALESCE(?, original_fee),
            default_fee = COALESCE(?, default_fee),
            description = COALESCE(?, description),
            status = COALESCE(?, status)
@@ -826,6 +833,7 @@ async function updateBatch(req, res) {
         computedEnd,
         teacher_id ? Number(teacher_id) : null,
         registration_open !== undefined ? (registration_open ? 1 : 0) : null,
+        parsedOrig,
         parsedFee,
         description ?? null,
         status || null,
