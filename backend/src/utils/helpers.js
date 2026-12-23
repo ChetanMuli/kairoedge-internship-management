@@ -62,6 +62,7 @@ const DEFAULT_TEACHER_PERMISSIONS = {
   can_manage_attendance: true,
   can_manage_demos: true,
   can_export_reports: true,
+  can_manage_fees: false,
 };
 
 function parseTeacherPermissions(raw) {

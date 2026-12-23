@@ -11,6 +11,7 @@ import {
   Eye,
   FileSpreadsheet,
   FolderKanban,
+  IndianRupee,
   LayoutDashboard,
   LifeBuoy,
   Megaphone,
@@ -32,6 +33,7 @@ import ProjectsView from '../../components/shared/ProjectsView';
 import RecycleBinView from '../../components/shared/RecycleBinView';
 import StartPresentyModal from '../../components/shared/StartPresentyModal';
 import StudentDetailModal from '../../components/shared/StudentDetailModal';
+import { FeesManagementView } from '../../components/shared/FeesView';
 import { LiveAttendanceView, TasksAndVerifyView } from '../../components/shared/OpsViews';
 import {
   AnnouncementsSection,
@@ -217,6 +219,7 @@ function TeacherBatchesOnlyView({ globalSearch }) {
     duration_label: '6 Months',
     start_date: new Date().toISOString().slice(0, 10),
     registration_open: true,
+    default_fee: '',
     description: '',
   });
 
@@ -488,16 +491,30 @@ function TeacherBatchesOnlyView({ globalSearch }) {
               })}
             </div>
           </div>
-          <div>
-            <label className="kairo-label">Internship Type *</label>
-            <select
-              className="kairo-input"
-              value={batchForm.type}
-              onChange={(e) => setBatchForm({ ...batchForm, type: e.target.value })}
-            >
-              <option value="OJT">OJT</option>
-              <option value="College Internship">College Internship</option>
-            </select>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="kairo-label">Internship Type *</label>
+              <select
+                className="kairo-input"
+                value={batchForm.type}
+                onChange={(e) => setBatchForm({ ...batchForm, type: e.target.value })}
+              >
+                <option value="OJT">OJT</option>
+                <option value="College Internship">College Internship</option>
+              </select>
+            </div>
+            <div>
+              <label className="kairo-label">Default Fee (₹)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="e.g. 5000"
+                className="kairo-input"
+                value={batchForm.default_fee ?? ''}
+                onChange={(e) => setBatchForm({ ...batchForm, default_fee: e.target.value })}
+              />
+            </div>
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
@@ -1310,6 +1327,7 @@ export default function TeacherPortal() {
     { path: '/teacher/tasks', label: 'Tasks & Verify', icon: ClipboardList },
     { path: '/teacher/attendance', label: 'Live Attendance', icon: CalendarCheck },
     ...(perms.can_assign_letters ? [{ path: '/teacher/letters', label: 'Assign Letters', icon: Award }] : []),
+    ...(perms.can_manage_fees ? [{ path: '/teacher/fees', label: 'Fees & Receipts', icon: IndianRupee }] : []),
     { path: '/teacher/reports', label: 'Exports', icon: FileSpreadsheet },
     { path: '/teacher/announcements', label: 'Announcements', icon: Megaphone },
     { path: '/teacher/support', label: 'Support / Query', icon: LifeBuoy },
@@ -1334,6 +1352,20 @@ export default function TeacherPortal() {
           <Route path="tasks" element={<TasksAndVerifyView />} />
           <Route path="attendance" element={<LiveAttendanceView />} />
           <Route path="letters" element={<TeacherLettersView />} />
+          <Route
+            path="fees"
+            element={
+              perms.can_manage_fees ? (
+                <FeesManagementView globalSearch={globalSearch} />
+              ) : (
+                <EmptyState
+                  icon={IndianRupee}
+                  title="Fee management access not enabled"
+                  subtitle="Contact Admin or Super Admin to enable Manage Fees & Receipts permission for your account."
+                />
+              )
+            }
+          />
           <Route path="reports" element={<TeacherReportsView />} />
           <Route path="announcements" element={<AnnouncementsSection />} />
           <Route path="support" element={<SupportQueriesSection />} />

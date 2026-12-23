@@ -10,6 +10,7 @@ import {
   FileSpreadsheet,
   FolderKanban,
   GraduationCap,
+  IndianRupee,
   Layers,
   LayoutDashboard,
   LifeBuoy,
@@ -27,6 +28,7 @@ import CollegesView from '../../components/shared/CollegesView';
 import ProfileView from '../../components/shared/ProfileView';
 import ProjectsView from '../../components/shared/ProjectsView';
 import RecycleBinView from '../../components/shared/RecycleBinView';
+import { FeesManagementView } from '../../components/shared/FeesView';
 import { LiveAttendanceView, TasksAndVerifyView } from '../../components/shared/OpsViews';
 import {
   AnnouncementsSection,
@@ -55,6 +57,7 @@ const NAV_ITEMS = [
   { path: '/superadmin/attendance', label: 'Live Attendance', icon: CalendarCheck },
   { path: '/superadmin/domains', label: 'Domains & Mentors', icon: Layers },
   { path: '/superadmin/letters', label: 'Letters & Register', icon: Award },
+  { path: '/superadmin/fees', label: 'Fees & Receipts', icon: IndianRupee },
   { path: '/superadmin/reports', label: 'Reports Center', icon: FileSpreadsheet },
   { path: '/superadmin/announcements', label: 'Announcements', icon: Megaphone },
   { path: '/superadmin/support', label: 'Support Inbox', icon: LifeBuoy },
@@ -494,6 +497,7 @@ const STAFF_PERM_LABELS = [
   ['can_manage_attendance', 'Manage Attendance'],
   ['can_manage_demos', 'Manage Demos'],
   ['can_export_reports', 'Export Reports'],
+  ['can_manage_fees', 'Manage Fees & Receipts'],
 ];
 
 function StaffRolesView() {
@@ -516,6 +520,7 @@ function StaffRolesView() {
       can_manage_attendance: true,
       can_manage_demos: true,
       can_export_reports: true,
+      can_manage_fees: false,
     },
   });
 
@@ -554,6 +559,7 @@ function StaffRolesView() {
           can_manage_attendance: true,
           can_manage_demos: true,
           can_export_reports: true,
+          can_manage_fees: false,
         },
       });
       load();
@@ -1009,6 +1015,7 @@ export default function SuperAdminPortal() {
         <Route path="attendance" element={<LiveAttendanceView />} />
         <Route path="domains" element={<AdminDomainsAndMentorsView />} />
         <Route path="letters" element={<AdminLettersView />} />
+        <Route path="fees" element={<FeesManagementView globalSearch={globalSearch} />} />
         <Route path="reports" element={<AdminReportsView />} />
         <Route path="announcements" element={<AnnouncementsSection />} />
         <Route path="support" element={<SupportQueriesSection />} />

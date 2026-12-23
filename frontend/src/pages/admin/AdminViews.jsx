@@ -64,6 +64,7 @@ const PERMISSION_LABELS = [
   ['can_manage_attendance', 'Manage Attendance'],
   ['can_manage_demos', 'Manage Demos'],
   ['can_export_reports', 'Export Reports'],
+  ['can_manage_fees', 'Manage Fees & Receipts'],
 ];
 
 export function AdminOverview({ onNavigate }) {
@@ -1233,6 +1234,7 @@ export function AdminBatchesView() {
     end_date: '',
     teacher_id: '',
     registration_open: true,
+    default_fee: '',
     description: '',
     status: 'active',
   });
@@ -1386,6 +1388,12 @@ export function AdminBatchesView() {
                 <p>Dates: <strong className="text-[#07152E]">{b.start_date} → {b.end_date}</strong></p>
                 <p>Mentor: <strong className="text-[#07152E]">{b.teacher_name || 'Unassigned'}</strong></p>
                 <p>
+                  Default Fee:{' '}
+                  <strong className="text-[#0062E6]">
+                    ₹{Number(b.default_fee || 0).toLocaleString('en-IN')}
+                  </strong>
+                </p>
+                <p>
                   Students: <strong className="text-[#07152E]">{b.student_count}</strong> •{' '}
                   <span
                     className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${
@@ -1428,6 +1436,7 @@ export function AdminBatchesView() {
                     end_date: b.end_date || '',
                     teacher_id: b.teacher_id ? String(b.teacher_id) : '',
                     registration_open: Boolean(b.registration_open),
+                    default_fee: b.default_fee !== undefined && b.default_fee !== null ? String(b.default_fee) : '',
                     description: b.description || '',
                     status: b.status,
                   });
@@ -1522,20 +1531,34 @@ export function AdminBatchesView() {
               })}
             </div>
           </div>
-          <div>
-            <label className="kairo-label">Assign Mentor</label>
-            <select
-              className="kairo-input"
-              value={form.teacher_id}
-              onChange={(e) => setForm({ ...form, teacher_id: e.target.value })}
-            >
-              <option value="">— Select Teacher —</option>
-              {teachers.filter((t) => t.status === 'active').map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="kairo-label">Assign Mentor</label>
+              <select
+                className="kairo-input"
+                value={form.teacher_id}
+                onChange={(e) => setForm({ ...form, teacher_id: e.target.value })}
+              >
+                <option value="">— Select Teacher —</option>
+                {teachers.filter((t) => t.status === 'active').map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="kairo-label">Default Internship Fee (₹)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="e.g. 5000"
+                className="kairo-input"
+                value={form.default_fee ?? ''}
+                onChange={(e) => setForm({ ...form, default_fee: e.target.value })}
+              />
+            </div>
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
@@ -1697,6 +1720,7 @@ export function AdminDomainsAndMentorsView() {
       can_manage_attendance: true,
       can_manage_demos: true,
       can_export_reports: true,
+      can_manage_fees: false,
     },
   });
   const [permModal, setPermModal] = useState(null);
@@ -1762,6 +1786,7 @@ export function AdminDomainsAndMentorsView() {
           can_manage_attendance: true,
           can_manage_demos: true,
           can_export_reports: true,
+          can_manage_fees: false,
         },
       });
       loadAll();

@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FolderKanban,
   GraduationCap,
+  IndianRupee,
   Layers,
   LayoutDashboard,
   LifeBuoy,
@@ -20,6 +21,7 @@ import CollegesView from '../../components/shared/CollegesView';
 import ProfileView from '../../components/shared/ProfileView';
 import ProjectsView from '../../components/shared/ProjectsView';
 import RecycleBinView from '../../components/shared/RecycleBinView';
+import { FeesManagementView } from '../../components/shared/FeesView';
 import { LiveAttendanceView, TasksAndVerifyView } from '../../components/shared/OpsViews';
 import {
   AnnouncementsSection,
@@ -44,6 +46,7 @@ const NAV_ITEMS = [
   { path: '/admin/attendance', label: 'Live Attendance', icon: CalendarCheck },
   { path: '/admin/domains', label: 'Domains & Mentors', icon: Layers },
   { path: '/admin/letters', label: 'Letters & Register', icon: Award },
+  { path: '/admin/fees', label: 'Fees & Receipts', icon: IndianRupee },
   { path: '/admin/reports', label: 'Reports & Exports', icon: FileSpreadsheet },
   { path: '/admin/announcements', label: 'Announcements', icon: Megaphone },
   { path: '/admin/support', label: 'Support Inbox', icon: LifeBuoy },
@@ -74,6 +77,7 @@ export default function AdminPortal() {
         <Route path="attendance" element={<LiveAttendanceView />} />
         <Route path="domains" element={<AdminDomainsAndMentorsView />} />
         <Route path="letters" element={<AdminLettersView />} />
+        <Route path="fees" element={<FeesManagementView globalSearch={globalSearch} />} />
         <Route path="reports" element={<AdminReportsView />} />
         <Route path="announcements" element={<AnnouncementsSection />} />
         <Route path="support" element={<SupportQueriesSection />} />

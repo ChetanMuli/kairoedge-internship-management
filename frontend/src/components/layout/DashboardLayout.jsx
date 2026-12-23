@@ -135,6 +135,9 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
     ) {
       return `${roleBase}/letters`;
     }
+    if (text.includes('fee') || text.includes('receipt') || text.includes('payment')) {
+      return `${roleBase}/fees`;
+    }
     if (text.includes('support') || text.includes('query') || text.includes('ticket')) {
       return `${roleBase}/support`;
     }

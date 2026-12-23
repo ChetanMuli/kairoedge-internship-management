@@ -38,6 +38,7 @@ const CREATE_STATEMENTS = [
     end_date DATE NOT NULL,
     teacher_id INT NULL,
     registration_open TINYINT(1) NOT NULL DEFAULT 1,
+    default_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     description TEXT NULL,
     status ENUM('upcoming','active','completed','archived') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -62,6 +63,7 @@ const CREATE_STATEMENTS = [
     requested_batch_id INT NULL,
     start_date DATE NULL,
     end_date DATE NULL,
+    custom_fee DECIMAL(10,2) NULL DEFAULT NULL,
     rejection_reason VARCHAR(255) NULL,
     aadhaar_path VARCHAR(255) NULL,
     aadhaar_name VARCHAR(255) NULL,
@@ -347,6 +349,28 @@ const CREATE_STATEMENTS = [
     UNIQUE KEY uq_project_student (project_id, student_id),
     CONSTRAINT fk_pm_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
     CONSTRAINT fk_pm_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS fee_payments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    batch_id INT NULL,
+    receipt_no VARCHAR(80) NOT NULL UNIQUE,
+    serial_seq INT NOT NULL,
+    installment_label VARCHAR(100) NOT NULL DEFAULT 'Installment',
+    amount DECIMAL(10,2) NOT NULL,
+    payment_date DATE NOT NULL,
+    payment_mode ENUM('UPI','Cash','Bank Transfer','Card','Cheque','Online') NOT NULL DEFAULT 'UPI',
+    transaction_ref VARCHAR(150) NULL,
+    notes TEXT NULL,
+    recorded_by INT NULL,
+    deleted_at DATETIME NULL DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fp_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_fp_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL,
+    CONSTRAINT fk_fp_rec_by FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_fp_student_del (student_id, deleted_at),
+    INDEX idx_fp_date (payment_date)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 
@@ -361,9 +385,11 @@ const MIGRATIONS = [
   ['users', 'permissions', 'ALTER TABLE users ADD COLUMN permissions TEXT NULL'],
   ['batches', 'duration_label', "ALTER TABLE batches ADD COLUMN duration_label VARCHAR(50) NOT NULL DEFAULT '6 Months'"],
   ['batches', 'registration_open', 'ALTER TABLE batches ADD COLUMN registration_open TINYINT(1) NOT NULL DEFAULT 1'],
+  ['batches', 'default_fee', 'ALTER TABLE batches ADD COLUMN default_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00'],
   ['batches', 'description', 'ALTER TABLE batches ADD COLUMN description TEXT NULL'],
   ['student_profiles', 'duration_label', "ALTER TABLE student_profiles ADD COLUMN duration_label VARCHAR(50) NOT NULL DEFAULT '6 Months'"],
   ['student_profiles', 'requested_batch_id', 'ALTER TABLE student_profiles ADD COLUMN requested_batch_id INT NULL'],
+  ['student_profiles', 'custom_fee', 'ALTER TABLE student_profiles ADD COLUMN custom_fee DECIMAL(10,2) NULL DEFAULT NULL'],
   ['student_profiles', 'aadhaar_path', 'ALTER TABLE student_profiles ADD COLUMN aadhaar_path VARCHAR(255) NULL'],
   ['student_profiles', 'aadhaar_name', 'ALTER TABLE student_profiles ADD COLUMN aadhaar_name VARCHAR(255) NULL'],
   ['student_profiles', 'passport_photo_path', 'ALTER TABLE student_profiles ADD COLUMN passport_photo_path VARCHAR(255) NULL'],

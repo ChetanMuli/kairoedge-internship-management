@@ -190,7 +190,7 @@ async function createTeacherBatch(req, res) {
     if (!perms.can_create_batch) {
       return res.status(403).json({ error: 'You do not have permission to create internships. Contact Admin.' });
     }
-    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, registration_open, description, status } = req.body;
+    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, registration_open, default_fee, description, status } = req.body;
     const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
       ? domain_ids.map(Number).filter(Boolean)
       : domain_id
@@ -204,10 +204,11 @@ async function createTeacherBatch(req, res) {
     const months = durationLabelToMonths(label);
     const computedEnd = end_date || computeEndDate(start_date, label);
     const regOpen = registration_open === false || registration_open === 0 || registration_open === '0' ? 0 : 1;
+    const parsedFee = Math.max(0, Number(default_fee || 0) || 0);
 
     const resIns = await query(
-      `INSERT INTO batches (name, domain_id, type, duration_months, duration_label, start_date, end_date, teacher_id, registration_open, description, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO batches (name, domain_id, type, duration_months, duration_label, start_date, end_date, teacher_id, registration_open, default_fee, description, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         name.trim(),
         primaryDomainId,
@@ -218,6 +219,7 @@ async function createTeacherBatch(req, res) {
         computedEnd,
         req.user.id,
         regOpen,
+        parsedFee,
         description || null,
         status || 'active',
       ]
@@ -301,12 +303,16 @@ async function updateTeacherBatch(req, res) {
       return res.status(403).json({ error: 'You do not have permission to edit batches' });
     }
     const batchId = Number(req.params.id);
-    const { name, start_date, end_date, status, registration_open, domain_id, domain_ids } = req.body;
+    const { name, start_date, end_date, status, registration_open, default_fee, domain_id, domain_ids } = req.body;
     const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
       ? Array.from(new Set(domain_ids.map(Number).filter(Boolean)))
       : domain_id
       ? [Number(domain_id)]
       : null;
+    const parsedFee =
+      default_fee !== undefined && default_fee !== '' && default_fee !== null
+        ? Math.max(0, Number(default_fee) || 0)
+        : null;
     await query(
       `UPDATE batches
        SET name = COALESCE(?, name),
@@ -314,7 +320,8 @@ async function updateTeacherBatch(req, res) {
            start_date = COALESCE(?, start_date),
            end_date = COALESCE(?, end_date),
            status = COALESCE(?, status),
-           registration_open = COALESCE(?, registration_open)
+           registration_open = COALESCE(?, registration_open),
+           default_fee = COALESCE(?, default_fee)
        WHERE id = ? AND teacher_id = ?`,
       [
         name?.trim() || null,
@@ -323,6 +330,7 @@ async function updateTeacherBatch(req, res) {
         end_date || null,
         status || null,
         registration_open !== undefined ? (registration_open ? 1 : 0) : null,
+        parsedFee,
         batchId,
         req.user.id,
       ]
