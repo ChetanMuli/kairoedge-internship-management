@@ -688,6 +688,62 @@ async function deletePayment(req, res) {
   }
 }
 
+async function clearPayments(req, res) {
+  try {
+    if (!(await hasFeeManageAccess(req.user))) {
+      return res.status(403).json({ error: 'You do not have permission to clear payment history' });
+    }
+    const { student_id, payment_ids, batch_id, all } = req.body || {};
+
+    let result;
+    if (student_id) {
+      result = await query(
+        'UPDATE fee_payments SET deleted_at = NOW() WHERE student_id = ? AND deleted_at IS NULL',
+        [Number(student_id)]
+      );
+    } else if (Array.isArray(payment_ids) && payment_ids.length) {
+      const ids = payment_ids.map(Number).filter(Boolean);
+      if (!ids.length) return res.status(400).json({ error: 'No valid receipt IDs provided' });
+      const ph = ids.map(() => '?').join(',');
+      result = await query(
+        `UPDATE fee_payments SET deleted_at = NOW() WHERE id IN (${ph}) AND deleted_at IS NULL`,
+        ids
+      );
+    } else if (batch_id) {
+      result = await query(
+        `UPDATE fee_payments fp
+         JOIN student_profiles sp ON sp.user_id = fp.student_id
+         SET fp.deleted_at = NOW()
+         WHERE fp.deleted_at IS NULL AND COALESCE(fp.batch_id, sp.batch_id, sp.requested_batch_id) = ?`,
+        [Number(batch_id)]
+      );
+    } else if (all === true) {
+      result = await query('UPDATE fee_payments SET deleted_at = NOW() WHERE deleted_at IS NULL');
+    } else {
+      return res.status(400).json({ error: 'Specify student, selected receipts, internship, or all to clear' });
+    }
+
+    const clearedCount = Number(result?.affectedRows || 0);
+    await logAudit({
+      user: req.user,
+      action: 'CLEAR_FEE_PAYMENTS',
+      entityType: 'fee_payment',
+      details: { student_id: student_id || null, payment_ids_count: payment_ids?.length || 0, batch_id: batch_id || null, all: Boolean(all), clearedCount },
+      req,
+    });
+
+    res.json({
+      clearedCount,
+      message: clearedCount
+        ? `Cleared ${clearedCount} payment receipt(s) and updated balances`
+        : 'No active payments found to clear',
+    });
+  } catch (err) {
+    console.error('clearPayments error:', err);
+    res.status(500).json({ error: 'Failed to clear payment history' });
+  }
+}
+
 async function downloadPaymentReceipt(req, res) {
   try {
     const paymentId = Number(req.params.paymentId);
@@ -777,6 +833,7 @@ module.exports = {
   recordPayment,
   bulkRecordPayments,
   deletePayment,
+  clearPayments,
   downloadPaymentReceipt,
   downloadStudentStatement,
 };

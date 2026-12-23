@@ -308,10 +308,12 @@ async function generatePaymentReceiptPDFBuffer({
     if (Number(feeTotals.original_fee || 0) > Number(feeTotals.total_fee || 0)) {
       feeRows.push(['Standard Program Fee (MRP)', fmtInr(feeTotals.original_fee)]);
       feeRows.push([
-        'Offer / Scholarship Discount',
+        feeTotals.fee_note ? `Discount (${feeTotals.fee_note})` : 'Offer / Group Discount',
         `- ${fmtInr(feeTotals.discount_amount)}`,
         '#059669',
       ]);
+    } else if (feeTotals.fee_note) {
+      feeRows.push(['Fee Plan / Offer Tag', feeTotals.fee_note]);
     }
 
     feeRows.push([

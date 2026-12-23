@@ -89,7 +89,7 @@ export function PastelMetricTile({ icon: Icon, value, label, sublabel, tone = 'b
   );
 }
 
-export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-xl', children }) {
+export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-xl', zIndexClass = 'z-50', children }) {
   useEffect(() => {
     if (!open) return;
     window.__kairoModalCount = (window.__kairoModalCount || 0) + 1;
@@ -128,7 +128,7 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-xl', c
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#07152E]/50 backdrop-blur-sm overscroll-none touch-none"
+      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-2.5 sm:p-4 bg-[#07152E]/50 backdrop-blur-sm overscroll-none touch-none`}
     >
       <div
         className={`bg-white rounded-2xl border border-blue-600/15 shadow-kairo-lg w-full ${maxWidth} max-h-[90dvh] flex flex-col overflow-hidden touch-auto`}

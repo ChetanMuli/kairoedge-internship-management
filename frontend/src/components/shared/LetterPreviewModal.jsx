@@ -28,6 +28,7 @@ export default function LetterPreviewModal({
       title={title || 'Official Letter Preview'}
       subtitle={subtitle || 'KairoEdge Technologies Private Limited — Official Letterhead'}
       maxWidth="max-w-4xl"
+      zIndexClass="z-[75]"
     >
       <div className="space-y-4">
         {loading ? (
