@@ -411,13 +411,15 @@ export function FeesManagementView({ globalSearch = '' }) {
   const openStudentFeeEditor = (student) => {
     setStudentFeeModal(student);
     const hasCustom = student.custom_fee !== null && student.custom_fee !== undefined;
-    const hasHigherOrig =
-      student.custom_original_fee !== null &&
-      student.custom_original_fee !== undefined &&
-      Number(student.custom_original_fee) > Number(hasCustom ? student.custom_fee : student.total_fee || 0);
+    const origVal =
+      student.custom_original_fee !== null && student.custom_original_fee !== undefined
+        ? String(student.custom_original_fee)
+        : student.original_fee !== null && student.original_fee !== undefined
+        ? String(student.original_fee)
+        : '';
     setStudentFeeForm({
       is_free: Boolean(student.is_free),
-      custom_original_fee: hasHigherOrig ? String(student.custom_original_fee) : '',
+      custom_original_fee: origVal,
       custom_fee: hasCustom ? String(student.custom_fee) : String(student.total_fee || ''),
       fee_note: student.fee_note || '',
       clear_payments: true,
@@ -2277,7 +2279,21 @@ export function FeesManagementView({ globalSearch = '' }) {
             {!studentFeeForm.is_free && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="kairo-label">Payable Fee (₹) *</label>
+                  <label className="kairo-label">Total / Program Fee (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className="kairo-input"
+                    placeholder="e.g. 1500 or 5000"
+                    value={studentFeeForm.custom_original_fee}
+                    onChange={(e) =>
+                      setStudentFeeForm({ ...studentFeeForm, custom_original_fee: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="kairo-label">Payable Fee (This Student) (₹) *</label>
                   <input
                     type="number"
                     min="0"
@@ -2291,29 +2307,13 @@ export function FeesManagementView({ globalSearch = '' }) {
                     }
                   />
                 </div>
-                <div>
-                  <label className="kairo-label">Original MRP (Optional ₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    className="kairo-input"
-                    placeholder="Leave blank for no strikethrough"
-                    value={studentFeeForm.custom_original_fee}
-                    onChange={(e) =>
-                      setStudentFeeForm({ ...studentFeeForm, custom_original_fee: e.target.value })
-                    }
-                  />
-                </div>
               </div>
             )}
 
-            {!studentFeeForm.is_free && studentFeeForm.custom_original_fee && (
-              <DiscountBadge
-                originalFee={studentFeeForm.custom_original_fee}
-                payableFee={studentFeeForm.custom_fee}
-              />
-            )}
+            <DiscountBadge
+              originalFee={studentFeeForm.custom_original_fee}
+              payableFee={studentFeeForm.is_free ? 0 : studentFeeForm.custom_fee}
+            />
 
             <div>
               <label className="kairo-label">Note / Remarks (Optional)</label>
