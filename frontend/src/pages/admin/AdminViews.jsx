@@ -396,12 +396,15 @@ export function AdminStudentsView({ globalSearch }) {
   const [batches, setBatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({
+    batch_id: '',
     domain_id: '',
     internship_type: '',
     duration_label: '',
     status: '',
     college: '',
+    course: '',
   });
+  const [showAllColleges, setShowAllColleges] = useState(false);
 
   const [detailStudentId, setDetailStudentId] = useState(null);
   const [approveModal, setApproveModal] = useState(null);
@@ -425,7 +428,7 @@ export function AdminStudentsView({ globalSearch }) {
   const loadAll = async () => {
     try {
       const [sRes, dRes, bRes] = await Promise.all([
-        api.get('/admin/students', { params: { ...filters } }),
+        api.get('/admin/students'),
         api.get('/admin/domains?active_only=1'),
         api.get('/admin/batches'),
       ]);
@@ -441,7 +444,7 @@ export function AdminStudentsView({ globalSearch }) {
 
   useEffect(() => {
     loadAll();
-  }, [filters]);
+  }, []);
 
   const openApprove = (s) => {
     const targetBatchId = String(s.batch_id || s.requested_batch_id || '');
@@ -514,30 +517,81 @@ export function AdminStudentsView({ globalSearch }) {
     }
   };
 
+  const collegeStats = useMemo(() => {
+    const counts = new Map();
+    students.forEach((s) => {
+      const name = String(s.college || '').trim() || 'Unspecified College';
+      counts.set(name, (counts.get(name) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [students]);
+
+  const distinctCourses = useMemo(() => {
+    const set = new Set(COURSE_OPTIONS);
+    students.forEach((s) => {
+      if (s.course) set.add(s.course);
+    });
+    return Array.from(set);
+  }, [students]);
+
   const combinedSearch = (searchText || globalSearch || '').trim().toLowerCase();
   const filteredStudents = useMemo(() => {
-    if (!combinedSearch) return students;
     const digitsOnly = combinedSearch.replace(/\D/g, '');
     return students.filter((s) => {
-      const haystack = [
-        s.name,
-        s.email,
-        s.mobile,
-        s.college,
-        s.course,
-        s.domain_name,
-        s.preferred_domain_name,
-        s.batch_name,
-        s.requested_batch_name,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      if (haystack.includes(combinedSearch)) return true;
-      if (digitsOnly && String(s.mobile || '').includes(digitsOnly)) return true;
-      return false;
+      if (filters.batch_id) {
+        const stuBatch = String(s.batch_id || s.requested_batch_id || '');
+        if (stuBatch !== String(filters.batch_id)) return false;
+      }
+      if (filters.domain_id) {
+        const stuDom = String(s.domain_id || s.preferred_domain_id || '');
+        if (stuDom !== String(filters.domain_id)) return false;
+      }
+      if (filters.internship_type && s.internship_type !== filters.internship_type) return false;
+      if (filters.duration_label && s.duration_label !== filters.duration_label) return false;
+      if (filters.status && s.status !== filters.status) return false;
+      if (filters.course && s.course !== filters.course) return false;
+      if (filters.college) {
+        const stuCollege = String(s.college || '').trim() || 'Unspecified College';
+        if (stuCollege.toLowerCase() !== filters.college.toLowerCase()) return false;
+      }
+      if (combinedSearch) {
+        const haystack = [
+          s.name,
+          s.email,
+          s.mobile,
+          s.college,
+          s.course,
+          s.domain_name,
+          s.preferred_domain_name,
+          s.batch_name,
+          s.requested_batch_name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (haystack.includes(combinedSearch)) return true;
+        if (digitsOnly && String(s.mobile || '').includes(digitsOnly)) return true;
+        return false;
+      }
+      return true;
     });
-  }, [students, combinedSearch]);
+  }, [students, filters, combinedSearch]);
+
+  const hasActiveStudentFilters = Object.values(filters).some(Boolean) || Boolean(searchText);
+
+  const exportFilteredStudents = (fmt) => {
+    const q = new URLSearchParams({ format: fmt });
+    if (filters.batch_id) q.set('batch_id', filters.batch_id);
+    if (filters.domain_id) q.set('domain_id', filters.domain_id);
+    if (filters.college && filters.college !== 'Unspecified College') q.set('college', filters.college);
+    if (filters.course) q.set('course', filters.course);
+    if (filters.internship_type) q.set('internship_type', filters.internship_type);
+    if (filters.duration_label) q.set('duration_label', filters.duration_label);
+    if (filters.status) q.set('status', filters.status);
+    downloadFile(`/reports/students?${q.toString()}`, `KairoEdge_Students.${fmt}`);
+  };
 
   const stuPag = usePagination(filteredStudents, 10);
 
@@ -547,87 +601,223 @@ export function AdminStudentsView({ globalSearch }) {
 
   if (loading) return <LoadingSpinner />;
 
+  const displayedColleges = showAllColleges ? collegeStats : collegeStats.slice(0, 8);
+
   return (
     <div className="space-y-5">
-      <div className="kairo-card p-4 grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search name, mobile, email..."
-            className="kairo-input pl-9 pr-8 w-full"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-          />
-          {searchText && (
+      <div className="kairo-card p-4 space-y-3">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search name, mobile, email..."
+              className="kairo-input pl-9 pr-8 w-full"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+            />
+            {searchText && (
+              <button
+                type="button"
+                onClick={() => setSearchText('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="w-full sm:w-60">
+            <CustomSelect
+              compact
+              searchable
+              value={filters.college}
+              onChange={(val) => setFilters({ ...filters, college: val })}
+              options={[
+                { value: '', label: `All Colleges (${students.length})` },
+                ...collegeStats.map((c) => ({
+                  value: c.name,
+                  label: `${c.name} (${c.count})`,
+                })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-48">
+            <CustomSelect
+              compact
+              searchable={batches.length > 6}
+              value={filters.batch_id}
+              onChange={(val) => setFilters({ ...filters, batch_id: val })}
+              options={[
+                { value: '', label: 'All Internships' },
+                ...batches.map((b) => ({ value: String(b.id), label: b.name })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-44">
+            <CustomSelect
+              compact
+              searchable={domains.length > 6}
+              value={filters.domain_id}
+              onChange={(val) => setFilters({ ...filters, domain_id: val })}
+              options={[
+                { value: '', label: 'All Domains' },
+                ...domains.map((d) => ({ value: String(d.id), label: d.name })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-40">
+            <CustomSelect
+              compact
+              searchable
+              value={filters.course}
+              onChange={(val) => setFilters({ ...filters, course: val })}
+              options={[
+                { value: '', label: 'All Courses' },
+                ...distinctCourses.map((c) => ({ value: c, label: c })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-40">
+            <CustomSelect
+              compact
+              value={filters.internship_type}
+              onChange={(val) => setFilters({ ...filters, internship_type: val })}
+              options={[
+                { value: '', label: 'All Types' },
+                { value: 'OJT', label: 'OJT' },
+                { value: 'College Internship', label: 'College Internship' },
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-36">
+            <CustomSelect
+              compact
+              value={filters.duration_label}
+              onChange={(val) => setFilters({ ...filters, duration_label: val })}
+              options={[
+                { value: '', label: 'All Durations' },
+                ...DURATIONS.map((d) => ({ value: d, label: d })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-36">
+            <CustomSelect
+              compact
+              value={filters.status}
+              onChange={(val) => setFilters({ ...filters, status: val })}
+              options={[
+                { value: '', label: 'All Statuses' },
+                { value: 'pending', label: 'Pending' },
+                { value: 'approved', label: 'Approved' },
+                { value: 'active', label: 'Active' },
+                { value: 'completed', label: 'Completed' },
+                { value: 'disabled', label: 'Disabled' },
+                { value: 'rejected', label: 'Rejected' },
+              ]}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            {hasActiveStudentFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters({
+                    batch_id: '',
+                    domain_id: '',
+                    internship_type: '',
+                    duration_label: '',
+                    status: '',
+                    college: '',
+                    course: '',
+                  });
+                  setSearchText('');
+                }}
+                className="text-xs font-bold text-[#0062E6] hover:underline px-2 py-1"
+              >
+                Reset
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setSearchText('')}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+              onClick={() => exportFilteredStudents('xlsx')}
+              className="kairo-btn-secondary text-xs py-2 px-3"
+              title="Download filtered students list as Excel"
             >
-              <X className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Excel
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => exportFilteredStudents('pdf')}
+              className="kairo-btn-secondary text-xs py-2 px-3"
+              title="Download filtered students list as PDF"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#0062E6]" /> PDF
+            </button>
+          </div>
         </div>
-        <input
-          type="text"
-          placeholder="Filter by college..."
-          className="kairo-input w-full sm:w-44"
-          value={filters.college}
-          onChange={(e) => setFilters({ ...filters, college: e.target.value })}
-        />
-        <div className="w-full sm:w-48">
-          <CustomSelect
-            compact
-            searchable={domains.length > 6}
-            value={filters.domain_id}
-            onChange={(val) => setFilters({ ...filters, domain_id: val })}
-            options={[
-              { value: '', label: 'All Domains' },
-              ...domains.map((d) => ({ value: String(d.id), label: d.name })),
-            ]}
-          />
-        </div>
-        <div className="w-full sm:w-44">
-          <CustomSelect
-            compact
-            value={filters.internship_type}
-            onChange={(val) => setFilters({ ...filters, internship_type: val })}
-            options={[
-              { value: '', label: 'All Types' },
-              { value: 'OJT', label: 'OJT' },
-              { value: 'College Internship', label: 'College Internship' },
-            ]}
-          />
-        </div>
-        <div className="w-full sm:w-40">
-          <CustomSelect
-            compact
-            value={filters.duration_label}
-            onChange={(val) => setFilters({ ...filters, duration_label: val })}
-            options={[
-              { value: '', label: 'All Durations' },
-              ...DURATIONS.map((d) => ({ value: d, label: d })),
-            ]}
-          />
-        </div>
-        <div className="w-full sm:w-40">
-          <CustomSelect
-            compact
-            value={filters.status}
-            onChange={(val) => setFilters({ ...filters, status: val })}
-            options={[
-              { value: '', label: 'All Statuses' },
-              { value: 'pending', label: 'Pending' },
-              { value: 'approved', label: 'Approved' },
-              { value: 'active', label: 'Active' },
-              { value: 'completed', label: 'Completed' },
-              { value: 'disabled', label: 'Disabled' },
-              { value: 'rejected', label: 'Rejected' },
-            ]}
-          />
-        </div>
+
+        {/* College-wise Student Count Strip */}
+        {collegeStats.length > 0 && (
+          <div className="pt-2.5 border-t border-blue-600/10 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#475D7D]">
+                College-Wise Student Count ({collegeStats.length} Colleges • {students.length} Total Students)
+              </p>
+              {collegeStats.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllColleges((v) => !v)}
+                  className="text-[11px] font-bold text-[#0062E6] hover:underline"
+                >
+                  {showAllColleges ? 'Show Top 8 Colleges' : `Show All ${collegeStats.length} Colleges`}
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setFilters((f) => ({ ...f, college: '' }))}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                  !filters.college
+                    ? 'bg-[#0062E6] text-white border-[#0062E6]'
+                    : 'bg-[#F4F8FD] text-[#07152E] border-blue-600/15 hover:bg-[#E8F2FC]'
+                }`}
+              >
+                All Colleges <span className="opacity-80">({students.length})</span>
+              </button>
+              {displayedColleges.map((c) => {
+                const active = filters.college.toLowerCase() === c.name.toLowerCase();
+                return (
+                  <button
+                    key={c.name}
+                    type="button"
+                    onClick={() =>
+                      setFilters((f) => ({
+                        ...f,
+                        college: active ? '' : c.name,
+                      }))
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all inline-flex items-center gap-1.5 ${
+                      active
+                        ? 'bg-[#0062E6] text-white border-[#0062E6]'
+                        : 'bg-[#F4F8FD] text-[#07152E] border-blue-600/15 hover:bg-[#E8F2FC]'
+                    }`}
+                  >
+                    <span className="truncate max-w-[220px]">{c.name}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        active ? 'bg-white/20 text-white' : 'bg-[#EFF6FF] text-[#0062E6]'
+                      }`}
+                    >
+                      {c.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="kairo-card p-5 overflow-x-auto space-y-4">
@@ -2209,21 +2399,24 @@ export function AdminLettersView() {
     }
   };
 
-  const handleBulkZip = async () => {
+  const handleBulkZip = async (forceManual = null) => {
+    const useManual = forceManual !== null ? forceManual : manualPrintMode;
     try {
       await downloadFile(
         '/letters/bulk-zip',
-        `KairoEdge_${bulkType}${manualPrintMode ? '_Manual' : ''}_Bulk.zip`,
+        `KairoEdge_${bulkType}${useManual ? '_NoStampSign' : '_WithStampSign'}_Bulk.zip`,
         'POST',
         {
           student_ids: selectedIds,
           batch_id: filterBatch || undefined,
           domain_id: filterDomain || undefined,
           type: bulkType,
-          manual: manualPrintMode,
+          manual: useManual,
         }
       );
-      toast.success('Bulk ZIP generated & downloaded!');
+      toast.success(
+        `Bulk ZIP (${useManual ? 'Without Stamp & Sign' : 'With Stamp & Sign'}) generated!`
+      );
       loadAll();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Bulk ZIP generation failed');
@@ -2304,9 +2497,23 @@ export function AdminLettersView() {
               <Send className="w-4 h-4" />
               {filterBatch ? 'Assign to Entire Batch' : filterDomain ? 'Assign to Domain' : 'Assign All'}
             </button>
-            <button type="button" onClick={handleBulkZip} className="kairo-btn-secondary text-xs">
+            <button
+              type="button"
+              onClick={() => handleBulkZip(false)}
+              className="kairo-btn-secondary text-xs"
+              title="Download Bulk ZIP with KairoEdge stamp & director signatures"
+            >
               <Archive className="w-4 h-4 text-[#0062E6]" />
-              Batch / Filtered ZIP
+              ZIP (With Stamp &amp; Sign)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkZip(true)}
+              className="kairo-btn-secondary text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
+              title="Download clean Bulk ZIP without stamp & signatures for manual signing"
+            >
+              <Archive className="w-4 h-4 text-amber-600" />
+              ZIP (Without Stamp/Sign)
             </button>
           </div>
         </div>
@@ -2405,10 +2612,17 @@ export function AdminLettersView() {
               </button>
               <button
                 type="button"
-                onClick={handleBulkZip}
+                onClick={() => handleBulkZip(false)}
                 className="kairo-btn-secondary text-xs py-2"
               >
-                <Archive className="w-3.5 h-3.5 text-[#0062E6]" /> Selected ZIP
+                <Archive className="w-3.5 h-3.5 text-[#0062E6]" /> ZIP (With Stamp &amp; Sign)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBulkZip(true)}
+                className="kairo-btn-secondary text-xs py-2 border-amber-300 text-amber-800 hover:bg-amber-50"
+              >
+                <Archive className="w-3.5 h-3.5 text-amber-600" /> ZIP (Without Stamp/Sign)
               </button>
               <button
                 type="button"
@@ -2818,25 +3032,55 @@ export function AdminReportsView() {
   const [reportType, setReportType] = useState('attendance');
   const [batches, setBatches] = useState([]);
   const [domains, setDomains] = useState([]);
-  const [filters, setFilters] = useState({ batch_id: '', domain_id: '', mode: 'student-wise' });
+  const [studentsMeta, setStudentsMeta] = useState([]);
+  const [filters, setFilters] = useState({
+    batch_id: '',
+    domain_id: '',
+    college: '',
+    course: '',
+    status: '',
+    fee_status: '',
+    type: '',
+    mode: 'student-wise',
+    from_date: '',
+    to_date: '',
+  });
   const [preview, setPreview] = useState({ columns: [], rows: [], title: '' });
   const [loading, setLoading] = useState(false);
 
   const repPag = usePagination(preview.rows || [], 12);
 
   useEffect(() => {
-    Promise.all([api.get('/admin/batches'), api.get('/admin/domains?active_only=1')]).then(([bRes, dRes]) => {
+    Promise.all([
+      api.get('/admin/batches'),
+      api.get('/admin/domains?active_only=1'),
+      api.get('/admin/students'),
+    ]).then(([bRes, dRes, sRes]) => {
       setBatches(bRes.data.batches || []);
       setDomains(dRes.data.domains || []);
+      setStudentsMeta(sRes.data.students || []);
     });
   }, []);
+
+  const collegeOptions = useMemo(() => {
+    const counts = new Map();
+    studentsMeta.forEach((s) => {
+      const c = String(s.college || '').trim();
+      if (c) counts.set(c, (counts.get(c) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [studentsMeta]);
 
   const loadPreview = async () => {
     setLoading(true);
     try {
-      const res = await api.get(`/reports/${reportType}`, {
-        params: { ...filters, format: 'json' },
+      const params = { format: 'json' };
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v) params[k] = v;
       });
+      const res = await api.get(`/reports/${reportType}`, { params });
       setPreview(res.data);
     } catch {
       toast.error('Failed to load report preview');
@@ -2846,6 +3090,7 @@ export function AdminReportsView() {
   };
 
   useEffect(() => {
+    repPag.setPage(1);
     loadPreview();
   }, [reportType, filters]);
 
@@ -2857,13 +3102,32 @@ export function AdminReportsView() {
     downloadFile(`/reports/${reportType}?${q.toString()}`, `KairoEdge_${reportType}.${fmt}`);
   };
 
+  const resetReportFilters = () =>
+    setFilters({
+      batch_id: '',
+      domain_id: '',
+      college: '',
+      course: '',
+      status: '',
+      fee_status: '',
+      type: '',
+      mode: 'student-wise',
+      from_date: '',
+      to_date: '',
+    });
+
   const formatOptions = {
     attendance: ['xlsx', 'csv', 'pdf'],
     tasks: ['xlsx', 'csv', 'pdf'],
     projects: ['xlsx', 'csv', 'pdf'],
-    students: ['xlsx', 'csv'],
-    letters: ['xlsx'],
+    students: ['xlsx', 'csv', 'pdf'],
+    letters: ['xlsx', 'csv', 'pdf'],
+    fees: ['xlsx', 'csv', 'pdf'],
   }[reportType];
+
+  const hasFilterApplied = Object.entries(filters).some(
+    ([k, v]) => v && !(k === 'mode' && v === 'student-wise')
+  );
 
   return (
     <div className="space-y-5">
@@ -2871,7 +3135,7 @@ export function AdminReportsView() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-display font-bold text-[#07152E]">Report Center &amp; Exports</h2>
-            <p className="text-xs text-[#475D7D]">Filter operational records and export to Excel, CSV, or PDF</p>
+            <p className="text-xs text-[#475D7D]">Filter operational, student, letter &amp; fee records and export to Excel, CSV, or PDF</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {formatOptions.map((fmt) => (
@@ -2894,6 +3158,7 @@ export function AdminReportsView() {
             { id: 'projects', label: 'Projects & Teams' },
             { id: 'students', label: 'Student Master List' },
             { id: 'letters', label: 'Letter Register' },
+            { id: 'fees', label: 'Fees & Collection' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -2910,34 +3175,115 @@ export function AdminReportsView() {
           ))}
         </div>
 
-        <div className="flex flex-wrap gap-3 pt-2">
-          {['attendance', 'tasks', 'demos', 'projects'].includes(reportType) && (
-            <select
-              className="kairo-input w-auto"
-              value={filters.batch_id}
-              onChange={(e) => setFilters({ ...filters, batch_id: e.target.value })}
-            >
-              <option value="">All Internships</option>
-              {batches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3 pt-2">
+          {['attendance', 'tasks', 'projects', 'students', 'letters', 'fees'].includes(reportType) && (
+            <div className="w-full sm:w-52">
+              <CustomSelect
+                compact
+                searchable={batches.length > 6}
+                value={filters.batch_id}
+                onChange={(val) => setFilters({ ...filters, batch_id: val })}
+                options={[
+                  { value: '', label: 'All Internships' },
+                  ...batches.map((b) => ({ value: String(b.id), label: b.name })),
+                ]}
+              />
+            </div>
           )}
-          {['attendance', 'tasks', 'students', 'projects'].includes(reportType) && (
-            <select
-              className="kairo-input w-auto"
-              value={filters.domain_id}
-              onChange={(e) => setFilters({ ...filters, domain_id: e.target.value })}
-            >
-              <option value="">All Domains</option>
-              {domains.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+          {['attendance', 'tasks', 'projects', 'students', 'letters', 'fees'].includes(reportType) && (
+            <div className="w-full sm:w-48">
+              <CustomSelect
+                compact
+                searchable={domains.length > 6}
+                value={filters.domain_id}
+                onChange={(val) => setFilters({ ...filters, domain_id: val })}
+                options={[
+                  { value: '', label: 'All Domains' },
+                  ...domains.map((d) => ({ value: String(d.id), label: d.name })),
+                ]}
+              />
+            </div>
+          )}
+          {['students', 'letters', 'fees'].includes(reportType) && (
+            <div className="w-full sm:w-56">
+              <CustomSelect
+                compact
+                searchable
+                value={filters.college}
+                onChange={(val) => setFilters({ ...filters, college: val })}
+                options={[
+                  { value: '', label: `All Colleges (${collegeOptions.length})` },
+                  ...collegeOptions.map((c) => ({
+                    value: c.name,
+                    label: `${c.name} (${c.count})`,
+                  })),
+                ]}
+              />
+            </div>
+          )}
+          {reportType === 'students' && (
+            <>
+              <div className="w-full sm:w-40">
+                <CustomSelect
+                  compact
+                  searchable
+                  value={filters.course}
+                  onChange={(val) => setFilters({ ...filters, course: val })}
+                  options={[
+                    { value: '', label: 'All Courses' },
+                    ...COURSE_OPTIONS.map((c) => ({ value: c, label: c })),
+                  ]}
+                />
+              </div>
+              <div className="w-full sm:w-40">
+                <CustomSelect
+                  compact
+                  value={filters.status}
+                  onChange={(val) => setFilters({ ...filters, status: val })}
+                  options={[
+                    { value: '', label: 'All Statuses' },
+                    { value: 'pending', label: 'Pending' },
+                    { value: 'approved', label: 'Approved' },
+                    { value: 'active', label: 'Active' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'disabled', label: 'Disabled' },
+                    { value: 'rejected', label: 'Rejected' },
+                  ]}
+                />
+              </div>
+            </>
+          )}
+          {reportType === 'fees' && (
+            <div className="w-full sm:w-44">
+              <CustomSelect
+                compact
+                value={filters.fee_status}
+                onChange={(val) => setFilters({ ...filters, fee_status: val })}
+                options={[
+                  { value: '', label: 'All Fee Statuses' },
+                  { value: 'Free', label: 'Free / Exempt' },
+                  { value: 'Paid', label: 'Paid' },
+                  { value: 'Partial', label: 'Partial / Advance' },
+                  { value: 'Unpaid', label: 'Unpaid' },
+                  { value: 'Not Set', label: 'Fee Not Set' },
+                ]}
+              />
+            </div>
+          )}
+          {reportType === 'letters' && (
+            <div className="w-full sm:w-44">
+              <CustomSelect
+                compact
+                value={filters.type}
+                onChange={(val) => setFilters({ ...filters, type: val })}
+                options={[
+                  { value: '', label: 'All Letter Types' },
+                  { value: 'offer', label: 'Offer Letter' },
+                  { value: 'joining', label: 'Joining Letter' },
+                  { value: 'completion', label: 'Completion Certificate' },
+                ]}
+              />
+            </div>
           )}
           {reportType === 'attendance' && (
             <select
@@ -2948,6 +3294,33 @@ export function AdminReportsView() {
               <option value="student-wise">Student-Wise Summary</option>
               <option value="daily">Daily Register</option>
             </select>
+          )}
+          {['attendance', 'tasks', 'letters'].includes(reportType) && (
+            <>
+              <input
+                type="date"
+                className="kairo-input w-full sm:w-auto text-xs"
+                title="From Date"
+                value={filters.from_date}
+                onChange={(e) => setFilters({ ...filters, from_date: e.target.value })}
+              />
+              <input
+                type="date"
+                className="kairo-input w-full sm:w-auto text-xs"
+                title="To Date"
+                value={filters.to_date}
+                onChange={(e) => setFilters({ ...filters, to_date: e.target.value })}
+              />
+            </>
+          )}
+          {hasFilterApplied && (
+            <button
+              type="button"
+              onClick={resetReportFilters}
+              className="text-xs font-bold text-[#0062E6] hover:underline px-2 py-1"
+            >
+              Reset Filters
+            </button>
           )}
         </div>
       </div>

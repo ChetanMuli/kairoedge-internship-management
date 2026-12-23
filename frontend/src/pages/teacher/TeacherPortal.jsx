@@ -1030,19 +1030,38 @@ function TeacherLettersView() {
               onClick={() =>
                 downloadFile(
                   '/letters/bulk-zip',
-                  `Batch_${letterType}${manualPrintMode ? '_Manual' : ''}_Letters.zip`,
+                  `Batch_${letterType}_WithStampSign_Letters.zip`,
                   'POST',
                   {
                     student_ids: selectedIds,
                     batch_id: filterBatch || undefined,
                     type: letterType,
-                    manual: manualPrintMode,
+                    manual: false,
                   }
                 )
               }
               className="kairo-btn-secondary text-xs"
             >
-              <Archive className="w-3.5 h-3.5" /> Bulk ZIP
+              <Archive className="w-3.5 h-3.5 text-[#0062E6]" /> ZIP (With Stamp &amp; Sign)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadFile(
+                  '/letters/bulk-zip',
+                  `Batch_${letterType}_NoStampSign_Letters.zip`,
+                  'POST',
+                  {
+                    student_ids: selectedIds,
+                    batch_id: filterBatch || undefined,
+                    type: letterType,
+                    manual: true,
+                  }
+                )
+              }
+              className="kairo-btn-secondary text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
+            >
+              <Archive className="w-3.5 h-3.5 text-amber-600" /> ZIP (Without Stamp/Sign)
             </button>
             <div className="inline-flex rounded-xl bg-[#F4F8FD] p-1 border border-blue-600/10">
               <button

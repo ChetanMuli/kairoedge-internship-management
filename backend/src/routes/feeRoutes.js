@@ -19,7 +19,6 @@ router.delete('/groups/:groupId', authorize('admin', 'super_admin', 'teacher'), 
 router.post('/bulk-set-fee', authorize('admin', 'super_admin', 'teacher'), ctrl.bulkSetFees);
 router.post('/students/:studentId/payments', authorize('admin', 'super_admin', 'teacher'), ctrl.recordPayment);
 router.post('/bulk-record-payment', authorize('admin', 'super_admin', 'teacher'), ctrl.bulkRecordPayments);
-router.post('/clear-payments', authorize('admin', 'super_admin', 'teacher'), ctrl.clearStudentPayments);
 router.delete('/payments/:paymentId', authorize('admin', 'super_admin', 'teacher'), ctrl.deletePayment);
 
 // Receipt & Statement PDFs (Staff + Owning Student)

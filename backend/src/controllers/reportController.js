@@ -2,6 +2,7 @@ const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const { query } = require('../config/db');
 const { logAudit } = require('../utils/audit');
+const { parseTeacherPermissions } = require('../utils/helpers');
 
 function toCSV(headers, rows) {
   const esc = (v) => {
@@ -273,22 +274,28 @@ async function fetchDemoReportData(req) {
 }
 
 async function fetchStudentMasterReportData(req) {
-  const { domain_id, college, internship_type, duration_months, status } = req.query;
+  const { batch_id, domain_id, college, course, internship_type, duration_label, duration_months, status } = req.query;
   let sql = `
     SELECT u.name, u.email, u.mobile, u.status,
            sp.college, sp.course, sp.year, sp.internship_type,
            COALESCE(sp.duration_label, CONCAT(sp.duration_months, ' Months')) AS duration_label,
            sp.start_date, sp.end_date,
-           COALESCE(d.name, pd.name) AS domain_name, b.name AS batch_name
+           COALESCE(d.name, pd.name) AS domain_name,
+           COALESCE(b.name, rb.name, 'Unassigned') AS batch_name
     FROM users u
     JOIN student_profiles sp ON sp.user_id = u.id
     LEFT JOIN domains d ON d.id = sp.domain_id
     LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
     LEFT JOIN batches b ON b.id = sp.batch_id
-    WHERE u.role = 'student'
+    LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
+    WHERE u.role = 'student' AND u.deleted_at IS NULL
   `;
   const params = [];
 
+  if (batch_id) {
+    sql += ' AND COALESCE(sp.batch_id, sp.requested_batch_id) = ?';
+    params.push(Number(batch_id));
+  }
   if (domain_id) {
     sql += ' AND (sp.domain_id = ? OR sp.preferred_domain_id = ?)';
     params.push(Number(domain_id), Number(domain_id));
@@ -297,11 +304,18 @@ async function fetchStudentMasterReportData(req) {
     sql += ' AND sp.college LIKE ?';
     params.push(`%${college}%`);
   }
+  if (course) {
+    sql += ' AND sp.course = ?';
+    params.push(course);
+  }
   if (internship_type) {
     sql += ' AND sp.internship_type = ?';
     params.push(internship_type);
   }
-  if (duration_months) {
+  if (duration_label) {
+    sql += ' AND sp.duration_label = ?';
+    params.push(duration_label);
+  } else if (duration_months) {
     sql += ' AND sp.duration_months = ?';
     params.push(Number(duration_months));
   }
@@ -318,32 +332,49 @@ async function fetchStudentMasterReportData(req) {
     { label: 'Mobile', key: 'mobile', width: 14 },
     { label: 'College', key: 'college', width: 28 },
     { label: 'Course', key: 'course', width: 12 },
+    { label: 'Year', key: 'year', width: 12 },
     { label: 'Type', key: 'internship_type', width: 18 },
     { label: 'Duration', key: 'duration_label', width: 14 },
     { label: 'Domain', key: 'domain_name', width: 22 },
-    { label: 'Batch', key: 'batch_name', width: 16 },
+    { label: 'Internship', key: 'batch_name', width: 18 },
     { label: 'Status', key: 'status', width: 12 },
   ];
   return { columns, rows, title: 'Student Master List' };
 }
 
 async function fetchLetterRegisterReportData(req) {
-  const { type, from_date, to_date } = req.query;
+  const { type, batch_id, domain_id, college, from_date, to_date } = req.query;
   let sql = `
-    SELECT l.ref_no, l.type, l.generated_at, l.download_count,
-           u.name AS student_name, u.email AS student_email,
-           sp.college, d.name AS domain_name, g.name AS generated_by_name
+    SELECT l.ref_no, l.type, DATE_FORMAT(l.generated_at, '%Y-%m-%d %H:%i') AS generated_at, l.download_count,
+           u.name AS student_name, u.email AS student_email, u.mobile AS student_mobile,
+           sp.college, COALESCE(d.name, pd.name) AS domain_name,
+           COALESCE(b.name, 'Unassigned') AS batch_name,
+           g.name AS generated_by_name
     FROM letters l
     JOIN users u ON u.id = l.student_id
     JOIN student_profiles sp ON sp.user_id = u.id
     LEFT JOIN domains d ON d.id = sp.domain_id
+    LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
+    LEFT JOIN batches b ON b.id = sp.batch_id
     LEFT JOIN users g ON g.id = l.generated_by
-    WHERE 1=1
+    WHERE l.deleted_at IS NULL AND u.deleted_at IS NULL
   `;
   const params = [];
   if (type) {
     sql += ' AND l.type = ?';
     params.push(type);
+  }
+  if (batch_id) {
+    sql += ' AND COALESCE(sp.batch_id, sp.requested_batch_id) = ?';
+    params.push(Number(batch_id));
+  }
+  if (domain_id) {
+    sql += ' AND (sp.domain_id = ? OR sp.preferred_domain_id = ?)';
+    params.push(Number(domain_id), Number(domain_id));
+  }
+  if (college) {
+    sql += ' AND sp.college LIKE ?';
+    params.push(`%${college}%`);
   }
   if (from_date) {
     sql += ' AND DATE(l.generated_at) >= ?';
@@ -360,13 +391,110 @@ async function fetchLetterRegisterReportData(req) {
     { label: 'Ref No.', key: 'ref_no', width: 20 },
     { label: 'Letter Type', key: 'type', width: 14 },
     { label: 'Student Name', key: 'student_name', width: 24 },
+    { label: 'Mobile', key: 'student_mobile', width: 14 },
     { label: 'College', key: 'college', width: 26 },
+    { label: 'Internship', key: 'batch_name', width: 18 },
     { label: 'Domain', key: 'domain_name', width: 22 },
     { label: 'Generated By', key: 'generated_by_name', width: 20 },
-    { label: 'Generated At', key: 'generated_at', width: 20 },
-    { label: 'Downloads', key: 'download_count', width: 12 },
+    { label: 'Generated At', key: 'generated_at', width: 18 },
+    { label: 'Downloads', key: 'download_count', width: 10 },
   ];
   return { columns, rows, title: 'Certificate & Letter Register' };
+}
+
+async function fetchFeeReportData(req) {
+  const { batch_id, domain_id, college, fee_status, fee_group_id } = req.query;
+  let sql = `
+    SELECT u.id, u.name, u.mobile, u.email, sp.college, sp.course,
+           sp.is_free, sp.custom_original_fee, sp.custom_fee, sp.fee_note, sp.fee_group_id,
+           fg.name AS fee_group_name, fg.tier_label AS fee_group_tier,
+           COALESCE(b.name, rb.name, 'Unassigned') AS batch_name,
+           COALESCE(d.name, pd.name, 'N/A') AS domain_name,
+           COALESCE(b.original_fee, rb.original_fee, b.default_fee, rb.default_fee, 0) AS batch_original_fee,
+           COALESCE(b.default_fee, rb.default_fee, 0) AS batch_default_fee,
+           COALESCE((SELECT SUM(fp.amount) FROM fee_payments fp WHERE fp.student_id = u.id AND fp.deleted_at IS NULL), 0) AS paid_amount,
+           (SELECT COUNT(*) FROM fee_payments fp WHERE fp.student_id = u.id AND fp.deleted_at IS NULL) AS installment_count,
+           (SELECT DATE_FORMAT(MAX(fp.payment_date), '%Y-%m-%d') FROM fee_payments fp WHERE fp.student_id = u.id AND fp.deleted_at IS NULL) AS last_payment_date
+    FROM users u
+    JOIN student_profiles sp ON sp.user_id = u.id
+    LEFT JOIN fee_groups fg ON fg.id = sp.fee_group_id AND fg.deleted_at IS NULL
+    LEFT JOIN batches b ON b.id = sp.batch_id
+    LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
+    LEFT JOIN domains d ON d.id = sp.domain_id
+    LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
+    WHERE u.role = 'student' AND u.deleted_at IS NULL
+  `;
+  const params = [];
+  if (batch_id) {
+    sql += ' AND COALESCE(sp.batch_id, sp.requested_batch_id) = ?';
+    params.push(Number(batch_id));
+  }
+  if (domain_id) {
+    sql += ' AND (sp.domain_id = ? OR sp.preferred_domain_id = ?)';
+    params.push(Number(domain_id), Number(domain_id));
+  }
+  if (college) {
+    sql += ' AND sp.college LIKE ?';
+    params.push(`%${college}%`);
+  }
+  if (fee_group_id) {
+    sql += ' AND sp.fee_group_id = ?';
+    params.push(Number(fee_group_id));
+  }
+  sql += ' ORDER BY u.created_at DESC';
+  const raw = await query(sql, params);
+
+  let rows = raw.map((r) => {
+    const isFree = Boolean(Number(r.is_free));
+    const batchPay = Number(r.batch_default_fee || 0);
+    const batchOrig = Math.max(batchPay, Number(r.batch_original_fee || batchPay));
+    const payable = isFree ? 0 : r.custom_fee !== null && r.custom_fee !== undefined ? Number(r.custom_fee) : batchPay;
+    const mrp = isFree
+      ? Number(r.custom_original_fee ?? batchOrig)
+      : Math.max(payable, Number(r.custom_original_fee ?? (r.custom_fee !== null ? Math.max(batchOrig, payable) : batchOrig)));
+    const paid = Number(r.paid_amount || 0);
+    const remaining = isFree ? 0 : Math.max(0, payable - paid);
+    let computedStatus = 'Not Set';
+    if (isFree) computedStatus = 'Free';
+    else if (payable > 0) computedStatus = paid >= payable ? 'Paid' : paid > 0 ? 'Partial' : 'Unpaid';
+    else if (paid > 0) computedStatus = 'Partial';
+
+    return {
+      name: r.name,
+      mobile: r.mobile,
+      email: r.email,
+      college: r.college,
+      batch_name: r.batch_name,
+      group_label: r.fee_group_name ? `${r.fee_group_name} (${r.fee_group_tier})` : r.fee_note || 'Individual',
+      original_fee: mrp,
+      total_fee: payable,
+      paid_amount: paid,
+      remaining_amount: remaining,
+      fee_status: computedStatus,
+      installment_count: Number(r.installment_count || 0),
+      last_payment_date: r.last_payment_date || '—',
+    };
+  });
+
+  if (fee_status) {
+    rows = rows.filter((r) => r.fee_status === fee_status);
+  }
+
+  const columns = [
+    { label: 'Student Name', key: 'name', width: 22 },
+    { label: 'Mobile', key: 'mobile', width: 14 },
+    { label: 'College', key: 'college', width: 26 },
+    { label: 'Internship', key: 'batch_name', width: 18 },
+    { label: 'Group / Plan', key: 'group_label', width: 22 },
+    { label: 'MRP (Rs)', key: 'original_fee', width: 11 },
+    { label: 'Payable (Rs)', key: 'total_fee', width: 12 },
+    { label: 'Paid (Rs)', key: 'paid_amount', width: 11 },
+    { label: 'Remaining (Rs)', key: 'remaining_amount', width: 13 },
+    { label: 'Status', key: 'fee_status', width: 11 },
+    { label: 'Steps', key: 'installment_count', width: 8 },
+    { label: 'Last Paid', key: 'last_payment_date', width: 13 },
+  ];
+  return { columns, rows, title: 'Fees & Collection Report' };
 }
 
 async function fetchProjectsReportData(req) {
@@ -470,6 +598,13 @@ async function exportReport(req, res) {
     if (['students', 'letters'].includes(reportType) && req.user.role === 'teacher') {
       return res.status(403).json({ error: 'Teachers can export attendance, task, demo, and project reports only' });
     }
+    if (reportType === 'fees' && req.user.role === 'teacher') {
+      const tRows = await query('SELECT permissions FROM users WHERE id = ?', [req.user.id]);
+      const perms = parseTeacherPermissions(tRows[0]?.permissions);
+      if (!perms.can_manage_fees) {
+        return res.status(403).json({ error: 'You do not have permission to export fee reports' });
+      }
+    }
 
     let data;
     if (reportType === 'attendance') data = await fetchAttendanceReportData(req);
@@ -478,6 +613,7 @@ async function exportReport(req, res) {
     else if (reportType === 'students') data = await fetchStudentMasterReportData(req);
     else if (reportType === 'letters') data = await fetchLetterRegisterReportData(req);
     else if (reportType === 'projects') data = await fetchProjectsReportData(req);
+    else if (reportType === 'fees') data = await fetchFeeReportData(req);
     else return res.status(400).json({ error: 'Unknown report type' });
 
     if (format === 'json') {

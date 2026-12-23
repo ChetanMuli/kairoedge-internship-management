@@ -958,40 +958,6 @@ async function deletePayment(req, res) {
   }
 }
 
-async function clearStudentPayments(req, res) {
-  try {
-    if (!(await hasFeeManageAccess(req.user))) {
-      return res.status(403).json({ error: 'You do not have permission to clear student payments' });
-    }
-    const studentId = Number(req.body?.student_id);
-    if (!studentId) return res.status(400).json({ error: 'student_id is required' });
-
-    const result = await query(
-      'UPDATE fee_payments SET deleted_at = NOW() WHERE student_id = ? AND deleted_at IS NULL',
-      [studentId]
-    );
-    const clearedCount = Number(result?.affectedRows || 0);
-    await logAudit({
-      user: req.user,
-      action: 'CLEAR_STUDENT_PAYMENTS',
-      entityType: 'user',
-      entityId: studentId,
-      details: { clearedCount },
-      req,
-    });
-
-    res.json({
-      clearedCount,
-      message: clearedCount
-        ? `Cleared ${clearedCount} payment receipt(s) for this student`
-        : 'No payments found for this student',
-    });
-  } catch (err) {
-    console.error('clearStudentPayments error:', err);
-    res.status(500).json({ error: 'Failed to clear student payments' });
-  }
-}
-
 async function downloadPaymentReceipt(req, res) {
   try {
     const paymentId = Number(req.params.paymentId);
@@ -1084,7 +1050,6 @@ module.exports = {
   recordPayment,
   bulkRecordPayments,
   deletePayment,
-  clearStudentPayments,
   downloadPaymentReceipt,
   downloadStudentStatement,
 };
