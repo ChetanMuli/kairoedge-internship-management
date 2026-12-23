@@ -27,6 +27,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
   const [notifications, setNotifications] = useState([]);
   const [clearingNotifs, setClearingNotifs] = useState(false);
   const [searchValue, setSearchValue] = useState('');
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const notifRef = useRef(null);
 
@@ -136,7 +137,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
       return `${roleBase}/letters`;
     }
     if (text.includes('fee') || text.includes('receipt') || text.includes('payment')) {
-      return `${roleBase}/fees`;
+      return user?.role === 'student' ? roleBase : `${roleBase}/fees`;
     }
     if (text.includes('support') || text.includes('query') || text.includes('ticket')) {
       return `${roleBase}/support`;
@@ -349,21 +350,35 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
               </div>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
               {onGlobalSearch && (
-                <div className="hidden md:flex items-center bg-[#F4F8FD] border border-blue-600/10 rounded-xl px-3 py-2 w-60 focus-within:border-[#0062E6] focus-within:bg-white transition-all">
-                  <Search className="w-4 h-4 text-[#475D7D] mr-2 shrink-0" />
-                  <input
-                    type="text"
-                    value={searchValue}
-                    onChange={(e) => {
-                      setSearchValue(e.target.value);
-                      onGlobalSearch(e.target.value);
-                    }}
-                    placeholder="Search here..."
-                    className="bg-transparent text-sm outline-none w-full text-[#07152E] placeholder:text-[#475D7D]/70"
-                  />
-                </div>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setMobileSearchOpen((v) => !v)}
+                    aria-label="Toggle search"
+                    className={`md:hidden p-2 rounded-xl border transition-colors ${
+                      mobileSearchOpen
+                        ? 'bg-[#EFF6FF] border-[#0062E6]/30 text-[#0062E6]'
+                        : 'bg-[#F4F8FD] border-blue-600/10 text-[#475D7D]'
+                    }`}
+                  >
+                    <Search className="w-5 h-5" />
+                  </button>
+                  <div className="hidden md:flex items-center bg-[#F4F8FD] border border-blue-600/10 rounded-xl px-3 py-2 w-60 focus-within:border-[#0062E6] focus-within:bg-white transition-all">
+                    <Search className="w-4 h-4 text-[#475D7D] mr-2 shrink-0" />
+                    <input
+                      type="text"
+                      value={searchValue}
+                      onChange={(e) => {
+                        setSearchValue(e.target.value);
+                        onGlobalSearch(e.target.value);
+                      }}
+                      placeholder="Search here..."
+                      className="bg-transparent text-sm outline-none w-full text-[#07152E] placeholder:text-[#475D7D]/70"
+                    />
+                  </div>
+                </>
               )}
 
               {/* Notifications (Click outside closes, click item navigates directly) */}
@@ -501,6 +516,37 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
               </div>
             </div>
           </div>
+
+          {/* Mobile Expandable Search Input */}
+          {onGlobalSearch && mobileSearchOpen && (
+            <div className="mt-2.5 md:hidden flex items-center bg-[#F4F8FD] border border-blue-600/20 rounded-xl px-3 py-2 focus-within:border-[#0062E6] focus-within:bg-white transition-all">
+              <Search className="w-4 h-4 text-[#475D7D] mr-2 shrink-0" />
+              <input
+                type="text"
+                value={searchValue}
+                onChange={(e) => {
+                  setSearchValue(e.target.value);
+                  onGlobalSearch(e.target.value);
+                }}
+                placeholder="Search students, tasks, projects..."
+                className="bg-transparent text-sm outline-none w-full text-[#07152E] placeholder:text-[#475D7D]/70"
+                autoFocus
+              />
+              {searchValue && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchValue('');
+                    onGlobalSearch('');
+                  }}
+                  aria-label="Clear search"
+                  className="text-[#475D7D] p-0.5"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
         </header>
 
         {/* Page Body */}

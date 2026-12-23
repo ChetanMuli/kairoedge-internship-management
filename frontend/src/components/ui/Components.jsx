@@ -56,6 +56,12 @@ const PASTEL_TONES = {
     accent: 'text-[#16A34A]',
     border: 'border-emerald-100',
   },
+  green: {
+    bg: 'bg-[#ECFDF5]',
+    iconBg: 'bg-[#16A34A]',
+    accent: 'text-[#16A34A]',
+    border: 'border-emerald-100',
+  },
   amber: {
     bg: 'bg-[#FFFBEB]',
     iconBg: 'bg-[#F59E0B]',
@@ -75,16 +81,16 @@ export function PastelMetricTile({ icon: Icon, value, label, sublabel, tone = 'b
   return (
     <div
       onClick={onClick}
-      className={`${t.bg} ${t.border} border rounded-2xl p-4 transition-all duration-200 ${
-        onClick ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md' : ''
+      className={`${t.bg} ${t.border} border rounded-2xl p-3.5 sm:p-4 transition-all duration-200 min-w-0 ${
+        onClick ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]' : ''
       }`}
     >
-      <div className={`w-10 h-10 rounded-xl ${t.iconBg} text-white flex items-center justify-center shadow-sm mb-3`}>
-        {Icon && <Icon className="w-5 h-5" />}
+      <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl ${t.iconBg} text-white flex items-center justify-center shadow-sm mb-2.5 sm:mb-3`}>
+        {Icon && <Icon className="w-4 h-4 sm:w-5 sm:h-5" />}
       </div>
-      <div className="text-2xl font-display font-bold text-[#07152E] leading-tight">{value}</div>
-      <div className="text-sm font-semibold text-[#07152E]/85 mt-0.5">{label}</div>
-      {sublabel && <div className={`text-xs font-medium mt-1 ${t.accent}`}>{sublabel}</div>}
+      <div className="text-lg sm:text-2xl font-display font-bold text-[#07152E] leading-tight truncate">{value}</div>
+      <div className="text-xs sm:text-sm font-semibold text-[#07152E]/85 mt-0.5 truncate">{label}</div>
+      {sublabel && <div className={`text-[11px] sm:text-xs font-medium mt-1 leading-snug line-clamp-2 ${t.accent}`}>{sublabel}</div>}
     </div>
   );
 }

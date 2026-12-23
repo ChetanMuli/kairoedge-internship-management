@@ -62,18 +62,18 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
       {/* Live Attendance Check-In Banner (only visible when teacher opens a window) */}
       {openSessions.length > 0 && (
         <div
-          className="rounded-2xl p-5 text-white shadow-kairo-lg flex flex-col md:flex-row md:items-center justify-between gap-4"
+          className="rounded-2xl p-4 sm:p-5 text-white shadow-kairo-lg flex flex-col md:flex-row md:items-center justify-between gap-3.5 sm:gap-4"
           style={{ background: 'linear-gradient(135deg, #00B4D8, #0062E6)' }}
         >
-          <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
-              <Clock className="w-6 h-6 text-white animate-pulse" />
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5 sm:w-6 sm:h-6 text-white animate-pulse" />
             </div>
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full">
+            <div className="min-w-0">
+              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full">
                 Live Attendance Window Open
               </span>
-              <h3 className="text-lg font-display font-bold mt-1">
+              <h3 className="text-base sm:text-lg font-display font-bold mt-1 leading-snug">
                 {openSessions[0].topic || 'Daily Internship Attendance'}
               </h3>
               <p className="text-xs text-blue-50 mt-0.5">
@@ -83,18 +83,18 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
           </div>
 
           {openSessions[0].already_marked ? (
-            <div className="inline-flex items-center gap-2 bg-white text-emerald-600 font-bold text-sm px-5 py-2.5 rounded-xl shadow">
+            <div className="inline-flex items-center justify-center gap-2 bg-white text-emerald-600 font-bold text-sm px-5 py-2.5 rounded-xl shadow w-full md:w-auto">
               <CheckCircle2 className="w-5 h-5" /> Marked Present
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="inline-flex rounded-xl bg-white/15 p-1 border border-white/25">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 w-full md:w-auto">
+              <div className="grid grid-cols-2 sm:inline-flex rounded-xl bg-white/15 p-1 border border-white/25">
                 {['Offline', 'Online'].map((m) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => setBannerMode(m)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 transition-all ${
                       bannerMode === m ? 'bg-white text-[#0062E6] shadow' : 'text-white/90 hover:text-white'
                     }`}
                   >
@@ -106,7 +106,7 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
               <button
                 type="button"
                 onClick={() => onMarkPresent(openSessions[0].id, bannerMode)}
-                className="bg-white text-[#0062E6] hover:bg-blue-50 font-bold text-sm px-5 py-2.5 rounded-xl shadow transition-all active:scale-95"
+                className="bg-white text-[#0062E6] hover:bg-blue-50 font-bold text-sm px-5 py-2.5 rounded-xl shadow transition-all active:scale-95 w-full sm:w-auto"
               >
                 Mark Present ({bannerMode})
               </button>
@@ -116,17 +116,17 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
       )}
 
       {/* Top Row: Summary + Profile Card */}
-      <div className="grid lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 kairo-card p-6">
-          <div className="flex items-center justify-between mb-5">
+      <div className="grid lg:grid-cols-12 gap-4 sm:gap-6">
+        <div className="lg:col-span-7 kairo-card p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4 sm:mb-5">
             <div>
-              <h2 className="text-lg font-display font-bold text-[#07152E]">My Internship Summary</h2>
-              <p className="text-xs text-[#475D7D]">Click any metric card to open its full section</p>
+              <h2 className="text-base sm:text-lg font-display font-bold text-[#07152E]">My Internship Summary</h2>
+              <p className="text-xs text-[#475D7D]">Tap any card to open its full section</p>
             </div>
             <StatusBadge status={user.status} />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5">
             <PastelMetricTile
               icon={CalendarCheck}
               value={`${attendanceSummary.percentage}%`}
@@ -163,36 +163,36 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
         </div>
 
         {/* Student Profile Card */}
-        <div className="lg:col-span-5 kairo-card p-6 flex flex-col justify-between">
+        <div className="lg:col-span-5 kairo-card p-4 sm:p-6 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-3 pb-4 border-b border-blue-600/10">
-              <div className="w-12 h-12 rounded-2xl bg-[#E8F2FC] text-[#0062E6] flex items-center justify-center font-display font-bold text-lg">
-                <User className="w-6 h-6" />
+            <div className="flex items-center gap-3 pb-3.5 sm:pb-4 border-b border-blue-600/10">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#E8F2FC] text-[#0062E6] flex items-center justify-center font-display font-bold text-lg shrink-0">
+                <User className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-base font-display font-bold text-[#07152E] truncate">{user.name}</h3>
-                <p className="text-xs text-[#475D7D] truncate">{prof.college}</p>
+                <h3 className="text-sm sm:text-base font-display font-bold text-[#07152E] truncate">{user.name}</h3>
+                <p className="text-xs text-[#475D7D] break-words line-clamp-2">{prof.college}</p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 mt-4 text-xs">
-              <div>
+            <div className="grid grid-cols-2 gap-3 mt-3.5 sm:mt-4 text-xs">
+              <div className="min-w-0">
                 <p className="text-[#475D7D] font-medium">Domain</p>
-                <p className="font-bold text-[#07152E] mt-0.5">{prof.domain_name || 'Pending'}</p>
+                <p className="font-bold text-[#07152E] mt-0.5 break-words">{prof.domain_name || 'Pending'}</p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-[#475D7D] font-medium">Internship Cohort</p>
-                <p className="font-bold text-[#07152E] mt-0.5">{prof.batch_name || 'Not Allocated'}</p>
+                <p className="font-bold text-[#07152E] mt-0.5 break-words">{prof.batch_name || 'Not Allocated'}</p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-[#475D7D] font-medium">Type &amp; Duration</p>
                 <p className="font-bold text-[#07152E] mt-0.5">
                   {prof.internship_type} • {prof.duration_label || `${prof.duration_months}M`}
                 </p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-[#475D7D] font-medium">Mentor</p>
-                <p className="font-bold text-[#07152E] mt-0.5">{prof.mentor_name || 'TBD'}</p>
+                <p className="font-bold text-[#07152E] mt-0.5 truncate">{prof.mentor_name || 'TBD'}</p>
               </div>
               <div>
                 <p className="text-[#475D7D] font-medium">Start Date</p>
@@ -208,8 +208,8 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
       </div>
 
       {/* Bottom Row: Recent Tasks & Announcements */}
-      <div className="grid lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 kairo-card p-6">
+      <div className="grid lg:grid-cols-12 gap-4 sm:gap-6">
+        <div className="lg:col-span-7 kairo-card p-4 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-base font-display font-bold text-[#07152E]">Upcoming &amp; Recent Tasks</h3>
             <div className="flex items-center gap-3">
@@ -449,8 +449,8 @@ function StudentTasksView({ search }) {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between pt-3 border-t border-blue-600/10">
-                  <div className="text-xs text-[#475D7D] truncate max-w-[60%]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-blue-600/10">
+                  <div className="text-xs text-[#475D7D] truncate">
                     {t.submission_file_name ? (
                       <span>File: {t.submission_file_name}</span>
                     ) : t.screenshots?.length ? (
@@ -469,7 +469,7 @@ function StudentTasksView({ search }) {
                         screenshots: [],
                       });
                     }}
-                    className="kairo-btn-primary text-xs px-4 py-2"
+                    className="kairo-btn-primary text-xs px-4 py-2 w-full sm:w-auto"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     {t.submission_id ? 'Update Work' : 'Submit Work'}
@@ -656,7 +656,7 @@ function StudentAttendanceView() {
         </div>
       ))}
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
         <PastelMetricTile icon={CalendarCheck} value={`${summary.percentage || 0}%`} label="Attendance Rate" tone="blue" />
         <PastelMetricTile icon={CheckCircle2} value={summary.presentCount || 0} label="Present Days" tone="emerald" />
         <PastelMetricTile icon={Clock} value={summary.leaveCount || 0} label="Approved Leave" tone="amber" />
@@ -664,54 +664,86 @@ function StudentAttendanceView() {
       </div>
 
       {/* Attendance Calendar / Session History */}
-      <div className="kairo-card p-6">
+      <div className="kairo-card p-4 sm:p-6">
         <h3 className="text-base font-display font-bold text-[#07152E] mb-4">Attendance History</h3>
         {sessions.length === 0 ? (
           <EmptyState icon={CalendarCheck} title="No attendance sessions yet" description="Sessions opened by your mentor will appear here." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
-                  <th className="py-3 pr-4">Date</th>
-                  <th className="py-3 pr-4">Topic</th>
-                  <th className="py-3 pr-4">Window</th>
-                  <th className="py-3 pr-4">Mentor</th>
-                  <th className="py-3 pr-4">Mode</th>
-                  <th className="py-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {sessPag.pagedItems.map((s) => (
-                  <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
-                    <td className="py-3 pr-4 font-semibold text-[#07152E]">{s.session_date}</td>
-                    <td className="py-3 pr-4 text-[#475D7D]">{s.topic || 'Daily Session'}</td>
-                    <td className="py-3 pr-4 text-xs font-mono text-[#475D7D]">
-                      {s.open_from?.slice(11, 16)} - {s.open_to?.slice(11, 16)}
-                    </td>
-                    <td className="py-3 pr-4 text-[#475D7D]">{s.teacher_name}</td>
-                    <td className="py-3 pr-4">
-                      {s.effective_status === 'Present' ? (
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                            s.attendance_mode === 'Online'
-                              ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
-                              : 'bg-slate-100 text-[#07152E] border border-slate-200'
-                          }`}
-                        >
-                          {s.attendance_mode === 'Online' ? 'Online' : 'Offline'}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className="py-3">
-                      <StatusBadge status={s.effective_status} />
-                    </td>
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-2.5">
+              {sessPag.pagedItems.map((s) => (
+                <div key={s.id} className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm text-[#07152E] leading-snug">{s.topic || 'Daily Session'}</p>
+                      <p className="text-xs text-[#475D7D] mt-0.5">{s.session_date} • {s.open_from?.slice(11, 16)} – {s.open_to?.slice(11, 16)}</p>
+                    </div>
+                    <StatusBadge status={s.effective_status} />
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-[#475D7D] pt-1 border-t border-blue-600/10">
+                    <span>Mentor: <strong className="text-[#07152E]">{s.teacher_name || 'Mentor'}</strong></span>
+                    {s.effective_status === 'Present' && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          s.attendance_mode === 'Online'
+                            ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                            : 'bg-white text-[#07152E] border border-slate-200'
+                        }`}
+                      >
+                        {s.attendance_mode || 'Offline'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                    <th className="py-3 pr-4">Date</th>
+                    <th className="py-3 pr-4">Topic</th>
+                    <th className="py-3 pr-4">Window</th>
+                    <th className="py-3 pr-4">Mentor</th>
+                    <th className="py-3 pr-4">Mode</th>
+                    <th className="py-3">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {sessPag.pagedItems.map((s) => (
+                    <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
+                      <td className="py-3 pr-4 font-semibold text-[#07152E]">{s.session_date}</td>
+                      <td className="py-3 pr-4 text-[#475D7D]">{s.topic || 'Daily Session'}</td>
+                      <td className="py-3 pr-4 text-xs font-mono text-[#475D7D]">
+                        {s.open_from?.slice(11, 16)} - {s.open_to?.slice(11, 16)}
+                      </td>
+                      <td className="py-3 pr-4 text-[#475D7D]">{s.teacher_name}</td>
+                      <td className="py-3 pr-4">
+                        {s.effective_status === 'Present' ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                              s.attendance_mode === 'Online'
+                                ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                                : 'bg-slate-100 text-[#07152E] border border-slate-200'
+                            }`}
+                          >
+                            {s.attendance_mode === 'Online' ? 'Online' : 'Offline'}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-3">
+                        <StatusBadge status={s.effective_status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <Pagination
               page={sessPag.page}
               totalPages={sessPag.totalPages}
@@ -720,7 +752,7 @@ function StudentAttendanceView() {
               onPageChange={sessPag.setPage}
               onPageSizeChange={sessPag.setPageSize}
             />
-          </div>
+          </>
         )}
       </div>
     </div>

@@ -404,7 +404,6 @@ export function AdminStudentsView({ globalSearch }) {
     college: '',
     course: '',
   });
-  const [showAllColleges, setShowAllColleges] = useState(false);
 
   const [detailStudentId, setDetailStudentId] = useState(null);
   const [approveModal, setApproveModal] = useState(null);
@@ -581,18 +580,6 @@ export function AdminStudentsView({ globalSearch }) {
 
   const hasActiveStudentFilters = Object.values(filters).some(Boolean) || Boolean(searchText);
 
-  const exportFilteredStudents = (fmt) => {
-    const q = new URLSearchParams({ format: fmt });
-    if (filters.batch_id) q.set('batch_id', filters.batch_id);
-    if (filters.domain_id) q.set('domain_id', filters.domain_id);
-    if (filters.college && filters.college !== 'Unspecified College') q.set('college', filters.college);
-    if (filters.course) q.set('course', filters.course);
-    if (filters.internship_type) q.set('internship_type', filters.internship_type);
-    if (filters.duration_label) q.set('duration_label', filters.duration_label);
-    if (filters.status) q.set('status', filters.status);
-    downloadFile(`/reports/students?${q.toString()}`, `KairoEdge_Students.${fmt}`);
-  };
-
   const stuPag = usePagination(filteredStudents, 10);
 
   useEffect(() => {
@@ -600,8 +587,6 @@ export function AdminStudentsView({ globalSearch }) {
   }, [combinedSearch, filters]);
 
   if (loading) return <LoadingSpinner />;
-
-  const displayedColleges = showAllColleges ? collegeStats : collegeStats.slice(0, 8);
 
   return (
     <div className="space-y-5">
@@ -717,110 +702,30 @@ export function AdminStudentsView({ globalSearch }) {
               ]}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2 ml-auto">
-            {hasActiveStudentFilters && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFilters({
-                    batch_id: '',
-                    domain_id: '',
-                    internship_type: '',
-                    duration_label: '',
-                    status: '',
-                    college: '',
-                    course: '',
-                  });
-                  setSearchText('');
-                }}
-                className="text-xs font-bold text-[#0062E6] hover:underline px-2 py-1"
-              >
-                Reset
-              </button>
-            )}
+          {hasActiveStudentFilters && (
             <button
               type="button"
-              onClick={() => exportFilteredStudents('xlsx')}
-              className="kairo-btn-secondary text-xs py-2 px-3"
-              title="Download filtered students list as Excel"
+              onClick={() => {
+                setFilters({
+                  batch_id: '',
+                  domain_id: '',
+                  internship_type: '',
+                  duration_label: '',
+                  status: '',
+                  college: '',
+                  course: '',
+                });
+                setSearchText('');
+              }}
+              className="text-xs font-bold text-[#0062E6] hover:underline px-2 py-1"
             >
-              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Excel
+              Reset Filters
             </button>
-            <button
-              type="button"
-              onClick={() => exportFilteredStudents('pdf')}
-              className="kairo-btn-secondary text-xs py-2 px-3"
-              title="Download filtered students list as PDF"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#0062E6]" /> PDF
-            </button>
-          </div>
+          )}
         </div>
-
-        {/* College-wise Student Count Strip */}
-        {collegeStats.length > 0 && (
-          <div className="pt-2.5 border-t border-blue-600/10 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#475D7D]">
-                College-Wise Student Count ({collegeStats.length} Colleges • {students.length} Total Students)
-              </p>
-              {collegeStats.length > 8 && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllColleges((v) => !v)}
-                  className="text-[11px] font-bold text-[#0062E6] hover:underline"
-                >
-                  {showAllColleges ? 'Show Top 8 Colleges' : `Show All ${collegeStats.length} Colleges`}
-                </button>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setFilters((f) => ({ ...f, college: '' }))}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
-                  !filters.college
-                    ? 'bg-[#0062E6] text-white border-[#0062E6]'
-                    : 'bg-[#F4F8FD] text-[#07152E] border-blue-600/15 hover:bg-[#E8F2FC]'
-                }`}
-              >
-                All Colleges <span className="opacity-80">({students.length})</span>
-              </button>
-              {displayedColleges.map((c) => {
-                const active = filters.college.toLowerCase() === c.name.toLowerCase();
-                return (
-                  <button
-                    key={c.name}
-                    type="button"
-                    onClick={() =>
-                      setFilters((f) => ({
-                        ...f,
-                        college: active ? '' : c.name,
-                      }))
-                    }
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all inline-flex items-center gap-1.5 ${
-                      active
-                        ? 'bg-[#0062E6] text-white border-[#0062E6]'
-                        : 'bg-[#F4F8FD] text-[#07152E] border-blue-600/15 hover:bg-[#E8F2FC]'
-                    }`}
-                  >
-                    <span className="truncate max-w-[220px]">{c.name}</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                        active ? 'bg-white/20 text-white' : 'bg-[#EFF6FF] text-[#0062E6]'
-                      }`}
-                    >
-                      {c.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
 
-      <div className="kairo-card p-5 overflow-x-auto space-y-4">
+      <div className="kairo-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-blue-600/10">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {[
@@ -845,6 +750,106 @@ export function AdminStudentsView({ globalSearch }) {
           </div>
           <p className="text-[11px] text-[#475D7D]">Click any student row to open full profile &amp; documents</p>
         </div>
+        {/* Mobile Responsive Student Cards */}
+        <div className="md:hidden space-y-3">
+          {stuPag.pagedItems.length === 0 ? (
+            <p className="py-8 text-center text-sm text-[#475D7D]">
+              No students match your search or selected filters.
+            </p>
+          ) : (
+            stuPag.pagedItems.map((s) => (
+              <div
+                key={s.id}
+                onClick={() => setDetailStudentId(s.id)}
+                className="p-3.5 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 space-y-2.5 cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-[#0062E6] truncate">{s.name}</p>
+                    <p className="text-[11px] text-[#475D7D] truncate">{s.mobile} • {s.email}</p>
+                  </div>
+                  <StatusBadge status={s.status} />
+                </div>
+                <div className="text-xs space-y-1 text-[#475D7D]">
+                  <p className="text-[#07152E] font-medium break-words">
+                    {s.college} <span className="text-[#475D7D]">({s.course})</span>
+                  </p>
+                  <p>
+                    <strong className="text-[#0062E6]">{s.domain_name || s.preferred_domain_name}</strong> •{' '}
+                    {s.batch_name || (s.requested_batch_name ? `Req: ${s.requested_batch_name}` : 'Unassigned')} •{' '}
+                    Att: <strong className="text-[#07152E]">{s.attendance_percent}%</strong>
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1" onClick={(e) => e.stopPropagation()}>
+                  {s.status === 'pending' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openApprove(s)}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRejectModal(s)}
+                        className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-bold"
+                      >
+                        Reject
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDetailStudentId(s.id)}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-blue-600/15 text-[#0062E6] text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditModal(s);
+                      setEditForm({
+                        name: s.name || '',
+                        email: s.email || '',
+                        mobile: s.mobile || '',
+                        status: s.status || 'approved',
+                        college: s.college || '',
+                        course: s.course || 'B.Tech',
+                        year: s.year || 'Final Year',
+                        internship_type: s.internship_type || 'College Internship',
+                        duration_label: s.duration_label || `${s.duration_months || 6} Months`,
+                        domain_id: s.domain_id || s.preferred_domain_id || '',
+                        batch_id: s.batch_id || '',
+                        start_date: s.start_date || '',
+                        end_date: s.end_date || '',
+                      });
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-blue-600/15 text-[#07152E] text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[#0062E6]" /> Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPwdModal(s);
+                      setPwdValue('');
+                      setPwdShow(false);
+                    }}
+                    className="p-1.5 rounded-lg bg-cyan-50 text-[#0062E6]"
+                    title="Change Password"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
@@ -1006,6 +1011,7 @@ export function AdminStudentsView({ globalSearch }) {
             ))}
           </tbody>
         </table>
+        </div>
         <Pagination
           page={stuPag.page}
           totalPages={stuPag.totalPages}
@@ -2479,7 +2485,7 @@ export function AdminLettersView() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
-              className="kairo-input w-auto"
+              className="kairo-input w-full sm:w-auto"
               value={bulkType}
               onChange={(e) => setBulkType(e.target.value)}
             >
@@ -2534,9 +2540,9 @@ export function AdminLettersView() {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-3">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-3 w-full sm:w-auto">
             <select
-              className="kairo-input w-auto"
+              className="kairo-input w-full sm:w-auto"
               value={filterBatch}
               onChange={(e) => setFilterBatch(e.target.value)}
             >
@@ -2548,7 +2554,7 @@ export function AdminLettersView() {
               ))}
             </select>
             <select
-              className="kairo-input w-auto"
+              className="kairo-input w-full sm:w-auto"
               value={filterDomain}
               onChange={(e) => setFilterDomain(e.target.value)}
             >
@@ -2875,7 +2881,7 @@ export function AdminLettersView() {
           </div>
           <div className="flex gap-2">
             <select
-              className="kairo-input w-auto"
+              className="kairo-input w-full sm:w-auto"
               value={regFilterType}
               onChange={(e) => setRegFilterType(e.target.value)}
             >
@@ -2884,13 +2890,6 @@ export function AdminLettersView() {
               <option value="joining">Joining Letters</option>
               <option value="completion">Completion Certificates</option>
             </select>
-            <button
-              type="button"
-              onClick={() => downloadFile('/reports/letters?format=xlsx', 'KairoEdge_Letter_Register.xlsx')}
-              className="kairo-btn-secondary text-xs"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Export Excel
-            </button>
           </div>
         </div>
 
@@ -3365,10 +3364,11 @@ export function AdminReportsView() {
             <p className="text-xs font-bold text-[#475D7D] mb-3">
               {preview.title} — {preview.rows.length} records
             </p>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
-                  {preview.columns.map((c) => (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
+                    {preview.columns.map((c) => (
                     <th key={c.key} className="py-2.5 pr-4">
                       {c.label}
                     </th>
@@ -3387,6 +3387,7 @@ export function AdminReportsView() {
                 ))}
               </tbody>
             </table>
+            </div>
             <Pagination
               page={repPag.page}
               totalPages={repPag.totalPages}

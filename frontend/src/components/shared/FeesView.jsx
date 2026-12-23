@@ -685,18 +685,6 @@ export function FeesManagementView({ globalSearch = '' }) {
     }
   };
 
-  const handleExportFees = (fmt) => {
-    const q = new URLSearchParams({ format: fmt });
-    if (batchFilter) q.set('batch_id', batchFilter);
-    if (collegeFilter) q.set('college', collegeFilter);
-    if (statusFilter) q.set('fee_status', statusFilter);
-    if (groupFilter) q.set('fee_group_id', groupFilter);
-    if (modeFilter) q.set('payment_mode', modeFilter);
-    if (fromDateFilter) q.set('from_date', fromDateFilter);
-    if (toDateFilter) q.set('to_date', toDateFilter);
-    downloadFile(`/reports/fees?${q.toString()}`, `KairoEdge_Fees_Report.${fmt}`);
-  };
-
   const effectiveSearch = (searchText || globalSearch || '').trim().toLowerCase();
 
   const collegeStats = useMemo(() => {
@@ -1009,32 +997,8 @@ export function FeesManagementView({ globalSearch = '' }) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleExportFees('xlsx')}
-              className="kairo-btn-secondary text-xs py-2 px-3"
-              title="Export filtered fee report with full payment details as Excel"
-            >
-              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Excel
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExportFees('csv')}
-              className="kairo-btn-secondary text-xs py-2 px-3"
-              title="Export filtered fee report as CSV"
-            >
-              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExportFees('pdf')}
-              className="kairo-btn-secondary text-xs py-2 px-3"
-              title="Export filtered fee report as PDF"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#0062E6]" /> PDF
-            </button>
-            <button
-              type="button"
               onClick={openCreateGroupModal}
-              className="kairo-btn-secondary text-xs py-2 px-3"
+              className="kairo-btn-secondary text-xs py-2 px-3 flex-1 sm:flex-initial"
             >
               <Users className="w-3.5 h-3.5 text-[#0062E6]" /> Create Group (5+ / 10+)
             </button>
@@ -1048,7 +1012,7 @@ export function FeesManagementView({ globalSearch = '' }) {
                 }));
                 setBulkFeeOpen(true);
               }}
-              className="kairo-btn-secondary text-xs py-2 px-3"
+              className="kairo-btn-secondary text-xs py-2 px-3 flex-1 sm:flex-initial"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#0062E6]" /> Bulk Set Fee
             </button>
@@ -1062,7 +1026,7 @@ export function FeesManagementView({ globalSearch = '' }) {
                 }));
                 setBulkPayOpen(true);
               }}
-              className="kairo-btn-primary text-xs py-2 px-3.5"
+              className="kairo-btn-primary text-xs py-2 px-3.5 w-full sm:w-auto"
             >
               <Plus className="w-3.5 h-3.5" /> Bulk Record ₹500 Token
             </button>
@@ -1170,20 +1134,22 @@ export function FeesManagementView({ globalSearch = '' }) {
                   ]}
                 />
               </div>
-              <input
-                type="date"
-                className="kairo-input w-full sm:w-auto text-xs"
-                title="Payment From Date"
-                value={fromDateFilter}
-                onChange={(e) => setFromDateFilter(e.target.value)}
-              />
-              <input
-                type="date"
-                className="kairo-input w-full sm:w-auto text-xs"
-                title="Payment To Date"
-                value={toDateFilter}
-                onChange={(e) => setToDateFilter(e.target.value)}
-              />
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+                <input
+                  type="date"
+                  className="kairo-input w-full sm:w-auto text-xs"
+                  title="Payment From Date"
+                  value={fromDateFilter}
+                  onChange={(e) => setFromDateFilter(e.target.value)}
+                />
+                <input
+                  type="date"
+                  className="kairo-input w-full sm:w-auto text-xs"
+                  title="Payment To Date"
+                  value={toDateFilter}
+                  onChange={(e) => setToDateFilter(e.target.value)}
+                />
+              </div>
             </>
           )}
 
@@ -1223,7 +1189,91 @@ export function FeesManagementView({ globalSearch = '' }) {
         {/* Tab 1: Student Fee Ledger (Click any student to open THAT student's payment history & receipts) */}
         {activeTab === 'students' && (
           <>
-            <div className="overflow-x-auto">
+            {/* Mobile Responsive Student Fee Cards */}
+            <div className="md:hidden space-y-3">
+              {stuPag.pagedItems.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[#475D7D]">
+                  No students match your search or selected filters.
+                </p>
+              ) : (
+                stuPag.pagedItems.map((s) => (
+                  <div
+                    key={s.id}
+                    onClick={() => setHistoryStudentId(s.id)}
+                    className="p-3.5 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 space-y-2.5 cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          className="mt-1 shrink-0"
+                          checked={selectedIds.includes(s.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => toggleSelect(s.id)}
+                        />
+                        <div className="min-w-0">
+                          <p className="font-bold text-sm text-[#0062E6] truncate">{s.name}</p>
+                          <p className="text-[11px] text-[#475D7D] truncate">{s.mobile} • {s.batch_name}</p>
+                          {s.fee_group_name && (
+                            <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                              <Users className="w-2.5 h-2.5" /> {s.fee_group_name}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <FeeStatusPill status={s.fee_status} />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-white border border-blue-600/10 text-center text-xs">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-[#475D7D]">Payable</p>
+                        <p className="font-extrabold text-[#07152E]">{s.is_free ? 'FREE' : fmtMoney(s.total_fee)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-[#475D7D]">Paid</p>
+                        <p className="font-extrabold text-emerald-600">{fmtMoney(s.paid_amount)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-[#475D7D]">Remaining</p>
+                        <p className={`font-extrabold ${s.remaining_amount > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                          {fmtMoney(s.remaining_amount)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                      {!s.is_free && (
+                        <button
+                          type="button"
+                          onClick={() => openRecordPayment(s)}
+                          className="flex-1 py-2 rounded-xl bg-[#0062E6] text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Pay
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openStudentFeeEditor(s)}
+                        className="flex-1 py-2 rounded-xl bg-white border border-blue-600/15 text-[#07152E] text-xs font-bold inline-flex items-center justify-center gap-1"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-[#0062E6]" /> Edit Fee
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHistoryStudentId(s.id)}
+                        className="p-2 rounded-xl bg-white border border-blue-600/15 text-[#0062E6]"
+                        title="Receipts"
+                      >
+                        <Receipt className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
