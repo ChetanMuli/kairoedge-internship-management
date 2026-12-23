@@ -30,16 +30,9 @@ function computeStudentFeeStats(row, payments = []) {
     ? hasCustomOriginal
       ? Number(row.custom_original_fee)
       : batchOriginal
-    : Math.max(
-        payableFee,
-        Number(
-          hasCustomOriginal
-            ? row.custom_original_fee
-            : hasCustomFee
-            ? Math.max(batchOriginal, payableFee)
-            : batchOriginal
-        )
-      );
+    : hasCustomFee
+    ? Math.max(payableFee, Number(hasCustomOriginal ? row.custom_original_fee : payableFee))
+    : batchOriginal;
 
   const discountAmount = isFree
     ? originalFee

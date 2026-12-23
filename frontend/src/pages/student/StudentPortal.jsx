@@ -15,7 +15,6 @@ import {
   FileText,
   Globe,
   Image as ImageIcon,
-  IndianRupee,
   LayoutDashboard,
   LifeBuoy,
   Megaphone,
@@ -28,7 +27,6 @@ import DashboardLayout from '../../components/layout/DashboardLayout';
 import LetterPreviewModal from '../../components/shared/LetterPreviewModal';
 import ProfileView from '../../components/shared/ProfileView';
 import ProjectsView from '../../components/shared/ProjectsView';
-import { StudentFeesView } from '../../components/shared/FeesView';
 import {
   AnnouncementsSection,
   SupportQueriesSection,
@@ -49,7 +47,6 @@ const NAV_ITEMS = [
   { path: '/student/tasks', label: 'My Tasks', icon: ClipboardList },
   { path: '/student/attendance', label: 'Attendance', icon: CalendarCheck },
   { path: '/student/letters', label: 'My Letters', icon: Award },
-  { path: '/student/fees', label: 'Fees & Receipts', icon: IndianRupee },
   { path: '/student/announcements', label: 'Announcements', icon: Megaphone },
   { path: '/student/support', label: 'Support / Query', icon: LifeBuoy },
 ];
@@ -932,7 +929,6 @@ export default function StudentPortal() {
           <Route path="tasks" element={<StudentTasksView search={search} />} />
           <Route path="attendance" element={<StudentAttendanceView />} />
           <Route path="letters" element={<StudentLettersView studentId={dashData.user.id} />} />
-          <Route path="fees" element={<StudentFeesView />} />
           <Route path="announcements" element={<AnnouncementsSection />} />
           <Route path="support" element={<SupportQueriesSection />} />
           <Route path="profile" element={<ProfileView />} />

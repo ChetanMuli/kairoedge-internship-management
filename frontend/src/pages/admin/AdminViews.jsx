@@ -3040,6 +3040,8 @@ export function AdminReportsView() {
     course: '',
     status: '',
     fee_status: '',
+    fee_group_id: '',
+    payment_mode: '',
     type: '',
     mode: 'student-wise',
     from_date: '',
@@ -3110,6 +3112,8 @@ export function AdminReportsView() {
       course: '',
       status: '',
       fee_status: '',
+      fee_group_id: '',
+      payment_mode: '',
       type: '',
       mode: 'student-wise',
       from_date: '',
@@ -3254,21 +3258,49 @@ export function AdminReportsView() {
             </>
           )}
           {reportType === 'fees' && (
-            <div className="w-full sm:w-44">
-              <CustomSelect
-                compact
-                value={filters.fee_status}
-                onChange={(val) => setFilters({ ...filters, fee_status: val })}
-                options={[
-                  { value: '', label: 'All Fee Statuses' },
-                  { value: 'Free', label: 'Free / Exempt' },
-                  { value: 'Paid', label: 'Paid' },
-                  { value: 'Partial', label: 'Partial / Advance' },
-                  { value: 'Unpaid', label: 'Unpaid' },
-                  { value: 'Not Set', label: 'Fee Not Set' },
-                ]}
-              />
-            </div>
+            <>
+              <div className="w-full sm:w-40">
+                <CustomSelect
+                  compact
+                  value={filters.fee_status}
+                  onChange={(val) => setFilters({ ...filters, fee_status: val })}
+                  options={[
+                    { value: '', label: 'All Fee Statuses' },
+                    { value: 'Free', label: 'Free / Exempt' },
+                    { value: 'Paid', label: 'Paid' },
+                    { value: 'Partial', label: 'Partial / Advance' },
+                    { value: 'Unpaid', label: 'Unpaid' },
+                    { value: 'Not Set', label: 'Fee Not Set' },
+                  ]}
+                />
+              </div>
+              <div className="w-full sm:w-44">
+                <CustomSelect
+                  compact
+                  value={filters.fee_group_id}
+                  onChange={(val) => setFilters({ ...filters, fee_group_id: val })}
+                  options={[
+                    { value: '', label: 'All Groups / Individual' },
+                    { value: 'INGROUP', label: 'Only Group Offer Students' },
+                    { value: 'NOGROUP', label: 'Only Individual Students' },
+                  ]}
+                />
+              </div>
+              <div className="w-full sm:w-36">
+                <CustomSelect
+                  compact
+                  value={filters.payment_mode}
+                  onChange={(val) => setFilters({ ...filters, payment_mode: val })}
+                  options={[
+                    { value: '', label: 'All Modes' },
+                    ...['UPI', 'Cash', 'Bank Transfer', 'Card', 'Cheque', 'Online'].map((pm) => ({
+                      value: pm,
+                      label: pm,
+                    })),
+                  ]}
+                />
+              </div>
+            </>
           )}
           {reportType === 'letters' && (
             <div className="w-full sm:w-44">
@@ -3295,7 +3327,7 @@ export function AdminReportsView() {
               <option value="daily">Daily Register</option>
             </select>
           )}
-          {['attendance', 'tasks', 'letters'].includes(reportType) && (
+          {['attendance', 'tasks', 'letters', 'fees'].includes(reportType) && (
             <>
               <input
                 type="date"

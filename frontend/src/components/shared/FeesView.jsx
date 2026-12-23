@@ -280,8 +280,12 @@ export function FeesManagementView({ globalSearch = '' }) {
 
   const [searchText, setSearchText] = useState('');
   const [batchFilter, setBatchFilter] = useState('');
+  const [collegeFilter, setCollegeFilter] = useState('');
   const [groupFilter, setGroupFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [modeFilter, setModeFilter] = useState('');
+  const [fromDateFilter, setFromDateFilter] = useState('');
+  const [toDateFilter, setToDateFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
 
   // Internship Fee Modal
@@ -684,16 +688,27 @@ export function FeesManagementView({ globalSearch = '' }) {
   const handleExportFees = (fmt) => {
     const q = new URLSearchParams({ format: fmt });
     if (batchFilter) q.set('batch_id', batchFilter);
+    if (collegeFilter) q.set('college', collegeFilter);
     if (statusFilter) q.set('fee_status', statusFilter);
-    if (groupFilter === 'INGROUP' || groupFilter === 'NOGROUP') {
-      // Filtered in client table; full filtered batch/status exported cleanly
-    } else if (groupFilter) {
-      q.set('fee_group_id', groupFilter);
-    }
+    if (groupFilter) q.set('fee_group_id', groupFilter);
+    if (modeFilter) q.set('payment_mode', modeFilter);
+    if (fromDateFilter) q.set('from_date', fromDateFilter);
+    if (toDateFilter) q.set('to_date', toDateFilter);
     downloadFile(`/reports/fees?${q.toString()}`, `KairoEdge_Fees_Report.${fmt}`);
   };
 
   const effectiveSearch = (searchText || globalSearch || '').trim().toLowerCase();
+
+  const collegeStats = useMemo(() => {
+    const map = new Map();
+    (data.students || []).forEach((s) => {
+      const c = String(s.college || '').trim();
+      if (c) map.set(c, (map.get(c) || 0) + 1);
+    });
+    return Array.from(map.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [data.students]);
 
   const filteredStudents = useMemo(() => {
     return (data.students || []).filter((s) => {
@@ -701,12 +716,24 @@ export function FeesManagementView({ globalSearch = '' }) {
         const stuBatch = String(s.batch_id || s.requested_batch_id || '');
         if (stuBatch !== String(batchFilter)) return false;
       }
+      if (collegeFilter && String(s.college || '').trim().toLowerCase() !== collegeFilter.toLowerCase()) {
+        return false;
+      }
       if (groupFilter === 'INGROUP' && !s.fee_group_id) return false;
       else if (groupFilter === 'NOGROUP' && s.fee_group_id) return false;
       else if (groupFilter && !['INGROUP', 'NOGROUP'].includes(groupFilter)) {
         if (String(s.fee_group_id || '') !== String(groupFilter)) return false;
       }
       if (statusFilter && s.fee_status !== statusFilter) return false;
+      if (modeFilter || fromDateFilter || toDateFilter) {
+        const matchingPays = (s.payments || []).filter((p) => {
+          if (modeFilter && p.payment_mode !== modeFilter) return false;
+          if (fromDateFilter && p.payment_date < fromDateFilter) return false;
+          if (toDateFilter && p.payment_date > toDateFilter) return false;
+          return true;
+        });
+        if (matchingPays.length === 0) return false;
+      }
       if (effectiveSearch) {
         const hay = [
           s.name,
@@ -725,7 +752,54 @@ export function FeesManagementView({ globalSearch = '' }) {
       }
       return true;
     });
-  }, [data.students, batchFilter, groupFilter, statusFilter, effectiveSearch]);
+  }, [
+    data.students,
+    batchFilter,
+    collegeFilter,
+    groupFilter,
+    statusFilter,
+    modeFilter,
+    fromDateFilter,
+    toDateFilter,
+    effectiveSearch,
+  ]);
+
+  // Dynamic Summary reflecting currently selected internship / filters
+  const viewMetrics = useMemo(() => {
+    const list = filteredStudents;
+    let expected = 0;
+    let collected = 0;
+    let remaining = 0;
+    let paidCnt = 0;
+    let partialCnt = 0;
+    let unpaidCnt = 0;
+    let freeCnt = 0;
+    let groupedCnt = 0;
+    let paySteps = 0;
+    for (const s of list) {
+      expected += Number(s.total_fee || 0);
+      collected += Number(s.paid_amount || 0);
+      remaining += Number(s.remaining_amount || 0);
+      paySteps += Number(s.installment_count || 0);
+      if (s.fee_status === 'Free') freeCnt++;
+      else if (s.fee_status === 'Paid') paidCnt++;
+      else if (s.fee_status === 'Partial') partialCnt++;
+      else if (s.fee_status === 'Unpaid') unpaidCnt++;
+      if (s.fee_group_id) groupedCnt++;
+    }
+    return {
+      totalExpectedFee: expected,
+      totalCollectedFee: collected,
+      totalRemainingFee: remaining,
+      paidStudentsCount: paidCnt,
+      partialStudentsCount: partialCnt,
+      unpaidStudentsCount: unpaidCnt,
+      freeStudentsCount: freeCnt,
+      groupedStudentsCount: groupedCnt,
+      totalPaymentsCount: paySteps,
+      studentCount: list.length,
+    };
+  }, [filteredStudents]);
 
   const filteredGroups = useMemo(() => {
     return (data.feeGroups || []).filter((g) => {
@@ -750,7 +824,7 @@ export function FeesManagementView({ globalSearch = '' }) {
 
   useEffect(() => {
     stuPag.setPage(1);
-  }, [effectiveSearch, batchFilter, groupFilter, statusFilter]);
+  }, [effectiveSearch, batchFilter, collegeFilter, groupFilter, statusFilter, modeFilter, fromDateFilter, toDateFilter]);
 
   const historyStudent = useMemo(
     () => (data.students || []).find((s) => Number(s.id) === Number(historyStudentId)) || null,
@@ -770,51 +844,67 @@ export function FeesManagementView({ globalSearch = '' }) {
   if (loading) return <LoadingSpinner label="Loading fees & receipts..." />;
 
   const m = data.metrics || {};
+  const hasAnyFilter = Boolean(
+    batchFilter || collegeFilter || groupFilter || statusFilter || modeFilter || fromDateFilter || toDateFilter || searchText
+  );
+  const selectedBatchName = (data.batches || []).find((b) => String(b.id) === String(batchFilter))?.name;
 
   return (
     <div className="space-y-6">
-      {/* KPI Metrics */}
+      {/* Dynamic KPI Metrics (Reflects Active Internship / Filters) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <PastelMetricTile
           icon={Wallet}
-          label="Total Payable Fees"
-          value={fmtMoney(m.totalExpectedFee)}
-          sublabel={`${(data.students || []).length} Students (${m.freeStudentsCount || 0} Free)`}
+          label={selectedBatchName ? 'Internship Payable Fees' : 'Total Payable Fees'}
+          value={fmtMoney(viewMetrics.totalExpectedFee)}
+          sublabel={`${viewMetrics.studentCount} Students • ${viewMetrics.paidStudentsCount} Paid • ${viewMetrics.freeStudentsCount} Free`}
           tone="blue"
         />
         <PastelMetricTile
           icon={CheckCircle2}
-          label="Total Collected"
-          value={fmtMoney(m.totalCollectedFee)}
-          sublabel={`${m.totalPaymentsCount || 0} Payments Logged`}
+          label="Collected Amount"
+          value={fmtMoney(viewMetrics.totalCollectedFee)}
+          sublabel={`${viewMetrics.totalPaymentsCount} Receipt Entries`}
           tone="green"
         />
         <PastelMetricTile
           icon={Clock}
           label="Remaining Balance"
-          value={fmtMoney(m.totalRemainingFee)}
-          sublabel={`${m.partialStudentsCount || 0} Partial • ${m.unpaidStudentsCount || 0} Unpaid`}
+          value={fmtMoney(viewMetrics.totalRemainingFee)}
+          sublabel={`${viewMetrics.partialStudentsCount} Partial • ${viewMetrics.unpaidStudentsCount} Unpaid`}
           tone="amber"
         />
         <PastelMetricTile
           icon={Layers}
           label="Fee Groups & Offers"
-          value={`${m.feeGroupsCount || 0} Groups`}
-          sublabel={`${m.groupedStudentsCount || 0} Grouped Students`}
+          value={`${filteredGroups.length} Groups`}
+          sublabel={`${viewMetrics.groupedStudentsCount} Grouped • ${m.feeGroupsCount || 0} Total Groups`}
           tone="cyan"
         />
       </div>
 
-      {/* Internship-wise Default & Offer Fees */}
+      {/* Clickable Internship-wise Default & Offer Fees */}
       <div className="kairo-card p-5 space-y-3">
-        <div>
-          <h3 className="text-sm font-display font-bold text-[#07152E] flex items-center gap-2">
-            <FolderKanban className="w-4 h-4 text-[#0062E6]" />
-            Internship Fee Structures (Program Fee &amp; Offer Price)
-          </h3>
-          <p className="text-xs text-[#475D7D]">
-            Set default MRP &amp; Offer Fee per internship. Use <strong>Fee Groups (5+ / 10+)</strong> to organize student groups and track who belongs to each group offer.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-display font-bold text-[#07152E] flex items-center gap-2">
+              <FolderKanban className="w-4 h-4 text-[#0062E6]" />
+              Internship Fee Structures &amp; Quick Filter
+            </h3>
+            <p className="text-xs text-[#475D7D]">
+              Click any internship card below to view only that internship&apos;s students &amp; summary, or select{' '}
+              <strong>All Internships</strong>.
+            </p>
+          </div>
+          {batchFilter && (
+            <button
+              type="button"
+              onClick={() => setBatchFilter('')}
+              className="px-3 py-1.5 rounded-xl bg-[#EFF6FF] text-[#0062E6] border border-blue-200 text-xs font-bold hover:bg-[#DBEAFE]"
+            >
+              Show All Internships ({(data.students || []).length})
+            </button>
+          )}
         </div>
 
         {(data.batches || []).length === 0 ? (
@@ -824,18 +914,39 @@ export function FeesManagementView({ globalSearch = '' }) {
             {(data.batches || []).map((b) => {
               const orig = Number(b.original_fee || 0);
               const pay = Number(b.default_fee || 0);
+              const isSelected = String(batchFilter) === String(b.id);
               return (
                 <div
                   key={b.id}
-                  className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex items-center justify-between gap-3"
+                  onClick={() => setBatchFilter(isSelected ? '' : String(b.id))}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setBatchFilter(isSelected ? '' : String(b.id));
+                    }
+                  }}
+                  className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
+                    isSelected
+                      ? 'bg-[#EFF6FF] border-[#0062E6] ring-2 ring-[#0062E6]/20'
+                      : 'bg-[#F4F8FD] border-blue-600/10 hover:border-blue-600/30'
+                  }`}
                 >
                   <div className="min-w-0">
-                    <p className="font-bold text-sm text-[#07152E] truncate">{b.name}</p>
+                    <p className="font-bold text-sm text-[#07152E] truncate flex items-center gap-1.5">
+                      {b.name}
+                      {isSelected && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#0062E6] text-white text-[9px] uppercase">
+                          Filtered
+                        </span>
+                      )}
+                    </p>
                     <p className="text-[11px] text-[#475D7D]">
                       {b.type} • {b.duration_label || `${b.duration_months} Months`} • {b.student_count || 0} Students
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
                     <div className="px-2.5 py-1 rounded-lg bg-white border border-blue-600/15 text-right">
                       {orig > pay && (
                         <span className="text-[10px] line-through text-slate-400 mr-1.5">
@@ -900,17 +1011,25 @@ export function FeesManagementView({ globalSearch = '' }) {
               type="button"
               onClick={() => handleExportFees('xlsx')}
               className="kairo-btn-secondary text-xs py-2 px-3"
-              title="Export filtered fee ledger as Excel"
+              title="Export filtered fee report with full payment details as Excel"
             >
-              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Export Excel
+              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExportFees('csv')}
+              className="kairo-btn-secondary text-xs py-2 px-3"
+              title="Export filtered fee report as CSV"
+            >
+              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> CSV
             </button>
             <button
               type="button"
               onClick={() => handleExportFees('pdf')}
               className="kairo-btn-secondary text-xs py-2 px-3"
-              title="Export filtered fee ledger as PDF"
+              title="Export filtered fee report as PDF"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#0062E6]" /> Export PDF
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#0062E6]" /> PDF
             </button>
             <button
               type="button"
@@ -951,14 +1070,14 @@ export function FeesManagementView({ globalSearch = '' }) {
         </div>
 
         {/* Filters */}
-        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
-          <div className="relative w-full sm:w-64">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5">
+          <div className="relative w-full sm:w-56">
             <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder={
                 activeTab === 'students'
-                  ? 'Search name, mobile, group...'
+                  ? 'Search name, mobile, college...'
                   : 'Search group name or member...'
               }
               className="kairo-input pl-9 pr-8 w-full"
@@ -979,11 +1098,15 @@ export function FeesManagementView({ globalSearch = '' }) {
           <div className="w-full sm:w-52">
             <CustomSelect
               compact
+              searchable={(data.batches || []).length > 6}
               value={batchFilter}
               onChange={setBatchFilter}
               options={[
-                { value: '', label: 'All Internships' },
-                ...(data.batches || []).map((b) => ({ value: String(b.id), label: b.name })),
+                { value: '', label: `All Internships (${(data.students || []).length})` },
+                ...(data.batches || []).map((b) => ({
+                  value: String(b.id),
+                  label: `${b.name} (${b.student_count || 0})`,
+                })),
               ]}
             />
           </div>
@@ -991,6 +1114,21 @@ export function FeesManagementView({ globalSearch = '' }) {
           {activeTab === 'students' && (
             <>
               <div className="w-full sm:w-52">
+                <CustomSelect
+                  compact
+                  searchable
+                  value={collegeFilter}
+                  onChange={setCollegeFilter}
+                  options={[
+                    { value: '', label: `All Colleges (${collegeStats.length})` },
+                    ...collegeStats.map((c) => ({
+                      value: c.name,
+                      label: `${c.name} (${c.count})`,
+                    })),
+                  ]}
+                />
+              </div>
+              <div className="w-full sm:w-48">
                 <CustomSelect
                   compact
                   value={groupFilter}
@@ -1006,7 +1144,7 @@ export function FeesManagementView({ globalSearch = '' }) {
                   ]}
                 />
               </div>
-              <div className="w-full sm:w-44">
+              <div className="w-full sm:w-40">
                 <CustomSelect
                   compact
                   value={statusFilter}
@@ -1021,7 +1159,51 @@ export function FeesManagementView({ globalSearch = '' }) {
                   ]}
                 />
               </div>
+              <div className="w-full sm:w-36">
+                <CustomSelect
+                  compact
+                  value={modeFilter}
+                  onChange={setModeFilter}
+                  options={[
+                    { value: '', label: 'All Modes' },
+                    ...PAYMENT_MODES.map((mName) => ({ value: mName, label: mName })),
+                  ]}
+                />
+              </div>
+              <input
+                type="date"
+                className="kairo-input w-full sm:w-auto text-xs"
+                title="Payment From Date"
+                value={fromDateFilter}
+                onChange={(e) => setFromDateFilter(e.target.value)}
+              />
+              <input
+                type="date"
+                className="kairo-input w-full sm:w-auto text-xs"
+                title="Payment To Date"
+                value={toDateFilter}
+                onChange={(e) => setToDateFilter(e.target.value)}
+              />
             </>
+          )}
+
+          {hasAnyFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchText('');
+                setBatchFilter('');
+                setCollegeFilter('');
+                setGroupFilter('');
+                setStatusFilter('');
+                setModeFilter('');
+                setFromDateFilter('');
+                setToDateFilter('');
+              }}
+              className="text-xs font-bold text-[#0062E6] hover:underline px-2 py-1"
+            >
+              Reset Filters
+            </button>
           )}
 
           {activeTab === 'students' && selectedIds.length > 0 && (
@@ -2458,24 +2640,8 @@ export function FeesManagementView({ globalSearch = '' }) {
         previewUrl={preview.previewUrl}
         loading={preview.loading}
         error={preview.error}
-        manualMode={preview.manualMode}
-        onToggleManualMode={() =>
-          openPdfPreview({
-            title: preview.title,
-            subtitle: preview.subtitle,
-            endpoint: preview.endpoint,
-            filename: preview.filename,
-            manual: !preview.manualMode,
-          })
-        }
         onClose={() => setPreview((p) => ({ ...p, open: false, previewUrl: '' }))}
         onDownload={() => downloadFile(`${preview.endpoint}?format=pdf`, preview.filename)}
-        onDownloadManual={() =>
-          downloadFile(
-            `${preview.endpoint}?format=pdf&manual=1`,
-            preview.filename.replace(/\.pdf$/i, '_Manual.pdf')
-          )
-        }
       />
     </div>
   );

@@ -403,18 +403,26 @@ async function fetchLetterRegisterReportData(req) {
 }
 
 async function fetchFeeReportData(req) {
-  const { batch_id, domain_id, college, fee_status, fee_group_id } = req.query;
+  const {
+    batch_id,
+    domain_id,
+    college,
+    course,
+    fee_status,
+    fee_group_id,
+    payment_mode,
+    from_date,
+    to_date,
+  } = req.query;
+
   let sql = `
-    SELECT u.id, u.name, u.mobile, u.email, sp.college, sp.course,
+    SELECT u.id, u.name, u.mobile, u.email, sp.college, sp.course, sp.year,
            sp.is_free, sp.custom_original_fee, sp.custom_fee, sp.fee_note, sp.fee_group_id,
            fg.name AS fee_group_name, fg.tier_label AS fee_group_tier,
            COALESCE(b.name, rb.name, 'Unassigned') AS batch_name,
            COALESCE(d.name, pd.name, 'N/A') AS domain_name,
            COALESCE(b.original_fee, rb.original_fee, b.default_fee, rb.default_fee, 0) AS batch_original_fee,
-           COALESCE(b.default_fee, rb.default_fee, 0) AS batch_default_fee,
-           COALESCE((SELECT SUM(fp.amount) FROM fee_payments fp WHERE fp.student_id = u.id AND fp.deleted_at IS NULL), 0) AS paid_amount,
-           (SELECT COUNT(*) FROM fee_payments fp WHERE fp.student_id = u.id AND fp.deleted_at IS NULL) AS installment_count,
-           (SELECT DATE_FORMAT(MAX(fp.payment_date), '%Y-%m-%d') FROM fee_payments fp WHERE fp.student_id = u.id AND fp.deleted_at IS NULL) AS last_payment_date
+           COALESCE(b.default_fee, rb.default_fee, 0) AS batch_default_fee
     FROM users u
     JOIN student_profiles sp ON sp.user_id = u.id
     LEFT JOIN fee_groups fg ON fg.id = sp.fee_group_id AND fg.deleted_at IS NULL
@@ -437,64 +445,169 @@ async function fetchFeeReportData(req) {
     sql += ' AND sp.college LIKE ?';
     params.push(`%${college}%`);
   }
-  if (fee_group_id) {
+  if (course) {
+    sql += ' AND sp.course = ?';
+    params.push(course);
+  }
+  if (fee_group_id === 'INGROUP') {
+    sql += ' AND sp.fee_group_id IS NOT NULL';
+  } else if (fee_group_id === 'NOGROUP') {
+    sql += ' AND sp.fee_group_id IS NULL';
+  } else if (fee_group_id) {
     sql += ' AND sp.fee_group_id = ?';
     params.push(Number(fee_group_id));
   }
   sql += ' ORDER BY u.created_at DESC';
   const raw = await query(sql, params);
 
-  let rows = raw.map((r) => {
+  const studentIds = raw.map((r) => r.id);
+  const payByStudent = {};
+  if (studentIds.length) {
+    const placeholders = studentIds.map(() => '?').join(',');
+    let paySql = `
+      SELECT fp.student_id, fp.receipt_no, fp.installment_label, fp.amount,
+             fp.payment_mode, fp.transaction_ref,
+             DATE_FORMAT(fp.payment_date, '%Y-%m-%d') AS payment_date
+      FROM fee_payments fp
+      WHERE fp.deleted_at IS NULL AND fp.student_id IN (${placeholders})
+    `;
+    const payParams = [...studentIds];
+    if (payment_mode) {
+      paySql += ' AND fp.payment_mode = ?';
+      payParams.push(payment_mode);
+    }
+    if (from_date) {
+      paySql += ' AND fp.payment_date >= ?';
+      payParams.push(from_date);
+    }
+    if (to_date) {
+      paySql += ' AND fp.payment_date <= ?';
+      payParams.push(to_date);
+    }
+    paySql += ' ORDER BY fp.payment_date DESC, fp.id DESC';
+    const pays = await query(paySql, payParams);
+    for (const p of pays) {
+      if (!payByStudent[p.student_id]) payByStudent[p.student_id] = [];
+      payByStudent[p.student_id].push(p);
+    }
+  }
+
+  let rows = [];
+  for (const r of raw) {
+    const stuPays = payByStudent[r.id] || [];
+    if ((payment_mode || from_date || to_date) && stuPays.length === 0) {
+      continue;
+    }
     const isFree = Boolean(Number(r.is_free));
     const batchPay = Number(r.batch_default_fee || 0);
     const batchOrig = Math.max(batchPay, Number(r.batch_original_fee || batchPay));
-    const payable = isFree ? 0 : r.custom_fee !== null && r.custom_fee !== undefined ? Number(r.custom_fee) : batchPay;
+    const hasCustomFee = r.custom_fee !== null && r.custom_fee !== undefined;
+    const hasCustomOrig = r.custom_original_fee !== null && r.custom_original_fee !== undefined;
+    const payable = isFree ? 0 : hasCustomFee ? Number(r.custom_fee) : batchPay;
     const mrp = isFree
       ? Number(r.custom_original_fee ?? batchOrig)
-      : Math.max(payable, Number(r.custom_original_fee ?? (r.custom_fee !== null ? Math.max(batchOrig, payable) : batchOrig)));
-    const paid = Number(r.paid_amount || 0);
-    const remaining = isFree ? 0 : Math.max(0, payable - paid);
+      : hasCustomFee
+      ? Math.max(payable, Number(hasCustomOrig ? r.custom_original_fee : payable))
+      : batchOrig;
+    const paid = stuPays.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const remaining = isFree ? 0 : Math.max(0, Number((payable - paid).toFixed(2)));
     let computedStatus = 'Not Set';
     if (isFree) computedStatus = 'Free';
     else if (payable > 0) computedStatus = paid >= payable ? 'Paid' : paid > 0 ? 'Partial' : 'Unpaid';
     else if (paid > 0) computedStatus = 'Partial';
 
-    return {
+    const receiptNos = stuPays.map((p) => p.receipt_no).filter(Boolean).join(', ') || '—';
+    const paymentModes = [...new Set(stuPays.map((p) => p.payment_mode).filter(Boolean))].join(', ') || '—';
+    const paymentDetails =
+      stuPays
+        .map(
+          (p) =>
+            `${p.payment_date}: Rs.${Number(p.amount).toLocaleString('en-IN')} (${p.installment_label}, ${p.payment_mode}${
+              p.transaction_ref ? `, Ref:${p.transaction_ref}` : ''
+            })`
+        )
+        .join(' | ') || '—';
+
+    rows.push({
       name: r.name,
       mobile: r.mobile,
       email: r.email,
-      college: r.college,
+      college: r.college || '—',
+      course: r.course || '—',
       batch_name: r.batch_name,
-      group_label: r.fee_group_name ? `${r.fee_group_name} (${r.fee_group_tier})` : r.fee_note || 'Individual',
-      original_fee: mrp,
-      total_fee: payable,
-      paid_amount: paid,
+      domain_name: r.domain_name,
+      group_label: r.fee_group_name
+        ? `${r.fee_group_name} (${r.fee_group_tier})`
+        : r.fee_note || 'Individual',
+      original_fee: Number(mrp.toFixed(2)),
+      total_fee: Number(payable.toFixed(2)),
+      paid_amount: Number(paid.toFixed(2)),
       remaining_amount: remaining,
       fee_status: computedStatus,
-      installment_count: Number(r.installment_count || 0),
-      last_payment_date: r.last_payment_date || '—',
-    };
-  });
+      installment_count: stuPays.length,
+      last_payment_date: stuPays[0]?.payment_date || '—',
+      payment_modes: paymentModes,
+      receipt_nos: receiptNos,
+      payment_details: paymentDetails,
+    });
+  }
 
   if (fee_status) {
     rows = rows.filter((r) => r.fee_status === fee_status);
   }
 
+  if (rows.length > 0) {
+    const totPayable = rows.reduce((s, r) => s + Number(r.total_fee || 0), 0);
+    const totPaid = rows.reduce((s, r) => s + Number(r.paid_amount || 0), 0);
+    const totRem = rows.reduce((s, r) => s + Number(r.remaining_amount || 0), 0);
+    const totSteps = rows.reduce((s, r) => s + Number(r.installment_count || 0), 0);
+    const paidCnt = rows.filter((r) => r.fee_status === 'Paid').length;
+    const partCnt = rows.filter((r) => r.fee_status === 'Partial').length;
+    const unpaidCnt = rows.filter((r) => r.fee_status === 'Unpaid').length;
+    const freeCnt = rows.filter((r) => r.fee_status === 'Free').length;
+    rows.push({
+      name: `TOTAL (${rows.length} Students)`,
+      mobile: '—',
+      email: '—',
+      college: '—',
+      course: `Paid:${paidCnt} Partial:${partCnt}`,
+      batch_name: `Unpaid:${unpaidCnt} Free:${freeCnt}`,
+      domain_name: '—',
+      group_label: 'SUMMARY',
+      original_fee: rows.reduce((s, r) => s + Number(r.original_fee || 0), 0),
+      total_fee: Number(totPayable.toFixed(2)),
+      paid_amount: Number(totPaid.toFixed(2)),
+      remaining_amount: Number(totRem.toFixed(2)),
+      fee_status: 'TOTAL',
+      installment_count: totSteps,
+      last_payment_date: '—',
+      payment_modes: '—',
+      receipt_nos: '—',
+      payment_details: '—',
+    });
+  }
+
   const columns = [
     { label: 'Student Name', key: 'name', width: 22 },
-    { label: 'Mobile', key: 'mobile', width: 14 },
+    { label: 'Mobile', key: 'mobile', width: 13 },
+    { label: 'Email', key: 'email', width: 24 },
     { label: 'College', key: 'college', width: 26 },
-    { label: 'Internship', key: 'batch_name', width: 18 },
+    { label: 'Course', key: 'course', width: 14 },
+    { label: 'Internship', key: 'batch_name', width: 20 },
+    { label: 'Domain', key: 'domain_name', width: 18 },
     { label: 'Group / Plan', key: 'group_label', width: 22 },
     { label: 'MRP (Rs)', key: 'original_fee', width: 11 },
     { label: 'Payable (Rs)', key: 'total_fee', width: 12 },
     { label: 'Paid (Rs)', key: 'paid_amount', width: 11 },
     { label: 'Remaining (Rs)', key: 'remaining_amount', width: 13 },
     { label: 'Status', key: 'fee_status', width: 11 },
-    { label: 'Steps', key: 'installment_count', width: 8 },
-    { label: 'Last Paid', key: 'last_payment_date', width: 13 },
+    { label: 'Steps', key: 'installment_count', width: 7 },
+    { label: 'Last Paid', key: 'last_payment_date', width: 12 },
+    { label: 'Modes', key: 'payment_modes', width: 14 },
+    { label: 'Receipt Nos', key: 'receipt_nos', width: 24 },
+    { label: 'Payment Details', key: 'payment_details', width: 38 },
   ];
-  return { columns, rows, title: 'Fees & Collection Report' };
+  return { columns, rows, title: 'Fees & Collection Complete Report' };
 }
 
 async function fetchProjectsReportData(req) {
