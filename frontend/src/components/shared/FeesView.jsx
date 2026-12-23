@@ -11,6 +11,7 @@ import {
   FolderKanban,
   Gift,
   IndianRupee,
+  Layers,
   Plus,
   Receipt,
   Search,
@@ -46,9 +47,32 @@ const QUICK_LABELS = [
 const FEE_PLAN_PRESETS = [
   { key: 'std5000', label: 'Standard ₹5,000', mrp: '5000', pay: '5000', isFree: false, note: 'Standard Fee' },
   { key: 'offer2999', label: 'Offer ₹4,999 → ₹2,999', mrp: '4999', pay: '2999', isFree: false, note: 'Offer Fee' },
-  { key: 'grp2000', label: 'Group (5+) ₹5,000 → ₹2,000', mrp: '5000', pay: '2000', isFree: false, note: 'Group Offer (5+ Students)' },
   { key: 'only500', label: '₹500 Only', mrp: '500', pay: '500', isFree: false, note: '₹500 Fee Plan' },
   { key: 'free', label: 'Free (₹0)', mrp: '5000', pay: '0', isFree: true, note: 'Free / Scholarship' },
+];
+
+const GROUP_TIER_PRESETS = [
+  {
+    key: 'grp5',
+    label: '5+ Students Group (₹5,000 → ₹2,000)',
+    tier_label: '5+ Students Group',
+    mrp: '5000',
+    pay: '2000',
+  },
+  {
+    key: 'grp10',
+    label: '10+ Students Group (₹5,000 → ₹1,500)',
+    tier_label: '10+ Students Group',
+    mrp: '5000',
+    pay: '1500',
+  },
+  {
+    key: 'grpCustom',
+    label: 'Custom Group Tier',
+    tier_label: 'Special Group Offer',
+    mrp: '4999',
+    pay: '2499',
+  },
 ];
 
 function fmtMoney(val) {
@@ -90,17 +114,27 @@ function FeeStatusPill({ status }) {
   );
 }
 
-function ModalStudentPicker({ students, selectedIds, setSelectedIds }) {
+function ModalStudentPicker({ students, batches = [], selectedIds, setSelectedIds, initialBatchId = '' }) {
   const [q, setQ] = useState('');
+  const [batchId, setBatchId] = useState(initialBatchId);
   const [quickFilter, setQuickFilter] = useState('all');
+
+  useEffect(() => {
+    setBatchId(initialBatchId || '');
+  }, [initialBatchId]);
 
   const visible = useMemo(() => {
     const clean = q.trim().toLowerCase();
     return (students || []).filter((s) => {
+      if (batchId) {
+        const stuBatch = String(s.batch_id || s.requested_batch_id || '');
+        if (stuBatch !== String(batchId)) return false;
+      }
       if (quickFilter === 'unpaid' && s.paid_amount > 0) return false;
       if (quickFilter === 'token500' && Number(s.paid_amount) !== 500) return false;
+      if (quickFilter === 'nogroup' && s.fee_group_id) return false;
       if (clean) {
-        const hay = [s.name, s.mobile, s.email, s.batch_name, s.college]
+        const hay = [s.name, s.mobile, s.email, s.batch_name, s.college, s.fee_group_name]
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
@@ -108,7 +142,7 @@ function ModalStudentPicker({ students, selectedIds, setSelectedIds }) {
       }
       return true;
     });
-  }, [students, q, quickFilter]);
+  }, [students, batchId, q, quickFilter]);
 
   const toggleId = (id) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -130,6 +164,7 @@ function ModalStudentPicker({ students, selectedIds, setSelectedIds }) {
             { key: 'all', label: 'All' },
             { key: 'unpaid', label: '0 Paid' },
             { key: 'token500', label: '₹500 Paid' },
+            { key: 'nogroup', label: 'No Group' },
           ].map((f) => (
             <button
               key={f.key}
@@ -163,20 +198,34 @@ function ModalStudentPicker({ students, selectedIds, setSelectedIds }) {
         </div>
       </div>
 
-      <div className="relative">
-        <Search className="w-3.5 h-3.5 text-[#475D7D] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          placeholder="Search student name, mobile, batch..."
-          className="kairo-input pl-8 py-1.5 text-xs bg-white"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
+      <div className="grid sm:grid-cols-2 gap-2">
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-[#475D7D] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Search student name, mobile, college..."
+            className="kairo-input pl-8 py-1.5 text-xs bg-white"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
+        <select
+          className="kairo-input py-1.5 text-xs bg-white"
+          value={batchId}
+          onChange={(e) => setBatchId(e.target.value)}
+        >
+          <option value="">All Internships</option>
+          {batches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
         {visible.length === 0 ? (
-          <p className="text-xs text-[#475D7D] text-center py-4">No matching students</p>
+          <p className="text-xs text-[#475D7D] text-center py-4">No matching students for these filters</p>
         ) : (
           visible.map((s) => {
             const checked = selectedIds.includes(s.id);
@@ -196,7 +245,14 @@ function ModalStudentPicker({ students, selectedIds, setSelectedIds }) {
                     onChange={() => toggleId(s.id)}
                   />
                   <div className="min-w-0">
-                    <p className="font-bold text-[#07152E] truncate">{s.name}</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="font-bold text-[#07152E] truncate">{s.name}</p>
+                      {s.fee_group_name && (
+                        <span className="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 text-[9px] font-bold shrink-0">
+                          {s.fee_group_name}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[10px] text-[#475D7D] truncate">
                       {s.mobile} • {s.batch_name}
                     </p>
@@ -218,16 +274,15 @@ function ModalStudentPicker({ students, selectedIds, setSelectedIds }) {
 }
 
 export function FeesManagementView({ globalSearch = '' }) {
-  const [data, setData] = useState({ metrics: {}, batches: [], students: [], payments: [] });
+  const [data, setData] = useState({ metrics: {}, batches: [], students: [], feeGroups: [] });
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('students');
 
   const [searchText, setSearchText] = useState('');
   const [batchFilter, setBatchFilter] = useState('');
+  const [groupFilter, setGroupFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [modeFilter, setModeFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
-  const [selectedReceiptIds, setSelectedReceiptIds] = useState([]);
 
   // Internship Fee Modal
   const [batchFeeModal, setBatchFeeModal] = useState(null);
@@ -244,6 +299,20 @@ export function FeesManagementView({ globalSearch = '' }) {
     clear_payments: false,
   });
   const [savingStudentFee, setSavingStudentFee] = useState(false);
+
+  // Fee Group Modal (Create / Edit 5+ or 10+ Group)
+  const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [editingGroup, setEditingGroup] = useState(null);
+  const [groupForm, setGroupForm] = useState({
+    name: '',
+    batch_id: '',
+    tier_label: '5+ Students Group',
+    original_fee: '5000',
+    offer_fee: '2000',
+    notes: '',
+  });
+  const [groupMemberIds, setGroupMemberIds] = useState([]);
+  const [savingGroup, setSavingGroup] = useState(false);
 
   // Bulk Set Fee Modal
   const [bulkFeeOpen, setBulkFeeOpen] = useState(false);
@@ -286,11 +355,11 @@ export function FeesManagementView({ globalSearch = '' }) {
   });
   const [savingPayment, setSavingPayment] = useState(false);
 
-  // Student Ledger / History Modal
+  // Student Ledger & Payment History Modal
   const [historyStudentId, setHistoryStudentId] = useState(null);
 
-  // Clear Payment History Confirmation Modal
-  const [clearConfirm, setClearConfirm] = useState(null);
+  // Clear Single Student Payment History Confirmation Modal
+  const [clearStudentConfirm, setClearStudentConfirm] = useState(null);
   const [clearingPayments, setClearingPayments] = useState(false);
 
   const [preview, setPreview] = useState({
@@ -359,6 +428,36 @@ export function FeesManagementView({ globalSearch = '' }) {
       fee_note: student.fee_note || '',
       clear_payments: false,
     });
+  };
+
+  const openCreateGroupModal = () => {
+    setEditingGroup(null);
+    const preIds = [...selectedIds];
+    const auto10 = preIds.length >= 10;
+    setGroupForm({
+      name: '',
+      batch_id: batchFilter || '',
+      tier_label: auto10 ? '10+ Students Group' : '5+ Students Group',
+      original_fee: '5000',
+      offer_fee: auto10 ? '1500' : '2000',
+      notes: '',
+    });
+    setGroupMemberIds(preIds);
+    setGroupModalOpen(true);
+  };
+
+  const openEditGroupModal = (g) => {
+    setEditingGroup(g);
+    setGroupForm({
+      name: g.name || '',
+      batch_id: g.batch_id ? String(g.batch_id) : '',
+      tier_label: g.tier_label || '5+ Students Group',
+      original_fee: String(g.original_fee || 5000),
+      offer_fee: String(g.offer_fee || 2000),
+      notes: g.notes || '',
+    });
+    setGroupMemberIds((g.members || []).map((m) => m.id));
+    setGroupModalOpen(true);
   };
 
   const openRecordPayment = (student) => {
@@ -437,10 +536,51 @@ export function FeesManagementView({ globalSearch = '' }) {
     }
   };
 
+  const handleSaveGroup = async (e) => {
+    e.preventDefault();
+    if (!groupMemberIds.length) {
+      return toast.error('Please select at least 1 student for this fee group');
+    }
+    setSavingGroup(true);
+    try {
+      const payload = {
+        ...groupForm,
+        batch_id: groupForm.batch_id || null,
+        original_fee: Number(groupForm.original_fee || 0),
+        offer_fee: Number(groupForm.offer_fee || 0),
+        student_ids: groupMemberIds,
+      };
+      if (editingGroup) {
+        const res = await api.put(`/fees/groups/${editingGroup.id}`, payload);
+        toast.success(res.data.message || 'Fee group updated');
+      } else {
+        const res = await api.post('/fees/groups', payload);
+        toast.success(res.data.message || 'Fee group created');
+      }
+      setGroupModalOpen(false);
+      setSelectedIds([]);
+      await loadFees();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to save fee group');
+    } finally {
+      setSavingGroup(false);
+    }
+  };
+
+  const handleDeleteGroup = async (g) => {
+    try {
+      const res = await api.delete(`/fees/groups/${g.id}`);
+      toast.success(res.data.message || 'Fee group removed');
+      await loadFees();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete fee group');
+    }
+  };
+
   const handleBulkSetFees = async (e) => {
     e.preventDefault();
     if (bulkFeeForm.scope === 'selected' && !selectedIds.length) {
-      return toast.error('Select at least 1 student from the list below or switch Apply To');
+      return toast.error('Select at least 1 student or choose Specific Internship / All Students');
     }
     setSavingBulkFee(true);
     try {
@@ -466,7 +606,7 @@ export function FeesManagementView({ globalSearch = '' }) {
   const handleBulkRecordPayment = async (e) => {
     e.preventDefault();
     if (bulkPayForm.scope === 'selected' && !selectedIds.length) {
-      return toast.error('Select at least 1 student from the list below or switch Apply To');
+      return toast.error('Select at least 1 student or choose Specific Internship / All Students');
     }
     setSavingBulkPay(true);
     try {
@@ -512,24 +652,22 @@ export function FeesManagementView({ globalSearch = '' }) {
     try {
       const res = await api.delete(`/fees/payments/${p.id}`);
       toast.success(res.data.message || 'Payment removed');
-      setSelectedReceiptIds((prev) => prev.filter((id) => id !== p.id));
       await loadFees();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to delete payment');
     }
   };
 
-  const handleConfirmClearPayments = async () => {
-    if (!clearConfirm) return;
+  const handleConfirmClearStudentPayments = async () => {
+    if (!clearStudentConfirm) return;
     setClearingPayments(true);
     try {
-      const res = await api.post('/fees/clear-payments', clearConfirm.payload);
-      toast.success(res.data.message || 'Payment history cleared');
-      setClearConfirm(null);
-      setSelectedReceiptIds([]);
+      const res = await api.post('/fees/clear-payments', { student_id: clearStudentConfirm.id });
+      toast.success(res.data.message || 'Student payment history cleared');
+      setClearStudentConfirm(null);
       await loadFees();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to clear payment history');
+      toast.error(err.response?.data?.error || 'Failed to clear student payments');
     } finally {
       setClearingPayments(false);
     }
@@ -543,31 +681,22 @@ export function FeesManagementView({ globalSearch = '' }) {
         const stuBatch = String(s.batch_id || s.requested_batch_id || '');
         if (stuBatch !== String(batchFilter)) return false;
       }
+      if (groupFilter === 'INGROUP' && !s.fee_group_id) return false;
+      else if (groupFilter === 'NOGROUP' && s.fee_group_id) return false;
+      else if (groupFilter && !['INGROUP', 'NOGROUP'].includes(groupFilter)) {
+        if (String(s.fee_group_id || '') !== String(groupFilter)) return false;
+      }
       if (statusFilter && s.fee_status !== statusFilter) return false;
       if (effectiveSearch) {
-        const hay = [s.name, s.email, s.mobile, s.college, s.batch_name, s.domain_name]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(effectiveSearch)) return false;
-      }
-      return true;
-    });
-  }, [data.students, batchFilter, statusFilter, effectiveSearch]);
-
-  const filteredPayments = useMemo(() => {
-    return (data.payments || []).filter((p) => {
-      if (batchFilter && String(p.batch_id || '') !== String(batchFilter)) return false;
-      if (modeFilter && p.payment_mode !== modeFilter) return false;
-      if (effectiveSearch) {
         const hay = [
-          p.receipt_no,
-          p.student_name,
-          p.student_email,
-          p.student_mobile,
-          p.installment_label,
-          p.transaction_ref,
-          p.batch_name,
+          s.name,
+          s.email,
+          s.mobile,
+          s.college,
+          s.batch_name,
+          s.domain_name,
+          s.fee_group_name,
+          s.fee_group_tier,
         ]
           .filter(Boolean)
           .join(' ')
@@ -576,15 +705,32 @@ export function FeesManagementView({ globalSearch = '' }) {
       }
       return true;
     });
-  }, [data.payments, batchFilter, modeFilter, effectiveSearch]);
+  }, [data.students, batchFilter, groupFilter, statusFilter, effectiveSearch]);
+
+  const filteredGroups = useMemo(() => {
+    return (data.feeGroups || []).filter((g) => {
+      if (batchFilter && String(g.batch_id || '') !== String(batchFilter)) return false;
+      if (effectiveSearch) {
+        const hay = [
+          g.name,
+          g.tier_label,
+          g.batch_name,
+          ...(g.members || []).map((m) => `${m.name} ${m.mobile}`),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(effectiveSearch)) return false;
+      }
+      return true;
+    });
+  }, [data.feeGroups, batchFilter, effectiveSearch]);
 
   const stuPag = usePagination(filteredStudents, 10);
-  const payPag = usePagination(filteredPayments, 10);
 
   useEffect(() => {
     stuPag.setPage(1);
-    payPag.setPage(1);
-  }, [effectiveSearch, batchFilter, statusFilter, modeFilter]);
+  }, [effectiveSearch, batchFilter, groupFilter, statusFilter]);
 
   const historyStudent = useMemo(
     () => (data.students || []).find((s) => Number(s.id) === Number(historyStudentId)) || null,
@@ -599,16 +745,6 @@ export function FeesManagementView({ globalSearch = '' }) {
     const ids = filteredStudents.map((s) => s.id);
     const allChosen = ids.length > 0 && ids.every((id) => selectedIds.includes(id));
     setSelectedIds(allChosen ? [] : ids);
-  };
-
-  const toggleReceiptSelect = (id) => {
-    setSelectedReceiptIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
-  const selectAllReceipts = () => {
-    const ids = filteredPayments.map((p) => p.id);
-    const allChosen = ids.length > 0 && ids.every((id) => selectedReceiptIds.includes(id));
-    setSelectedReceiptIds(allChosen ? [] : ids);
   };
 
   if (loading) return <LoadingSpinner label="Loading fees & receipts..." />;
@@ -641,10 +777,10 @@ export function FeesManagementView({ globalSearch = '' }) {
           tone="amber"
         />
         <PastelMetricTile
-          icon={Gift}
-          label="Paid & Free Students"
-          value={`${m.paidStudentsCount || 0} / ${m.freeStudentsCount || 0}`}
-          sublabel="Paid / 100% Free Exempt"
+          icon={Layers}
+          label="Fee Groups & Offers"
+          value={`${m.feeGroupsCount || 0} Groups`}
+          sublabel={`${m.groupedStudentsCount || 0} Grouped Students`}
           tone="cyan"
         />
       </div>
@@ -657,7 +793,7 @@ export function FeesManagementView({ globalSearch = '' }) {
             Internship Fee Structures (Program Fee &amp; Offer Price)
           </h3>
           <p className="text-xs text-[#475D7D]">
-            Set default MRP &amp; Offer Fee per internship (e.g. ₹5,000 → ₹2,999). Customize Groups (e.g. 5 students @ ₹2,000), ₹500-only, or Free students individually/in bulk below.
+            Set default MRP &amp; Offer Fee per internship. Use <strong>Fee Groups (5+ / 10+)</strong> to organize student groups and track who belongs to each group offer.
           </p>
         </div>
 
@@ -710,13 +846,13 @@ export function FeesManagementView({ globalSearch = '' }) {
         )}
       </div>
 
-      {/* Main Ledger & Receipts Card */}
+      {/* Main Card: Student Fee Ledger & Fee Groups */}
       <div className="kairo-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-600/10 pb-3">
           <div className="flex flex-wrap items-center gap-2">
             {[
               { key: 'students', label: `Student Fee Ledger (${filteredStudents.length})`, icon: IndianRupee },
-              { key: 'receipts', label: `Payment History & Receipts (${filteredPayments.length})`, icon: Receipt },
+              { key: 'groups', label: `Fee Groups: 5+ / 10+ (${filteredGroups.length})`, icon: Users },
             ].map((t) => {
               const Icon = t.icon;
               const active = activeTab === t.key;
@@ -742,6 +878,13 @@ export function FeesManagementView({ globalSearch = '' }) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={openCreateGroupModal}
+              className="kairo-btn-secondary text-xs py-2 px-3"
+            >
+              <Users className="w-3.5 h-3.5 text-[#0062E6]" /> Create Group (5+ / 10+)
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setBulkFeeForm((p) => ({
                   ...p,
@@ -752,7 +895,7 @@ export function FeesManagementView({ globalSearch = '' }) {
               }}
               className="kairo-btn-secondary text-xs py-2 px-3"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#0062E6]" /> Bulk Set Fee / Group Offer
+              <Sparkles className="w-3.5 h-3.5 text-[#0062E6]" /> Bulk Set Fee
             </button>
             <button
               type="button"
@@ -771,7 +914,7 @@ export function FeesManagementView({ globalSearch = '' }) {
           </div>
         </div>
 
-        {/* Search & Filters */}
+        {/* Filters */}
         <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
           <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -779,8 +922,8 @@ export function FeesManagementView({ globalSearch = '' }) {
               type="text"
               placeholder={
                 activeTab === 'students'
-                  ? 'Search name, mobile, email...'
-                  : 'Search receipt no., student, UTR...'
+                  ? 'Search name, mobile, group...'
+                  : 'Search group name or member...'
               }
               className="kairo-input pl-9 pr-8 w-full"
               value={searchText}
@@ -809,34 +952,40 @@ export function FeesManagementView({ globalSearch = '' }) {
             />
           </div>
 
-          {activeTab === 'students' ? (
-            <div className="w-full sm:w-44">
-              <CustomSelect
-                compact
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={[
-                  { value: '', label: 'All Fee Statuses' },
-                  { value: 'Free', label: 'Free / Exempt' },
-                  { value: 'Paid', label: 'Paid' },
-                  { value: 'Partial', label: 'Partial / Advance' },
-                  { value: 'Unpaid', label: 'Unpaid' },
-                  { value: 'Not Set', label: 'Fee Not Set' },
-                ]}
-              />
-            </div>
-          ) : (
-            <div className="w-full sm:w-44">
-              <CustomSelect
-                compact
-                value={modeFilter}
-                onChange={setModeFilter}
-                options={[
-                  { value: '', label: 'All Modes' },
-                  ...PAYMENT_MODES.map((pm) => ({ value: pm, label: pm })),
-                ]}
-              />
-            </div>
+          {activeTab === 'students' && (
+            <>
+              <div className="w-full sm:w-52">
+                <CustomSelect
+                  compact
+                  value={groupFilter}
+                  onChange={setGroupFilter}
+                  options={[
+                    { value: '', label: 'All Groups / Individual' },
+                    { value: 'INGROUP', label: 'Only Group Offer Students' },
+                    { value: 'NOGROUP', label: 'Only Non-Group Students' },
+                    ...(data.feeGroups || []).map((g) => ({
+                      value: String(g.id),
+                      label: `${g.name} (${g.tier_label})`,
+                    })),
+                  ]}
+                />
+              </div>
+              <div className="w-full sm:w-44">
+                <CustomSelect
+                  compact
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={[
+                    { value: '', label: 'All Fee Statuses' },
+                    { value: 'Free', label: 'Free / Exempt' },
+                    { value: 'Paid', label: 'Paid' },
+                    { value: 'Partial', label: 'Partial / Advance' },
+                    { value: 'Unpaid', label: 'Unpaid' },
+                    { value: 'Not Set', label: 'Fee Not Set' },
+                  ]}
+                />
+              </div>
+            </>
           )}
 
           {activeTab === 'students' && selectedIds.length > 0 && (
@@ -851,47 +1000,9 @@ export function FeesManagementView({ globalSearch = '' }) {
               </button>
             </span>
           )}
-
-          {activeTab === 'receipts' && filteredPayments.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 ml-auto">
-              {selectedReceiptIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setClearConfirm({
-                      title: `Clear ${selectedReceiptIds.length} Selected Receipt(s)?`,
-                      description:
-                        'Selected payment receipts will be removed from payment history and student remaining balances will recalculate automatically.',
-                      payload: { payment_ids: selectedReceiptIds },
-                    })
-                  }
-                  className="px-3 py-2 rounded-xl bg-red-50 text-red-600 border border-red-200 text-xs font-bold hover:bg-red-100 inline-flex items-center gap-1.5"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Clear Selected ({selectedReceiptIds.length})
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  setClearConfirm({
-                    title: batchFilter
-                      ? 'Clear Internship Payment History?'
-                      : 'Clear All Payment History?',
-                    description: batchFilter
-                      ? 'All recorded receipts for this internship will be removed and balances will reset.'
-                      : 'All recorded payment receipts across all students will be cleared and balances will recalculate.',
-                    payload: batchFilter ? { batch_id: batchFilter } : { all: true },
-                  })
-                }
-                className="px-3 py-2 rounded-xl bg-white text-red-600 border border-red-200 text-xs font-bold hover:bg-red-50 inline-flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Clear {batchFilter ? 'Internship' : 'All'} History
-              </button>
-            </div>
-          )}
         </div>
 
-        {/* Tab 1: Student Fee Ledger */}
+        {/* Tab 1: Student Fee Ledger (Click any student to open THAT student's payment history & receipts) */}
         {activeTab === 'students' && (
           <>
             <div className="overflow-x-auto">
@@ -910,7 +1021,7 @@ export function FeesManagementView({ globalSearch = '' }) {
                       />
                     </th>
                     <th className="py-3 pr-3 w-8">#</th>
-                    <th className="py-3 pr-4">Student</th>
+                    <th className="py-3 pr-4">Student &amp; Group</th>
                     <th className="py-3 pr-4">Internship / Domain</th>
                     <th className="py-3 pr-4">Program / Offer Fee</th>
                     <th className="py-3 pr-4">Paid</th>
@@ -945,7 +1056,22 @@ export function FeesManagementView({ globalSearch = '' }) {
                           {(stuPag.page - 1) * stuPag.pageSize + idx + 1}
                         </td>
                         <td className="py-3 pr-4">
-                          <p className="font-bold text-[#0062E6] hover:underline">{s.name}</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-bold text-[#0062E6] hover:underline">{s.name}</p>
+                            {s.fee_group_name && (
+                              <span
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setGroupFilter(String(s.fee_group_id));
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold hover:bg-indigo-100"
+                                title={`Filter by group: ${s.fee_group_name} (${s.fee_group_tier})`}
+                              >
+                                <Users className="w-2.5 h-2.5" />
+                                {s.fee_group_name}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-[#475D7D]">
                             {s.mobile} • {s.email}
                           </p>
@@ -985,6 +1111,8 @@ export function FeesManagementView({ globalSearch = '' }) {
                           <p className="text-[10px] text-[#475D7D]">
                             {s.is_free
                               ? s.fee_note || 'Fee Exempt / Free'
+                              : s.fee_group_tier
+                              ? s.fee_group_tier
                               : s.is_custom_fee
                               ? s.fee_note || 'Custom Fee'
                               : 'Internship Default'}
@@ -1024,7 +1152,7 @@ export function FeesManagementView({ globalSearch = '' }) {
                               type="button"
                               onClick={() => setHistoryStudentId(s.id)}
                               className="p-1.5 rounded-lg bg-[#EFF6FF] text-[#0062E6] hover:bg-[#DBEAFE]"
-                              title="Installments & Receipts"
+                              title="View Student Payment History & Receipts"
                             >
                               <Receipt className="w-4 h-4" />
                             </button>
@@ -1062,125 +1190,132 @@ export function FeesManagementView({ globalSearch = '' }) {
           </>
         )}
 
-        {/* Tab 2: Payment History & Receipts */}
-        {activeTab === 'receipts' && (
+        {/* Tab 2: Fee Groups (Who is in which 5+ / 10+ Group Offer) */}
+        {activeTab === 'groups' && (
           <>
-            {filteredPayments.length === 0 ? (
-              <EmptyState icon={Receipt} title="No fee receipts match your filters" />
+            {filteredGroups.length === 0 ? (
+              <EmptyState
+                icon={Users}
+                title="No Fee Groups created yet"
+                description="Group students joining together (5+ or 10+ friends) so you can track who belongs to each group and apply group offer fees."
+                action={
+                  <button type="button" onClick={openCreateGroupModal} className="kairo-btn-primary text-xs">
+                    <Plus className="w-4 h-4" /> Create First Fee Group
+                  </button>
+                }
+              />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
-                      <th className="py-3 pr-2 w-8">
-                        <input
-                          type="checkbox"
-                          checked={
-                            filteredPayments.length > 0 &&
-                            filteredPayments.every((p) => selectedReceiptIds.includes(p.id))
-                          }
-                          onChange={selectAllReceipts}
-                          aria-label="Select all visible receipts"
-                        />
-                      </th>
-                      <th className="py-3 pr-3 w-8">#</th>
-                      <th className="py-3 pr-4">Receipt No.</th>
-                      <th className="py-3 pr-4">Paid Date</th>
-                      <th className="py-3 pr-4">Student</th>
-                      <th className="py-3 pr-4">Installment &amp; Mode</th>
-                      <th className="py-3 pr-4">Amount</th>
-                      <th className="py-3">Receipt PDF &amp; Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {payPag.pagedItems.map((p, idx) => (
-                      <tr key={p.id} className="hover:bg-[#F4F8FD]">
-                        <td className="py-3 pr-2">
-                          <input
-                            type="checkbox"
-                            checked={selectedReceiptIds.includes(p.id)}
-                            onChange={() => toggleReceiptSelect(p.id)}
-                            aria-label={`Select receipt ${p.receipt_no}`}
-                          />
-                        </td>
-                        <td className="py-3 pr-3 font-bold text-[#475D7D]">
-                          {(payPag.page - 1) * payPag.pageSize + idx + 1}
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-xs font-bold text-[#0062E6]">
-                          {p.receipt_no}
-                        </td>
-                        <td className="py-3 pr-4 text-xs font-semibold text-[#07152E]">
-                          {p.payment_date}
-                        </td>
-                        <td className="py-3 pr-4 text-xs">
-                          <p className="font-bold text-[#07152E]">{p.student_name}</p>
-                          <p className="text-[#475D7D]">
-                            {p.batch_name} • {p.student_mobile}
-                          </p>
-                        </td>
-                        <td className="py-3 pr-4 text-xs">
-                          <p className="font-semibold text-[#07152E]">{p.installment_label}</p>
-                          <p className="text-[#475D7D]">
-                            {p.payment_mode}
-                            {p.transaction_ref ? ` • Ref: ${p.transaction_ref}` : ''}
-                          </p>
-                        </td>
-                        <td className="py-3 pr-4 font-extrabold text-emerald-600 text-xs">
-                          {fmtMoney(p.amount)}
-                        </td>
-                        <td className="py-3">
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openPdfPreview({
-                                  title: `Fee Receipt — ${p.receipt_no}`,
-                                  subtitle: `${p.student_name} • ${p.installment_label} (${p.payment_date})`,
-                                  endpoint: `/fees/payments/${p.id}/receipt`,
-                                  filename: `${p.student_name.replace(/\s+/g, '_')}_${p.receipt_no.replace(/[^\w-]+/g, '_')}.pdf`,
-                                })
-                              }
-                              className="p-1.5 rounded-lg bg-[#EFF6FF] text-[#0062E6] hover:bg-[#DBEAFE]"
-                              title="Preview Receipt PDF"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                downloadFile(
-                                  `/fees/payments/${p.id}/receipt?format=pdf`,
-                                  `${p.student_name.replace(/\s+/g, '_')}_${p.receipt_no.replace(/[^\w-]+/g, '_')}.pdf`
-                                )
-                              }
-                              className="px-2.5 py-1.5 rounded-lg bg-[#0062E6] text-white text-xs font-bold hover:bg-[#0052C2] inline-flex items-center gap-1"
-                            >
-                              <Download className="w-3.5 h-3.5" /> PDF
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePayment(p)}
-                              className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
-                              title="Remove Payment Entry"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+              <div className="grid md:grid-cols-2 gap-4">
+                {filteredGroups.map((g) => (
+                  <div
+                    key={g.id}
+                    className="p-4 sm:p-5 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="font-display font-bold text-base text-[#07152E]">
+                              {g.name}
+                            </h4>
+                            <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                              {g.tier_label}
+                            </span>
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                          <p className="text-xs text-[#475D7D] mt-0.5">
+                            {g.batch_name || 'Mixed / Any Internship'} •{' '}
+                            <strong className="text-[#07152E]">{g.member_count} Members</strong>
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          {g.original_fee > g.offer_fee && (
+                            <span className="text-xs line-through text-slate-400 mr-1.5">
+                              {fmtMoney(g.original_fee)}
+                            </span>
+                          )}
+                          <span className="text-base font-extrabold text-[#0062E6]">
+                            {fmtMoney(g.offer_fee)}
+                          </span>
+                          <p className="text-[10px] text-[#475D7D]">per student</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-white border border-blue-600/10 text-xs">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-[#475D7D]">Group Total</p>
+                          <p className="font-extrabold text-[#07152E]">{fmtMoney(g.total_payable)}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-[#475D7D]">Collected</p>
+                          <p className="font-extrabold text-emerald-600">{fmtMoney(g.total_paid)}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-[#475D7D]">Remaining</p>
+                          <p className="font-extrabold text-red-600">{fmtMoney(g.total_remaining)}</p>
+                        </div>
+                      </div>
+
+                      {/* Member List (Click any member to open their Fee Ledger & Receipts) */}
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#475D7D] mb-1.5">
+                          Group Members (Click to open payments &amp; receipts)
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(g.members || []).map((mem) => (
+                            <button
+                              key={mem.id}
+                              type="button"
+                              onClick={() => setHistoryStudentId(mem.id)}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-blue-600/15 hover:border-[#0062E6] text-xs flex items-center gap-1.5 transition-colors"
+                            >
+                              <span className="font-bold text-[#07152E]">{mem.name}</span>
+                              <span
+                                className={`text-[10px] font-bold ${
+                                  mem.remaining_amount <= 0 ? 'text-emerald-600' : 'text-amber-600'
+                                }`}
+                              >
+                                ({fmtMoney(mem.paid_amount)}/{fmtMoney(mem.total_fee)})
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-blue-600/10">
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedIds((g.members || []).map((x) => x.id));
+                            setBulkPayForm((p) => ({ ...p, scope: 'selected' }));
+                            setBulkPayOpen(true);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#0062E6] text-white text-xs font-bold hover:bg-[#0052C2] inline-flex items-center gap-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Bulk Pay Group
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditGroupModal(g)}
+                          className="kairo-btn-secondary text-xs py-1.5 px-3"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-[#0062E6]" /> Edit Group &amp; Members
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteGroup(g)}
+                        className="p-1.5 rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
+                        title="Dissolve Fee Group"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
-            <Pagination
-              page={payPag.page}
-              totalPages={payPag.totalPages}
-              totalItems={payPag.totalItems}
-              pageSize={payPag.pageSize}
-              onPageChange={payPag.setPage}
-              onPageSizeChange={payPag.setPageSize}
-            />
           </>
         )}
       </div>
@@ -1233,12 +1368,149 @@ export function FeesManagementView({ globalSearch = '' }) {
         </form>
       </Modal>
 
-      {/* Modal 2: Bulk Set Fees (With Direct Student Picker & Group Offer Tiers) */}
+      {/* Modal 2: Create / Edit Fee Group (5+ / 10+ Students Offer Groups) */}
+      <Modal
+        open={groupModalOpen}
+        onClose={() => setGroupModalOpen(false)}
+        title={editingGroup ? `Edit Fee Group: ${editingGroup.name}` : 'Create Student Fee Group (5+ / 10+ Offer)'}
+        subtitle="Track who belongs together in a group and automatically apply 5+ or 10+ group discount rates"
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleSaveGroup} className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="kairo-label">Group Name / Identifier *</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. COEP Friends Group A"
+                className="kairo-input"
+                value={groupForm.name}
+                onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">Internship Filter (Optional)</label>
+              <select
+                className="kairo-input"
+                value={groupForm.batch_id}
+                onChange={(e) => setGroupForm({ ...groupForm, batch_id: e.target.value })}
+              >
+                <option value="">All / Mixed Internships</option>
+                {(data.batches || []).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="kairo-label mb-0">Group Tier Presets</p>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                  groupMemberIds.length >= 10
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : groupMemberIds.length >= 5
+                    ? 'bg-blue-50 text-[#0062E6] border border-blue-200'
+                    : 'bg-slate-100 text-[#475D7D]'
+                }`}
+              >
+                {groupMemberIds.length} Selected{' '}
+                {groupMemberIds.length >= 10
+                  ? '→ Eligible for 10+ Group Tier'
+                  : groupMemberIds.length >= 5
+                  ? '→ Eligible for 5+ Group Tier'
+                  : ''}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {GROUP_TIER_PRESETS.map((preset) => (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() =>
+                    setGroupForm((p) => ({
+                      ...p,
+                      tier_label: preset.tier_label,
+                      original_fee: preset.mrp,
+                      offer_fee: preset.pay,
+                    }))
+                  }
+                  className="px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#0062E6] border border-blue-200 text-xs font-bold transition-colors"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div>
+              <label className="kairo-label">Group Tier Label *</label>
+              <input
+                type="text"
+                required
+                className="kairo-input"
+                placeholder="e.g. 5+ Students Group"
+                value={groupForm.tier_label}
+                onChange={(e) => setGroupForm({ ...groupForm, tier_label: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">Program MRP (₹)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                className="kairo-input"
+                value={groupForm.original_fee}
+                onChange={(e) => setGroupForm({ ...groupForm, original_fee: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="kairo-label">Group Offer Fee (₹) *</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                required
+                className="kairo-input"
+                value={groupForm.offer_fee}
+                onChange={(e) => setGroupForm({ ...groupForm, offer_fee: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <DiscountBadge originalFee={groupForm.original_fee} payableFee={groupForm.offer_fee} />
+
+          <ModalStudentPicker
+            students={data.students || []}
+            batches={data.batches || []}
+            selectedIds={groupMemberIds}
+            setSelectedIds={setGroupMemberIds}
+            initialBatchId={groupForm.batch_id}
+          />
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setGroupModalOpen(false)} className="kairo-btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" disabled={savingGroup} className="kairo-btn-primary">
+              {savingGroup ? 'Saving...' : editingGroup ? 'Update Fee Group' : 'Create Fee Group'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal 3: Bulk Set Fees (Internship-Filtered Picker & Tiers) */}
       <Modal
         open={bulkFeeOpen}
         onClose={() => setBulkFeeOpen(false)}
-        title="Bulk Set Fee / Group Offer Structure"
-        subtitle="Quickly apply Offer Fee (₹2,999), Group of 5+ (₹2,000), ₹500 Only, or Free to chosen students"
+        title="Bulk Set Fee Structure"
+        subtitle="Filter students by Internship or pick individually to apply MRP / Offer / ₹500 Only / Free"
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleBulkSetFees} className="space-y-4">
@@ -1251,7 +1523,7 @@ export function FeesManagementView({ globalSearch = '' }) {
                 onChange={(e) => setBulkFeeForm({ ...bulkFeeForm, scope: e.target.value })}
               >
                 <option value="selected">Pick Specific Students ({selectedIds.length} Selected)</option>
-                <option value="batch">Specific Internship</option>
+                <option value="batch">Entire Internship</option>
                 <option value="all">All Students</option>
               </select>
             </div>
@@ -1276,14 +1548,15 @@ export function FeesManagementView({ globalSearch = '' }) {
           {bulkFeeForm.scope === 'selected' && (
             <ModalStudentPicker
               students={data.students || []}
+              batches={data.batches || []}
               selectedIds={selectedIds}
               setSelectedIds={setSelectedIds}
+              initialBatchId={batchFilter}
             />
           )}
 
-          {/* 1-Tap Fee Plan & Group Discount Presets */}
           <div className="space-y-1.5">
-            <p className="kairo-label mb-0">Quick Fee Plans &amp; Group Offers</p>
+            <p className="kairo-label mb-0">Quick Fee Plans</p>
             <div className="flex flex-wrap gap-1.5">
               {FEE_PLAN_PRESETS.map((preset) => (
                 <button
@@ -1329,7 +1602,7 @@ export function FeesManagementView({ globalSearch = '' }) {
                 />
               </div>
               <div>
-                <label className="kairo-label">Payable / Group Offer Fee (₹) *</label>
+                <label className="kairo-label">Offer / Payable Fee (₹) *</label>
                 <input
                   type="number"
                   min="0"
@@ -1350,11 +1623,11 @@ export function FeesManagementView({ globalSearch = '' }) {
 
           <div className="grid sm:grid-cols-2 gap-3 items-center">
             <div>
-              <label className="kairo-label">Offer / Group Plan Tag</label>
+              <label className="kairo-label">Plan Tag (Optional)</label>
               <input
                 type="text"
                 className="kairo-input"
-                placeholder="e.g. Group Offer (5 Students)"
+                placeholder="e.g. Offer Fee, ₹500 Fee Plan"
                 value={bulkFeeForm.fee_note}
                 onChange={(e) => setBulkFeeForm({ ...bulkFeeForm, fee_note: e.target.value })}
               />
@@ -1382,12 +1655,12 @@ export function FeesManagementView({ globalSearch = '' }) {
         </form>
       </Modal>
 
-      {/* Modal 3: Bulk Record Advance / Token (With Direct Student Picker) */}
+      {/* Modal 4: Bulk Record Advance / Token (Internship-Filtered Picker) */}
       <Modal
         open={bulkPayOpen}
         onClose={() => setBulkPayOpen(false)}
         title="Bulk Record Advance / Token Payment"
-        subtitle="Select students directly (or an entire batch/all) to record ₹500 or any installment"
+        subtitle="Filter by Internship or pick students to record ₹500 or any installment"
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleBulkRecordPayment} className="space-y-4">
@@ -1400,7 +1673,7 @@ export function FeesManagementView({ globalSearch = '' }) {
                 onChange={(e) => setBulkPayForm({ ...bulkPayForm, scope: e.target.value })}
               >
                 <option value="selected">Pick Specific Students ({selectedIds.length} Selected)</option>
-                <option value="batch">Specific Internship</option>
+                <option value="batch">Entire Internship</option>
                 <option value="all">All Eligible Students</option>
               </select>
             </div>
@@ -1425,8 +1698,10 @@ export function FeesManagementView({ globalSearch = '' }) {
           {bulkPayForm.scope === 'selected' && (
             <ModalStudentPicker
               students={data.students || []}
+              batches={data.batches || []}
               selectedIds={selectedIds}
               setSelectedIds={setSelectedIds}
+              initialBatchId={batchFilter}
             />
           )}
 
@@ -1511,11 +1786,11 @@ export function FeesManagementView({ globalSearch = '' }) {
         </form>
       </Modal>
 
-      {/* Modal 4 (Base Layer z-50): Student Installments Timeline & Receipts */}
+      {/* Modal 5 (Base Layer z-50): Individual Student Payment History & Receipts */}
       <Modal
         open={Boolean(historyStudent)}
         onClose={() => setHistoryStudentId(null)}
-        title={`Fee Ledger & Receipts: ${historyStudent?.name || ''}`}
+        title={`Fee Ledger & Payment History: ${historyStudent?.name || ''}`}
         subtitle={
           historyStudent
             ? `${historyStudent.batch_name} • ${historyStudent.email} • ${historyStudent.mobile}`
@@ -1525,6 +1800,27 @@ export function FeesManagementView({ globalSearch = '' }) {
       >
         {historyStudent && (
           <div className="space-y-5">
+            {historyStudent.fee_group_name && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-800 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold flex items-center gap-1.5">
+                  <Users className="w-4 h-4" />
+                  Fee Group: {historyStudent.fee_group_name} ({historyStudent.fee_group_tier})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const g = (data.feeGroups || []).find(
+                      (x) => Number(x.id) === Number(historyStudent.fee_group_id)
+                    );
+                    if (g) openEditGroupModal(g);
+                  }}
+                  className="text-xs font-extrabold underline hover:text-indigo-950"
+                >
+                  View / Edit Group Members
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 text-xs">
               <div>
                 <p className="text-[10px] font-bold uppercase text-[#475D7D]">Payable Fee</p>
@@ -1589,16 +1885,10 @@ export function FeesManagementView({ globalSearch = '' }) {
                 {(historyStudent.payments || []).length > 0 && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setClearConfirm({
-                        title: `Clear Payment History for ${historyStudent.name}?`,
-                        description: `All ${historyStudent.payments.length} payment receipt(s) for ${historyStudent.name} will be removed and remaining balance will recalculate.`,
-                        payload: { student_id: historyStudent.id },
-                      })
-                    }
+                    onClick={() => setClearStudentConfirm(historyStudent)}
                     className="px-3 py-2 rounded-xl bg-red-50 text-red-600 border border-red-200 text-xs font-bold hover:bg-red-100 inline-flex items-center gap-1"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Clear History
+                    <Trash2 className="w-3.5 h-3.5" /> Clear Student Payments
                   </button>
                 )}
                 <button
@@ -1620,7 +1910,7 @@ export function FeesManagementView({ globalSearch = '' }) {
 
             <div className="space-y-2.5">
               <h4 className="text-xs font-display font-bold uppercase tracking-wider text-[#475D7D]">
-                Installment Payment History ({(historyStudent.payments || []).length})
+                Payment History ({(historyStudent.payments || []).length})
               </h4>
 
               {(historyStudent.payments || []).length === 0 ? (
@@ -1706,7 +1996,7 @@ export function FeesManagementView({ globalSearch = '' }) {
         )}
       </Modal>
 
-      {/* Modal 5 (Stacked Above Ledger z-[60]): Individual Student Fee / Free Exempt */}
+      {/* Modal 6 (Stacked z-[60]): Individual Student Fee / Free Exempt */}
       <Modal
         open={Boolean(studentFeeModal)}
         onClose={() => setStudentFeeModal(null)}
@@ -1718,7 +2008,6 @@ export function FeesManagementView({ globalSearch = '' }) {
         zIndexClass="z-[60]"
       >
         <form onSubmit={(e) => handleSaveStudentFee(e, false)} className="space-y-4">
-          {/* Quick Presets */}
           <div className="space-y-1.5">
             <p className="kairo-label mb-0">Quick Fee Presets</p>
             <div className="flex flex-wrap gap-1.5">
@@ -1818,10 +2107,10 @@ export function FeesManagementView({ globalSearch = '' }) {
           />
 
           <div>
-            <label className="kairo-label">Plan / Group Tag (Optional)</label>
+            <label className="kairo-label">Plan Tag (Optional)</label>
             <input
               type="text"
-              placeholder="e.g. ₹500 Only, Group of 5, Early Bird Offer"
+              placeholder="e.g. ₹500 Fee Plan, Early Bird Offer"
               className="kairo-input"
               value={studentFeeForm.fee_note}
               onChange={(e) => setStudentFeeForm({ ...studentFeeForm, fee_note: e.target.value })}
@@ -1853,7 +2142,7 @@ export function FeesManagementView({ globalSearch = '' }) {
         </form>
       </Modal>
 
-      {/* Modal 6 (Stacked Above Ledger z-[60]): Single Record Payment */}
+      {/* Modal 7 (Stacked z-[60]): Single Record Payment */}
       <Modal
         open={Boolean(payModalStudent)}
         onClose={() => setPayModalStudent(null)}
@@ -2016,24 +2305,27 @@ export function FeesManagementView({ globalSearch = '' }) {
         )}
       </Modal>
 
-      {/* Modal 7 (z-[70]): Confirm Clear Payment History */}
+      {/* Modal 8 (Stacked z-[70]): Confirm Clear Single Student Payments */}
       <Modal
-        open={Boolean(clearConfirm)}
-        onClose={() => setClearConfirm(null)}
-        title={clearConfirm?.title || 'Clear Payment History'}
+        open={Boolean(clearStudentConfirm)}
+        onClose={() => setClearStudentConfirm(null)}
+        title={`Clear Payment History: ${clearStudentConfirm?.name || ''}`}
         maxWidth="max-w-md"
         zIndexClass="z-[70]"
       >
-        {clearConfirm && (
+        {clearStudentConfirm && (
           <div className="space-y-4">
             <div className="flex items-start gap-3 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
-              <p className="leading-relaxed">{clearConfirm.description}</p>
+              <p className="leading-relaxed">
+                This will remove all <strong>{clearStudentConfirm.payments?.length || 0}</strong> recorded payment receipt(s) for{' '}
+                <strong>{clearStudentConfirm.name}</strong> only and reset their remaining balance. Other students will not be affected.
+              </p>
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setClearConfirm(null)}
+                onClick={() => setClearStudentConfirm(null)}
                 className="kairo-btn-secondary"
               >
                 Cancel
@@ -2041,10 +2333,10 @@ export function FeesManagementView({ globalSearch = '' }) {
               <button
                 type="button"
                 disabled={clearingPayments}
-                onClick={handleConfirmClearPayments}
+                onClick={handleConfirmClearStudentPayments}
                 className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold hover:bg-red-700 disabled:opacity-50"
               >
-                {clearingPayments ? 'Clearing...' : 'Confirm Clear'}
+                {clearingPayments ? 'Clearing...' : 'Clear Student Payments'}
               </button>
             </div>
           </div>
@@ -2141,6 +2433,8 @@ export function StudentFeesView() {
           sublabel={
             !s.is_free && s.original_fee > s.total_fee
               ? `MRP ${fmtMoney(s.original_fee)} • Save ${fmtMoney(s.discount_amount)}`
+              : s.fee_group_name
+              ? `${s.fee_group_name} (${s.fee_group_tier})`
               : s.fee_note || s.batch_name || 'Assigned Internship'
           }
           tone="blue"
@@ -2175,10 +2469,15 @@ export function StudentFeesView() {
               My Fee Installments &amp; Official Receipts
             </h2>
             <p className="text-xs text-[#475D7D]">
-              View your program fee, offer savings, paid steps, remaining balance, and download official KairoEdge PDF receipts
+              View your program fee, group/offer savings, paid steps, remaining balance, and download official KairoEdge PDF receipts
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {s.fee_group_name && (
+              <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                {s.fee_group_name} ({s.fee_group_tier})
+              </span>
+            )}
             <FeeStatusPill status={s.fee_status || 'Not Set'} />
             {payments.length > 0 && (
               <button

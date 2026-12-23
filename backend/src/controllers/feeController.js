@@ -61,11 +61,14 @@ function computeStudentFeeStats(row, payments = []) {
   return {
     is_free: isFree,
     fee_note: row.fee_note || null,
+    fee_group_id: row.fee_group_id || null,
+    fee_group_name: row.fee_group_name || null,
+    fee_group_tier: row.fee_group_tier || null,
     batch_original_fee: Number(batchOriginal.toFixed(2)),
     batch_default_fee: Number(batchPayable.toFixed(2)),
     custom_original_fee: hasCustomOriginal ? Number(Number(row.custom_original_fee).toFixed(2)) : null,
     custom_fee: hasCustomFee ? Number(Number(row.custom_fee).toFixed(2)) : null,
-    is_custom_fee: hasCustomFee || hasCustomOriginal || isFree,
+    is_custom_fee: hasCustomFee || hasCustomOriginal || isFree || Boolean(row.fee_group_id),
     original_fee: Number(originalFee.toFixed(2)),
     discount_amount: Number(discountAmount.toFixed(2)),
     total_fee: Number(payableFee.toFixed(2)),
@@ -82,13 +85,15 @@ async function fetchStudentWithFeeData(studentId) {
     `SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url,
             sp.college, sp.course, sp.year, sp.internship_type, sp.duration_label, sp.duration_months,
             sp.batch_id, sp.requested_batch_id, sp.domain_id, sp.preferred_domain_id,
-            sp.custom_original_fee, sp.custom_fee, sp.is_free, sp.fee_note,
+            sp.custom_original_fee, sp.custom_fee, sp.is_free, sp.fee_note, sp.fee_group_id,
+            fg.name AS fee_group_name, fg.tier_label AS fee_group_tier,
             COALESCE(d.name, pd.name, 'N/A') AS domain_name,
             COALESCE(b.name, rb.name, 'Unassigned') AS batch_name,
             COALESCE(b.original_fee, rb.original_fee, b.default_fee, rb.default_fee, 0) AS batch_original_fee,
             COALESCE(b.default_fee, rb.default_fee, 0) AS batch_default_fee
      FROM users u
      JOIN student_profiles sp ON sp.user_id = u.id
+     LEFT JOIN fee_groups fg ON fg.id = sp.fee_group_id AND fg.deleted_at IS NULL
      LEFT JOIN domains d ON d.id = sp.domain_id
      LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
      LEFT JOIN batches b ON b.id = sp.batch_id
@@ -117,7 +122,7 @@ async function getFeeSummary(req, res) {
       return res.status(403).json({ error: 'You do not have permission to manage fees & receipts' });
     }
 
-    const [batches, stuRows, payRows] = await Promise.all([
+    const [batches, stuRows, payRows, groupRows] = await Promise.all([
       query(
         `SELECT b.id, b.name, b.type, b.duration_label, b.duration_months, b.original_fee, b.default_fee, b.status,
                 (SELECT COUNT(*) FROM student_profiles sp JOIN users u ON u.id = sp.user_id WHERE sp.batch_id = b.id AND u.deleted_at IS NULL) AS student_count
@@ -129,13 +134,15 @@ async function getFeeSummary(req, res) {
         `SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url,
                 sp.college, sp.course, sp.year, sp.internship_type, sp.duration_label, sp.duration_months,
                 sp.batch_id, sp.requested_batch_id,
-                sp.custom_original_fee, sp.custom_fee, sp.is_free, sp.fee_note,
+                sp.custom_original_fee, sp.custom_fee, sp.is_free, sp.fee_note, sp.fee_group_id,
+                fg.name AS fee_group_name, fg.tier_label AS fee_group_tier,
                 COALESCE(d.name, pd.name, 'N/A') AS domain_name,
                 COALESCE(b.name, rb.name, 'Unassigned') AS batch_name,
                 COALESCE(b.original_fee, rb.original_fee, b.default_fee, rb.default_fee, 0) AS batch_original_fee,
                 COALESCE(b.default_fee, rb.default_fee, 0) AS batch_default_fee
          FROM users u
          JOIN student_profiles sp ON sp.user_id = u.id
+         LEFT JOIN fee_groups fg ON fg.id = sp.fee_group_id AND fg.deleted_at IS NULL
          LEFT JOIN domains d ON d.id = sp.domain_id
          LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
          LEFT JOIN batches b ON b.id = sp.batch_id
@@ -145,17 +152,19 @@ async function getFeeSummary(req, res) {
       ),
       query(
         `SELECT fp.*, DATE_FORMAT(fp.payment_date, '%Y-%m-%d') AS payment_date,
-                u.name AS student_name, u.email AS student_email, u.mobile AS student_mobile,
-                COALESCE(b.name, rb.name, 'Unassigned') AS batch_name,
                 rec.name AS recorded_by_name
          FROM fee_payments fp
          JOIN users u ON u.id = fp.student_id
-         JOIN student_profiles sp ON sp.user_id = u.id
-         LEFT JOIN batches b ON b.id = COALESCE(fp.batch_id, sp.batch_id)
-         LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
          LEFT JOIN users rec ON rec.id = fp.recorded_by
          WHERE fp.deleted_at IS NULL AND u.deleted_at IS NULL
          ORDER BY fp.payment_date DESC, fp.id DESC`
+      ),
+      query(
+        `SELECT fg.*, b.name AS batch_name
+         FROM fee_groups fg
+         LEFT JOIN batches b ON b.id = fg.batch_id
+         WHERE fg.deleted_at IS NULL
+         ORDER BY fg.created_at DESC`
       ),
     ]);
 
@@ -172,7 +181,9 @@ async function getFeeSummary(req, res) {
     let partialStudentsCount = 0;
     let unpaidStudentsCount = 0;
     let freeStudentsCount = 0;
+    let groupedStudentsCount = 0;
 
+    const membersByGroup = {};
     const students = stuRows.map((row) => {
       const stuPayments = payByStudent[row.id] || [];
       const stats = computeStudentFeeStats(row, stuPayments);
@@ -183,10 +194,38 @@ async function getFeeSummary(req, res) {
       else if (stats.fee_status === 'Paid') paidStudentsCount++;
       else if (stats.fee_status === 'Partial') partialStudentsCount++;
       else if (stats.fee_status === 'Unpaid') unpaidStudentsCount++;
+      if (stats.fee_group_id) {
+        groupedStudentsCount++;
+        if (!membersByGroup[stats.fee_group_id]) membersByGroup[stats.fee_group_id] = [];
+        membersByGroup[stats.fee_group_id].push({
+          id: row.id,
+          name: row.name,
+          mobile: row.mobile,
+          batch_name: row.batch_name,
+          total_fee: stats.total_fee,
+          paid_amount: stats.paid_amount,
+          remaining_amount: stats.remaining_amount,
+          fee_status: stats.fee_status,
+        });
+      }
       return {
         ...row,
         ...stats,
         payments: stuPayments,
+      };
+    });
+
+    const feeGroups = groupRows.map((g) => {
+      const members = membersByGroup[g.id] || [];
+      return {
+        ...g,
+        original_fee: Number(g.original_fee || 0),
+        offer_fee: Number(g.offer_fee || 0),
+        member_count: members.length,
+        total_payable: members.reduce((acc, m) => acc + Number(m.total_fee || 0), 0),
+        total_paid: members.reduce((acc, m) => acc + Number(m.paid_amount || 0), 0),
+        total_remaining: members.reduce((acc, m) => acc + Number(m.remaining_amount || 0), 0),
+        members,
       };
     });
 
@@ -199,11 +238,13 @@ async function getFeeSummary(req, res) {
         partialStudentsCount,
         unpaidStudentsCount,
         freeStudentsCount,
+        groupedStudentsCount,
+        feeGroupsCount: feeGroups.length,
         totalPaymentsCount: payRows.length,
       },
       batches,
       students,
-      payments: payRows,
+      feeGroups,
     });
   } catch (err) {
     console.error('getFeeSummary error:', err);
@@ -311,7 +352,10 @@ async function setStudentCustomFee(req, res) {
     if (!rows.length) return res.status(404).json({ error: 'Student not found' });
 
     await query(
-      'UPDATE student_profiles SET custom_original_fee = ?, custom_fee = ?, is_free = ?, fee_note = ? WHERE user_id = ?',
+      `UPDATE student_profiles
+       SET custom_original_fee = ?, custom_fee = ?, is_free = ?, fee_note = ?,
+           fee_group_id = ${isFree || isReset ? 'NULL' : 'fee_group_id'}
+       WHERE user_id = ?`,
       [origVal, feeVal, isFree ? 1 : 0, isReset ? null : feeNote, studentId]
     );
 
@@ -339,6 +383,232 @@ async function setStudentCustomFee(req, res) {
   } catch (err) {
     console.error('setStudentCustomFee error:', err);
     res.status(500).json({ error: 'Failed to update student fee' });
+  }
+}
+
+async function createFeeGroup(req, res) {
+  const conn = await getPool().getConnection();
+  try {
+    if (!(await hasFeeManageAccess(req.user))) {
+      return res.status(403).json({ error: 'You do not have permission to create fee groups' });
+    }
+    const {
+      name,
+      batch_id = null,
+      tier_label,
+      original_fee = 5000,
+      offer_fee = 2000,
+      notes = null,
+      student_ids = [],
+    } = req.body || {};
+
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ error: 'Group name is required' });
+    }
+    const memberIds = Array.isArray(student_ids) ? Array.from(new Set(student_ids.map(Number).filter(Boolean))) : [];
+    if (!memberIds.length) {
+      return res.status(400).json({ error: 'Please select at least 1 student for this group' });
+    }
+    const payNum = Number(offer_fee);
+    const origNum = Math.max(payNum, Number(original_fee || payNum));
+    if (Number.isNaN(payNum) || payNum < 0 || Number.isNaN(origNum) || origNum < 0) {
+      return res.status(400).json({ error: 'Valid non-negative group fee amounts are required' });
+    }
+
+    const cleanName = String(name).trim().slice(0, 150);
+    const cleanTier =
+      String(
+        tier_label ||
+          (memberIds.length >= 10
+            ? '10+ Students Group'
+            : memberIds.length >= 5
+            ? '5+ Students Group'
+            : 'Custom Group Offer')
+      )
+        .trim()
+        .slice(0, 80);
+
+    await conn.beginTransaction();
+    const [insRes] = await conn.query(
+      `INSERT INTO fee_groups (name, batch_id, tier_label, original_fee, offer_fee, notes, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        cleanName,
+        batch_id ? Number(batch_id) : null,
+        cleanTier,
+        origNum.toFixed(2),
+        payNum.toFixed(2),
+        notes ? String(notes).trim().slice(0, 255) : null,
+        req.user.id,
+      ]
+    );
+    const groupId = insRes.insertId;
+    const ph = memberIds.map(() => '?').join(',');
+    const noteTag = `${cleanName} (${cleanTier})`.slice(0, 150);
+    await conn.query(
+      `UPDATE student_profiles
+       SET fee_group_id = ?, custom_original_fee = ?, custom_fee = ?, is_free = 0, fee_note = ?
+       WHERE user_id IN (${ph})`,
+      [groupId, origNum.toFixed(2), payNum.toFixed(2), noteTag, ...memberIds]
+    );
+    await conn.commit();
+
+    await logAudit({
+      user: req.user,
+      action: 'CREATE_FEE_GROUP',
+      entityType: 'fee_group',
+      entityId: groupId,
+      details: { name: cleanName, tier_label: cleanTier, memberCount: memberIds.length, offer_fee: payNum },
+      req,
+    });
+
+    res.status(201).json({
+      id: groupId,
+      message: `Group "${cleanName}" (${cleanTier}) created for ${memberIds.length} student(s) at Rs. ${payNum.toLocaleString('en-IN')}`,
+    });
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    console.error('createFeeGroup error:', err);
+    res.status(500).json({ error: 'Failed to create fee group' });
+  } finally {
+    conn.release();
+  }
+}
+
+async function updateFeeGroup(req, res) {
+  const conn = await getPool().getConnection();
+  try {
+    if (!(await hasFeeManageAccess(req.user))) {
+      return res.status(403).json({ error: 'You do not have permission to update fee groups' });
+    }
+    const groupId = Number(req.params.groupId);
+    const [existingRows] = await conn.query('SELECT * FROM fee_groups WHERE id = ? AND deleted_at IS NULL', [groupId]);
+    if (!existingRows.length) return res.status(404).json({ error: 'Fee group not found' });
+
+    const { name, batch_id, tier_label, original_fee, offer_fee, notes, student_ids } = req.body || {};
+    const cleanName = String(name || existingRows[0].name).trim().slice(0, 150);
+    const cleanTier = String(tier_label || existingRows[0].tier_label).trim().slice(0, 80);
+    const payNum = offer_fee !== undefined ? Number(offer_fee) : Number(existingRows[0].offer_fee);
+    const origNum = Math.max(
+      payNum,
+      original_fee !== undefined ? Number(original_fee) : Number(existingRows[0].original_fee)
+    );
+    const memberIds = Array.isArray(student_ids)
+      ? Array.from(new Set(student_ids.map(Number).filter(Boolean)))
+      : null;
+
+    await conn.beginTransaction();
+    await conn.query(
+      `UPDATE fee_groups
+       SET name = ?, batch_id = ?, tier_label = ?, original_fee = ?, offer_fee = ?, notes = ?
+       WHERE id = ?`,
+      [
+        cleanName,
+        batch_id !== undefined ? (batch_id ? Number(batch_id) : null) : existingRows[0].batch_id,
+        cleanTier,
+        origNum.toFixed(2),
+        payNum.toFixed(2),
+        notes !== undefined ? (notes ? String(notes).trim().slice(0, 255) : null) : existingRows[0].notes,
+        groupId,
+      ]
+    );
+
+    const noteTag = `${cleanName} (${cleanTier})`.slice(0, 150);
+    if (memberIds !== null) {
+      // Detach students removed from the group (resetting their custom group fee back to internship default)
+      if (memberIds.length) {
+        const ph = memberIds.map(() => '?').join(',');
+        await conn.query(
+          `UPDATE student_profiles
+           SET fee_group_id = NULL, custom_original_fee = NULL, custom_fee = NULL, fee_note = NULL
+           WHERE fee_group_id = ? AND user_id NOT IN (${ph})`,
+          [groupId, ...memberIds]
+        );
+        await conn.query(
+          `UPDATE student_profiles
+           SET fee_group_id = ?, custom_original_fee = ?, custom_fee = ?, is_free = 0, fee_note = ?
+           WHERE user_id IN (${ph})`,
+          [groupId, origNum.toFixed(2), payNum.toFixed(2), noteTag, ...memberIds]
+        );
+      } else {
+        await conn.query(
+          `UPDATE student_profiles
+           SET fee_group_id = NULL, custom_original_fee = NULL, custom_fee = NULL, fee_note = NULL
+           WHERE fee_group_id = ?`,
+          [groupId]
+        );
+      }
+    } else {
+      await conn.query(
+        `UPDATE student_profiles
+         SET custom_original_fee = ?, custom_fee = ?, fee_note = ?
+         WHERE fee_group_id = ?`,
+        [origNum.toFixed(2), payNum.toFixed(2), noteTag, groupId]
+      );
+    }
+    await conn.commit();
+
+    await logAudit({
+      user: req.user,
+      action: 'UPDATE_FEE_GROUP',
+      entityType: 'fee_group',
+      entityId: groupId,
+      details: { name: cleanName, tier_label: cleanTier, offer_fee: payNum, memberCount: memberIds?.length },
+      req,
+    });
+
+    res.json({ message: `Group "${cleanName}" updated successfully` });
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    console.error('updateFeeGroup error:', err);
+    res.status(500).json({ error: 'Failed to update fee group' });
+  } finally {
+    conn.release();
+  }
+}
+
+async function deleteFeeGroup(req, res) {
+  const conn = await getPool().getConnection();
+  try {
+    if (!(await hasFeeManageAccess(req.user))) {
+      return res.status(403).json({ error: 'You do not have permission to delete fee groups' });
+    }
+    const groupId = Number(req.params.groupId);
+    const resetFees = req.query.reset_fees !== '0';
+
+    const [rows] = await conn.query('SELECT id, name FROM fee_groups WHERE id = ? AND deleted_at IS NULL', [groupId]);
+    if (!rows.length) return res.status(404).json({ error: 'Fee group not found' });
+
+    await conn.beginTransaction();
+    await conn.query('UPDATE fee_groups SET deleted_at = NOW() WHERE id = ?', [groupId]);
+    if (resetFees) {
+      await conn.query(
+        `UPDATE student_profiles
+         SET fee_group_id = NULL, custom_original_fee = NULL, custom_fee = NULL, fee_note = NULL
+         WHERE fee_group_id = ?`,
+        [groupId]
+      );
+    } else {
+      await conn.query('UPDATE student_profiles SET fee_group_id = NULL WHERE fee_group_id = ?', [groupId]);
+    }
+    await conn.commit();
+
+    await logAudit({
+      user: req.user,
+      action: 'DELETE_FEE_GROUP',
+      entityType: 'fee_group',
+      entityId: groupId,
+      details: { name: rows[0].name, resetFees },
+      req,
+    });
+
+    res.json({ message: `Group "${rows[0].name}" removed` });
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    console.error('deleteFeeGroup error:', err);
+    res.status(500).json({ error: 'Failed to remove fee group' });
+  } finally {
+    conn.release();
   }
 }
 
@@ -378,7 +648,7 @@ async function bulkSetFees(req, res) {
 
     if (reset_to_default) {
       await query(
-        `UPDATE student_profiles SET custom_original_fee = NULL, custom_fee = NULL, is_free = 0, fee_note = NULL WHERE user_id IN (${ph})`,
+        `UPDATE student_profiles SET custom_original_fee = NULL, custom_fee = NULL, is_free = 0, fee_note = NULL, fee_group_id = NULL WHERE user_id IN (${ph})`,
         targetIds
       );
     } else if (is_free) {
@@ -387,7 +657,7 @@ async function bulkSetFees(req, res) {
           ? Math.max(0, Number(original_fee) || 0).toFixed(2)
           : null;
       await query(
-        `UPDATE student_profiles SET custom_original_fee = COALESCE(?, custom_original_fee), custom_fee = 0.00, is_free = 1, fee_note = COALESCE(?, fee_note) WHERE user_id IN (${ph})`,
+        `UPDATE student_profiles SET custom_original_fee = COALESCE(?, custom_original_fee), custom_fee = 0.00, is_free = 1, fee_note = COALESCE(?, fee_note), fee_group_id = NULL WHERE user_id IN (${ph})`,
         [origNum, cleanNote, ...targetIds]
       );
     } else {
@@ -401,7 +671,7 @@ async function bulkSetFees(req, res) {
           : payableNum;
       await query(
         `UPDATE student_profiles
-         SET custom_original_fee = ?, custom_fee = ?, is_free = 0, fee_note = COALESCE(?, fee_note)
+         SET custom_original_fee = ?, custom_fee = ?, is_free = 0, fee_note = COALESCE(?, fee_note), fee_group_id = NULL
          WHERE user_id IN (${ph})${freeGuard}`,
         [origNum.toFixed(2), payableNum.toFixed(2), cleanNote, ...targetIds]
       );
@@ -688,59 +958,37 @@ async function deletePayment(req, res) {
   }
 }
 
-async function clearPayments(req, res) {
+async function clearStudentPayments(req, res) {
   try {
     if (!(await hasFeeManageAccess(req.user))) {
-      return res.status(403).json({ error: 'You do not have permission to clear payment history' });
+      return res.status(403).json({ error: 'You do not have permission to clear student payments' });
     }
-    const { student_id, payment_ids, batch_id, all } = req.body || {};
+    const studentId = Number(req.body?.student_id);
+    if (!studentId) return res.status(400).json({ error: 'student_id is required' });
 
-    let result;
-    if (student_id) {
-      result = await query(
-        'UPDATE fee_payments SET deleted_at = NOW() WHERE student_id = ? AND deleted_at IS NULL',
-        [Number(student_id)]
-      );
-    } else if (Array.isArray(payment_ids) && payment_ids.length) {
-      const ids = payment_ids.map(Number).filter(Boolean);
-      if (!ids.length) return res.status(400).json({ error: 'No valid receipt IDs provided' });
-      const ph = ids.map(() => '?').join(',');
-      result = await query(
-        `UPDATE fee_payments SET deleted_at = NOW() WHERE id IN (${ph}) AND deleted_at IS NULL`,
-        ids
-      );
-    } else if (batch_id) {
-      result = await query(
-        `UPDATE fee_payments fp
-         JOIN student_profiles sp ON sp.user_id = fp.student_id
-         SET fp.deleted_at = NOW()
-         WHERE fp.deleted_at IS NULL AND COALESCE(fp.batch_id, sp.batch_id, sp.requested_batch_id) = ?`,
-        [Number(batch_id)]
-      );
-    } else if (all === true) {
-      result = await query('UPDATE fee_payments SET deleted_at = NOW() WHERE deleted_at IS NULL');
-    } else {
-      return res.status(400).json({ error: 'Specify student, selected receipts, internship, or all to clear' });
-    }
-
+    const result = await query(
+      'UPDATE fee_payments SET deleted_at = NOW() WHERE student_id = ? AND deleted_at IS NULL',
+      [studentId]
+    );
     const clearedCount = Number(result?.affectedRows || 0);
     await logAudit({
       user: req.user,
-      action: 'CLEAR_FEE_PAYMENTS',
-      entityType: 'fee_payment',
-      details: { student_id: student_id || null, payment_ids_count: payment_ids?.length || 0, batch_id: batch_id || null, all: Boolean(all), clearedCount },
+      action: 'CLEAR_STUDENT_PAYMENTS',
+      entityType: 'user',
+      entityId: studentId,
+      details: { clearedCount },
       req,
     });
 
     res.json({
       clearedCount,
       message: clearedCount
-        ? `Cleared ${clearedCount} payment receipt(s) and updated balances`
-        : 'No active payments found to clear',
+        ? `Cleared ${clearedCount} payment receipt(s) for this student`
+        : 'No payments found for this student',
     });
   } catch (err) {
-    console.error('clearPayments error:', err);
-    res.status(500).json({ error: 'Failed to clear payment history' });
+    console.error('clearStudentPayments error:', err);
+    res.status(500).json({ error: 'Failed to clear student payments' });
   }
 }
 
@@ -829,11 +1077,14 @@ module.exports = {
   getMyFees,
   setBatchDefaultFee,
   setStudentCustomFee,
+  createFeeGroup,
+  updateFeeGroup,
+  deleteFeeGroup,
   bulkSetFees,
   recordPayment,
   bulkRecordPayments,
   deletePayment,
-  clearPayments,
+  clearStudentPayments,
   downloadPaymentReceipt,
   downloadStudentStatement,
 };

@@ -43,6 +43,29 @@ SET @q6 := (SELECT IF(
 ));
 PREPARE s6 FROM @q6; EXECUTE s6; DEALLOCATE PREPARE s6;
 
+SET @q7 := (SELECT IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=@db AND TABLE_NAME='student_profiles' AND COLUMN_NAME='fee_group_id'),
+  'SELECT 1',
+  'ALTER TABLE student_profiles ADD COLUMN fee_group_id INT NULL DEFAULT NULL'
+));
+PREPARE s7 FROM @q7; EXECUTE s7; DEALLOCATE PREPARE s7;
+
+CREATE TABLE IF NOT EXISTS fee_groups (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  batch_id INT NULL,
+  tier_label VARCHAR(80) NOT NULL DEFAULT '5+ Students Group',
+  original_fee DECIMAL(10,2) NOT NULL DEFAULT 5000.00,
+  offer_fee DECIMAL(10,2) NOT NULL DEFAULT 2000.00,
+  notes VARCHAR(255) NULL,
+  created_by INT NULL,
+  deleted_at DATETIME NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_fg_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL,
+  CONSTRAINT fk_fg_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX idx_fg_del_batch (deleted_at, batch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS fee_payments (
   id INT AUTO_INCREMENT PRIMARY KEY,
   student_id INT NOT NULL,

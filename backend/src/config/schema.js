@@ -68,6 +68,7 @@ const CREATE_STATEMENTS = [
     custom_fee DECIMAL(10,2) NULL DEFAULT NULL,
     is_free TINYINT(1) NOT NULL DEFAULT 0,
     fee_note VARCHAR(150) NULL DEFAULT NULL,
+    fee_group_id INT NULL DEFAULT NULL,
     rejection_reason VARCHAR(255) NULL,
     aadhaar_path VARCHAR(255) NULL,
     aadhaar_name VARCHAR(255) NULL,
@@ -375,6 +376,22 @@ const CREATE_STATEMENTS = [
     CONSTRAINT fk_fp_rec_by FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL,
     INDEX idx_fp_student_del (student_id, deleted_at),
     INDEX idx_fp_date (payment_date)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS fee_groups (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    batch_id INT NULL,
+    tier_label VARCHAR(80) NOT NULL DEFAULT '5+ Students Group',
+    original_fee DECIMAL(10,2) NOT NULL DEFAULT 5000.00,
+    offer_fee DECIMAL(10,2) NOT NULL DEFAULT 2000.00,
+    notes VARCHAR(255) NULL,
+    created_by INT NULL,
+    deleted_at DATETIME NULL DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fg_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL,
+    CONSTRAINT fk_fg_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_fg_del_batch (deleted_at, batch_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 
@@ -398,6 +415,7 @@ const MIGRATIONS = [
   ['student_profiles', 'custom_fee', 'ALTER TABLE student_profiles ADD COLUMN custom_fee DECIMAL(10,2) NULL DEFAULT NULL'],
   ['student_profiles', 'is_free', 'ALTER TABLE student_profiles ADD COLUMN is_free TINYINT(1) NOT NULL DEFAULT 0'],
   ['student_profiles', 'fee_note', 'ALTER TABLE student_profiles ADD COLUMN fee_note VARCHAR(150) NULL DEFAULT NULL'],
+  ['student_profiles', 'fee_group_id', 'ALTER TABLE student_profiles ADD COLUMN fee_group_id INT NULL DEFAULT NULL'],
   ['student_profiles', 'aadhaar_path', 'ALTER TABLE student_profiles ADD COLUMN aadhaar_path VARCHAR(255) NULL'],
   ['student_profiles', 'aadhaar_name', 'ALTER TABLE student_profiles ADD COLUMN aadhaar_name VARCHAR(255) NULL'],
   ['student_profiles', 'passport_photo_path', 'ALTER TABLE student_profiles ADD COLUMN passport_photo_path VARCHAR(255) NULL'],

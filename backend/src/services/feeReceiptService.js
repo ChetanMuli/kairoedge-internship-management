@@ -305,6 +305,14 @@ async function generatePaymentReceiptPDFBuffer({
       ['Transaction / UTR Ref.', payment.transaction_ref || 'N/A'],
     ];
 
+    if (feeTotals.fee_group_name) {
+      feeRows.push([
+        'Fee Group / Tier',
+        `${feeTotals.fee_group_name} (${feeTotals.fee_group_tier || 'Group Offer'})`,
+        '#0062E6',
+      ]);
+    }
+
     if (Number(feeTotals.original_fee || 0) > Number(feeTotals.total_fee || 0)) {
       feeRows.push(['Standard Program Fee (MRP)', fmtInr(feeTotals.original_fee)]);
       feeRows.push([
@@ -375,6 +383,14 @@ async function generateStudentFeeStatementPDFBuffer({
       ['College & Course', `${student.college} (${student.course})`],
       ['Internship & Domain', `${student.batch_name || 'Unassigned'}  •  ${student.domain_name || 'N/A'}`],
     ];
+    if (feeTotals.fee_group_name) {
+      summaryRows.push([
+        'Fee Group / Tier',
+        `${feeTotals.fee_group_name} (${feeTotals.fee_group_tier || 'Group Offer'})`,
+        '#0062E6',
+      ]);
+    }
+
     if (Number(feeTotals.original_fee || 0) > Number(feeTotals.total_fee || 0)) {
       summaryRows.push(['Standard Program Fee (MRP)', fmtInr(feeTotals.original_fee)]);
       summaryRows.push(['Offer / Waiver Discount', `- ${fmtInr(feeTotals.discount_amount)}`, '#059669']);
