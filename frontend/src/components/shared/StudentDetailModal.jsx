@@ -22,7 +22,14 @@ import { COURSE_OPTIONS } from '../../data/courses';
 import LetterPreviewModal from './LetterPreviewModal';
 import { LoadingSpinner, Modal, StatusBadge } from '../ui/Components';
 
-export default function StudentDetailModal({ studentId, mode = 'admin', initialEdit = false, onClose, onUpdated }) {
+export default function StudentDetailModal({
+  studentId,
+  mode = 'admin',
+  initialEdit = false,
+  zIndexClass = 'z-50',
+  onClose,
+  onUpdated,
+}) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -163,6 +170,7 @@ export default function StudentDetailModal({ studentId, mode = 'admin', initialE
       title={data?.student?.name || 'Student Full Profile'}
       subtitle={data?.student ? `${data.student.college} • ${data.student.course} (${data.student.year})` : ''}
       maxWidth="max-w-4xl"
+      zIndexClass={zIndexClass}
     >
       {loading || !data ? (
         <LoadingSpinner label="Loading student record..." />

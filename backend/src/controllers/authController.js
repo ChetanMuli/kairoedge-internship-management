@@ -624,6 +624,315 @@ async function clearNotifications(req, res) {
   }
 }
 
+async function globalSearch(req, res) {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (q.length < 2) {
+      return res.json({ results: [] });
+    }
+    const like = `%${q}%`;
+    const role = req.user.role;
+    const isAdminSide = ['super_admin', 'admin', 'teacher'].includes(role);
+    const results = [];
+
+    if (isAdminSide) {
+      let teacherBatchIds = null;
+      if (role === 'teacher') {
+        const tb = await query(
+          'SELECT id FROM batches WHERE teacher_id = ? AND deleted_at IS NULL',
+          [req.user.id]
+        );
+        teacherBatchIds = tb.map((b) => b.id);
+      }
+
+      // 1. Students
+      let stuSql = `
+        SELECT u.id, u.name, u.mobile, u.email, u.status,
+               sp.college, sp.course,
+               COALESCE(b.name, rb.name, 'Unassigned') AS batch_name
+        FROM users u
+        JOIN student_profiles sp ON sp.user_id = u.id
+        LEFT JOIN batches b ON b.id = sp.batch_id
+        LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
+        WHERE u.role = 'student' AND u.deleted_at IS NULL
+          AND (u.name LIKE ? OR u.mobile LIKE ? OR u.email LIKE ? OR sp.college LIKE ? OR sp.course LIKE ?)
+      `;
+      const stuParams = [like, like, like, like, like];
+      if (role === 'teacher') {
+        if (!teacherBatchIds.length) {
+          stuSql += ' AND 1=0';
+        } else {
+          const ph = teacherBatchIds.map(() => '?').join(',');
+          stuSql += ` AND COALESCE(sp.batch_id, sp.requested_batch_id) IN (${ph})`;
+          stuParams.push(...teacherBatchIds);
+        }
+      }
+      stuSql += ' ORDER BY u.created_at DESC LIMIT 8';
+      const students = await query(stuSql, stuParams);
+      for (const s of students) {
+        results.push({
+          category: 'Students',
+          id: s.id,
+          title: s.name,
+          subtitle: `${s.mobile} • ${s.college || s.batch_name} (${s.status})`,
+          path: 'students',
+          filterValue: s.name,
+        });
+      }
+
+      // 2. Internships / Batches
+      let batchSql = `
+        SELECT id, name, type, duration_label, status
+        FROM batches
+        WHERE deleted_at IS NULL AND (name LIKE ? OR type LIKE ?)
+      `;
+      const batchParams = [like, like];
+      if (role === 'teacher') {
+        batchSql += ' AND teacher_id = ?';
+        batchParams.push(req.user.id);
+      }
+      batchSql += ' ORDER BY created_at DESC LIMIT 5';
+      const batches = await query(batchSql, batchParams);
+      for (const b of batches) {
+        results.push({
+          category: 'Internships',
+          id: b.id,
+          title: b.name,
+          subtitle: `${b.type} • ${b.duration_label || ''} (${b.status})`,
+          path: 'batches',
+          filterValue: b.name,
+        });
+      }
+
+      // 3. Projects
+      let projSql = `
+        SELECT p.id, p.title, p.status, b.name AS batch_name
+        FROM projects p
+        LEFT JOIN batches b ON b.id = p.batch_id
+        WHERE p.deleted_at IS NULL AND (p.title LIKE ? OR b.name LIKE ?)
+      `;
+      const projParams = [like, like];
+      if (role === 'teacher') {
+        projSql += ' AND (p.created_by = ? OR b.teacher_id = ?)';
+        projParams.push(req.user.id, req.user.id);
+      }
+      projSql += ' ORDER BY p.created_at DESC LIMIT 5';
+      const projects = await query(projSql, projParams);
+      for (const p of projects) {
+        results.push({
+          category: 'Projects',
+          id: p.id,
+          title: p.title,
+          subtitle: `${p.batch_name || 'General'} • ${p.status}`,
+          path: 'projects',
+          filterValue: p.title,
+        });
+      }
+
+      // 4. Tasks
+      let taskSql = `
+        SELECT t.id, t.title, t.deadline, b.name AS batch_name
+        FROM tasks t
+        LEFT JOIN batches b ON b.id = t.batch_id
+        WHERE t.deleted_at IS NULL AND t.title LIKE ?
+      `;
+      const taskParams = [like];
+      if (role === 'teacher') {
+        taskSql += ' AND (t.created_by = ? OR b.teacher_id = ?)';
+        taskParams.push(req.user.id, req.user.id);
+      }
+      taskSql += ' ORDER BY t.created_at DESC LIMIT 5';
+      const tasks = await query(taskSql, taskParams);
+      for (const t of tasks) {
+        results.push({
+          category: 'Tasks',
+          id: t.id,
+          title: t.title,
+          subtitle: `${t.batch_name || 'All'} • Due ${t.deadline || '—'}`,
+          path: 'tasks',
+          filterValue: t.title,
+        });
+      }
+
+      // 5. Letters
+      const letters = await query(
+        `SELECT l.id, l.ref_no, l.type, u.name AS student_name
+         FROM letters l
+         JOIN users u ON u.id = l.student_id
+         WHERE l.deleted_at IS NULL AND u.deleted_at IS NULL
+           AND (l.ref_no LIKE ? OR u.name LIKE ?)
+         ORDER BY l.generated_at DESC LIMIT 5`,
+        [like, like]
+      );
+      for (const l of letters) {
+        results.push({
+          category: 'Letters',
+          id: l.id,
+          title: `${l.student_name} (${l.type})`,
+          subtitle: `Ref: ${l.ref_no}`,
+          path: 'letters',
+          filterValue: l.student_name,
+        });
+      }
+
+      // 6. Colleges (admin/super_admin) & Domains & Announcements & Support
+      if (role !== 'teacher') {
+        const colleges = await query(
+          `SELECT id, name, city FROM colleges WHERE deleted_at IS NULL AND (name LIKE ? OR city LIKE ?) LIMIT 5`,
+          [like, like]
+        );
+        for (const c of colleges) {
+          results.push({
+            category: 'Colleges',
+            id: c.id,
+            title: c.name,
+            subtitle: c.city || 'College Directory',
+            path: 'colleges',
+            filterValue: c.name,
+          });
+        }
+        const domains = await query(
+          `SELECT id, name FROM domains WHERE deleted_at IS NULL AND name LIKE ? LIMIT 4`,
+          [like]
+        );
+        for (const d of domains) {
+          results.push({
+            category: 'Domains',
+            id: d.id,
+            title: d.name,
+            subtitle: 'Technology Track',
+            path: 'domains',
+            filterValue: d.name,
+          });
+        }
+      }
+
+      const supports = await query(
+        `SELECT sq.id, sq.subject, sq.status, u.name AS student_name
+         FROM support_queries sq
+         JOIN users u ON u.id = sq.user_id
+         WHERE sq.deleted_at IS NULL AND (sq.subject LIKE ? OR sq.message LIKE ? OR u.name LIKE ?)
+         ORDER BY sq.created_at DESC LIMIT 4`,
+        [like, like, like]
+      );
+      for (const sq of supports) {
+        results.push({
+          category: 'Support',
+          id: sq.id,
+          title: sq.subject,
+          subtitle: `${sq.student_name} • ${sq.status}`,
+          path: 'support',
+          filterValue: sq.subject,
+        });
+      }
+    } else {
+      // Student role search across own tasks, projects, letters, announcements, support
+      const [[prof]] = await query(
+        'SELECT batch_id, domain_id FROM student_profiles WHERE user_id = ?',
+        [req.user.id]
+      );
+      const bId = prof?.batch_id || 0;
+      const dId = prof?.domain_id || 0;
+
+      const tasks = await query(
+        `SELECT id, title, deadline FROM tasks
+         WHERE deleted_at IS NULL AND (batch_id = ? OR domain_id = ?) AND (title LIKE ? OR description LIKE ?)
+         ORDER BY created_at DESC LIMIT 5`,
+        [bId, dId, like, like]
+      );
+      for (const t of tasks) {
+        results.push({
+          category: 'My Tasks',
+          id: t.id,
+          title: t.title,
+          subtitle: `Due ${t.deadline || '—'}`,
+          path: 'tasks',
+          filterValue: t.title,
+        });
+      }
+
+      const projects = await query(
+        `SELECT DISTINCT p.id, p.title, p.status
+         FROM projects p
+         LEFT JOIN project_members pm ON pm.project_id = p.id
+         LEFT JOIN team_members tm ON tm.team_id = p.team_id
+         WHERE p.deleted_at IS NULL AND (pm.student_id = ? OR tm.student_id = ?) AND p.title LIKE ?
+         LIMIT 5`,
+        [req.user.id, req.user.id, like]
+      );
+      for (const p of projects) {
+        results.push({
+          category: 'My Projects',
+          id: p.id,
+          title: p.title,
+          subtitle: p.status,
+          path: 'projects',
+          filterValue: p.title,
+        });
+      }
+
+      const letters = await query(
+        `SELECT id, ref_no, type FROM letters
+         WHERE student_id = ? AND assigned_to_student = 1 AND deleted_at IS NULL
+           AND (ref_no LIKE ? OR type LIKE ?)
+         LIMIT 4`,
+        [req.user.id, like, like]
+      );
+      for (const l of letters) {
+        results.push({
+          category: 'My Letters',
+          id: l.id,
+          title: `${l.type.toUpperCase()} Letter`,
+          subtitle: `Ref: ${l.ref_no}`,
+          path: 'letters',
+          filterValue: '',
+        });
+      }
+
+      const anns = await query(
+        `SELECT id, title FROM announcements
+         WHERE deleted_at IS NULL AND (target_role IN ('all', 'student'))
+           AND (batch_id IS NULL OR batch_id = ?)
+           AND (title LIKE ? OR message LIKE ?)
+         ORDER BY created_at DESC LIMIT 4`,
+        [bId, like, like]
+      );
+      for (const a of anns) {
+        results.push({
+          category: 'Announcements',
+          id: a.id,
+          title: a.title,
+          subtitle: 'Notice / Announcement',
+          path: 'announcements',
+          filterValue: '',
+        });
+      }
+
+      const sqs = await query(
+        `SELECT id, subject, status FROM support_queries
+         WHERE user_id = ? AND deleted_at IS NULL AND (subject LIKE ? OR message LIKE ?)
+         ORDER BY created_at DESC LIMIT 4`,
+        [req.user.id, like, like]
+      );
+      for (const s of sqs) {
+        results.push({
+          category: 'Support',
+          id: s.id,
+          title: s.subject,
+          subtitle: s.status,
+          path: 'support',
+          filterValue: '',
+        });
+      }
+    }
+
+    res.json({ results });
+  } catch (err) {
+    console.error('globalSearch error:', err);
+    res.status(500).json({ error: 'Search failed' });
+  }
+}
+
 module.exports = {
   getPublicMeta,
   registerStudent,
@@ -634,5 +943,6 @@ module.exports = {
   getNotifications,
   markNotificationsRead,
   clearNotifications,
+  globalSearch,
   buildUserPayload,
 };

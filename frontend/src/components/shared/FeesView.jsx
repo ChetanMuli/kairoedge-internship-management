@@ -24,6 +24,7 @@ import {
 import toast from 'react-hot-toast';
 import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
 import LetterPreviewModal from './LetterPreviewModal';
+import StudentDetailModal from './StudentDetailModal';
 import {
   CustomSelect,
   EmptyState,
@@ -42,13 +43,6 @@ const QUICK_LABELS = [
   '3rd Installment',
   'Final Balance',
   'Full Payment',
-];
-
-const FEE_PLAN_PRESETS = [
-  { key: 'std5000', label: 'Standard ₹5,000', mrp: '5000', pay: '5000', isFree: false, note: 'Standard Fee' },
-  { key: 'offer2999', label: 'Offer ₹4,999 → ₹2,999', mrp: '4999', pay: '2999', isFree: false, note: 'Offer Fee' },
-  { key: 'only500', label: '₹500 Only', mrp: '500', pay: '500', isFree: false, note: '₹500 Fee Plan' },
-  { key: 'free', label: 'Free (₹0)', mrp: '5000', pay: '0', isFree: true, note: 'Free / Scholarship' },
 ];
 
 const GROUP_TIER_PRESETS = [
@@ -295,12 +289,13 @@ export function FeesManagementView({ globalSearch = '' }) {
 
   // Student Custom / Free Fee Modal
   const [studentFeeModal, setStudentFeeModal] = useState(null);
+  const [detailStudentId, setDetailStudentId] = useState(null);
   const [studentFeeForm, setStudentFeeForm] = useState({
-    mode: 'default',
     is_free: false,
     custom_original_fee: '',
     custom_fee: '',
     fee_note: '',
+    clear_payments: true,
   });
   const [savingStudentFee, setSavingStudentFee] = useState(false);
 
@@ -416,29 +411,16 @@ export function FeesManagementView({ globalSearch = '' }) {
   const openStudentFeeEditor = (student) => {
     setStudentFeeModal(student);
     const hasCustom = student.custom_fee !== null && student.custom_fee !== undefined;
-    const is500Only =
-      !student.is_free &&
-      hasCustom &&
-      Number(student.custom_fee) === 500 &&
-      (student.custom_original_fee === null ||
-        student.custom_original_fee === undefined ||
-        Number(student.custom_original_fee) === 500);
-    const initialMode = student.is_free
-      ? 'free'
-      : is500Only
-      ? 'only500'
-      : hasCustom
-      ? 'custom'
-      : 'default';
+    const hasHigherOrig =
+      student.custom_original_fee !== null &&
+      student.custom_original_fee !== undefined &&
+      Number(student.custom_original_fee) > Number(hasCustom ? student.custom_fee : student.total_fee || 0);
     setStudentFeeForm({
-      mode: initialMode,
       is_free: Boolean(student.is_free),
-      custom_original_fee:
-        student.custom_original_fee !== null && student.custom_original_fee !== undefined
-          ? String(student.custom_original_fee)
-          : '',
+      custom_original_fee: hasHigherOrig ? String(student.custom_original_fee) : '',
       custom_fee: hasCustom ? String(student.custom_fee) : String(student.total_fee || ''),
       fee_note: student.fee_note || '',
+      clear_payments: true,
     });
   };
 
@@ -522,36 +504,22 @@ export function FeesManagementView({ globalSearch = '' }) {
     if (!studentFeeModal) return;
     setSavingStudentFee(true);
     try {
-      const effectiveMode = resetToDefault ? 'default' : studentFeeForm.mode;
-      let payload;
-      if (effectiveMode === 'default') {
-        payload = { custom_original_fee: null, custom_fee: null, is_free: false, fee_note: null };
-      } else if (effectiveMode === 'free') {
-        payload = {
-          is_free: true,
-          custom_original_fee: null,
-          custom_fee: 0,
-          fee_note: studentFeeForm.fee_note || 'Free / Scholarship',
-        };
-      } else if (effectiveMode === 'only500') {
-        payload = {
-          is_free: false,
-          custom_original_fee: 500,
-          custom_fee: 500,
-          fee_note: studentFeeForm.fee_note || '₹500 Fee Plan',
-        };
-      } else {
-        const payVal = studentFeeForm.custom_fee === '' ? null : Number(studentFeeForm.custom_fee);
-        const origRaw =
-          studentFeeForm.custom_original_fee === '' ? null : Number(studentFeeForm.custom_original_fee);
-        const origVal = origRaw !== null && payVal !== null && origRaw > payVal ? origRaw : payVal;
-        payload = {
-          is_free: false,
-          custom_original_fee: origVal,
-          custom_fee: payVal,
-          fee_note: studentFeeForm.fee_note || null,
-        };
-      }
+      const payVal = studentFeeForm.custom_fee === '' ? null : Number(studentFeeForm.custom_fee);
+      const origRaw =
+        studentFeeForm.custom_original_fee === '' ? null : Number(studentFeeForm.custom_original_fee);
+      const payload = resetToDefault
+        ? { custom_original_fee: null, custom_fee: null, is_free: false, fee_note: null }
+        : {
+            is_free: Boolean(studentFeeForm.is_free),
+            custom_original_fee: studentFeeForm.is_free
+              ? null
+              : origRaw !== null && payVal !== null && origRaw > payVal
+              ? origRaw
+              : payVal,
+            custom_fee: studentFeeForm.is_free ? 0 : payVal,
+            fee_note: studentFeeForm.fee_note || null,
+            clear_payments: Boolean(studentFeeForm.is_free && studentFeeForm.clear_payments),
+          };
       const res = await api.put(`/fees/students/${studentFeeModal.id}/fee`, payload);
       toast.success(res.data.message || 'Student fee updated');
       setStudentFeeModal(null);
@@ -1260,6 +1228,14 @@ export function FeesManagementView({ globalSearch = '' }) {
                       </button>
                       <button
                         type="button"
+                        onClick={() => setDetailStudentId(s.id)}
+                        className="p-2 rounded-xl bg-white border border-blue-600/15 text-[#0062E6]"
+                        title="View Student Details"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setHistoryStudentId(s.id)}
                         className="p-2 rounded-xl bg-white border border-blue-600/15 text-[#0062E6]"
                         title="Receipts"
@@ -1416,6 +1392,14 @@ export function FeesManagementView({ globalSearch = '' }) {
                                 <Plus className="w-3.5 h-3.5" /> Pay
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setDetailStudentId(s.id)}
+                              className="p-1.5 rounded-lg bg-[#F4F8FD] text-[#07152E] hover:bg-[#E8F2FC]"
+                              title="View Full Student Details"
+                            >
+                              <Eye className="w-4 h-4 text-[#0062E6]" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => setHistoryStudentId(s.id)}
@@ -1823,30 +1807,6 @@ export function FeesManagementView({ globalSearch = '' }) {
             />
           )}
 
-          <div className="space-y-1.5">
-            <p className="kairo-label mb-0">Quick Fee Plans</p>
-            <div className="flex flex-wrap gap-1.5">
-              {FEE_PLAN_PRESETS.map((preset) => (
-                <button
-                  key={preset.key}
-                  type="button"
-                  onClick={() =>
-                    setBulkFeeForm((p) => ({
-                      ...p,
-                      original_fee: preset.mrp,
-                      offer_fee: preset.pay,
-                      is_free: preset.isFree,
-                      fee_note: preset.note,
-                    }))
-                  }
-                  className="px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#0062E6] border border-blue-200 text-xs font-bold transition-colors"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <label className="flex items-center gap-2 text-xs font-bold text-teal-800 bg-teal-50 p-3 rounded-xl border border-teal-200">
             <input
               type="checkbox"
@@ -2152,6 +2112,13 @@ export function FeesManagementView({ globalSearch = '' }) {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  onClick={() => setDetailStudentId(historyStudent.id)}
+                  className="kairo-btn-secondary text-xs py-2 px-3.5"
+                >
+                  <Eye className="w-3.5 h-3.5 text-[#0062E6]" /> View Student Details
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
                     openPdfPreview({
                       title: `Fee Statement — ${historyStudent.name}`,
@@ -2255,7 +2222,7 @@ export function FeesManagementView({ globalSearch = '' }) {
         )}
       </Modal>
 
-      {/* Modal 6 (Stacked z-[60]): Individual Student Fee / Free Exempt */}
+      {/* Modal 6 (Stacked z-[60]): Individual Student Fee / Free Admission */}
       <Modal
         open={Boolean(studentFeeModal)}
         onClose={() => setStudentFeeModal(null)}
@@ -2266,258 +2233,123 @@ export function FeesManagementView({ globalSearch = '' }) {
         maxWidth="max-w-lg"
         zIndexClass="z-[60]"
       >
-        {studentFeeModal && (() => {
-          const previewPayable =
-            studentFeeForm.mode === 'free'
-              ? 0
-              : studentFeeForm.mode === 'default'
-              ? Number(studentFeeModal.batch_default_fee || 0)
-              : studentFeeForm.mode === 'only500'
-              ? 500
-              : Number(studentFeeForm.custom_fee || 0);
-          const previewPaid = Number(studentFeeModal.paid_amount || 0);
-          const previewRemaining = Math.max(previewPayable - previewPaid, 0);
-          const previewStatus =
-            studentFeeForm.mode === 'free'
-              ? 'Free'
-              : previewPayable <= 0
-              ? 'Not Set'
-              : previewRemaining === 0
-              ? 'Paid'
-              : previewPaid > 0
-              ? 'Partial'
-              : 'Unpaid';
-
-          const selectMode = (modeKey) => {
-            if (modeKey === 'default') {
-              setStudentFeeForm({
-                mode: 'default',
-                is_free: false,
-                custom_original_fee: '',
-                custom_fee: String(studentFeeModal.batch_default_fee || ''),
-                fee_note: '',
-              });
-            } else if (modeKey === 'only500') {
-              setStudentFeeForm({
-                mode: 'only500',
-                is_free: false,
-                custom_original_fee: '500',
-                custom_fee: '500',
-                fee_note: '₹500 Fee Plan',
-              });
-            } else if (modeKey === 'free') {
-              setStudentFeeForm({
-                mode: 'free',
-                is_free: true,
-                custom_original_fee: '',
-                custom_fee: '0',
-                fee_note: 'Free / Scholarship',
-              });
-            } else {
-              const currentCustom =
-                studentFeeForm.custom_fee && Number(studentFeeForm.custom_fee) > 0
-                  ? studentFeeForm.custom_fee
-                  : String(studentFeeModal.batch_default_fee || '');
-              setStudentFeeForm({
-                mode: 'custom',
-                is_free: false,
-                custom_original_fee: currentCustom,
-                custom_fee: currentCustom,
-                fee_note: studentFeeForm.fee_note && studentFeeForm.fee_note !== 'Free / Scholarship'
-                  ? studentFeeForm.fee_note
-                  : 'Custom Fee',
-              });
-            }
-          };
-
-          return (
-            <form onSubmit={(e) => handleSaveStudentFee(e, false)} className="space-y-4">
-              {/* 4-Card Clear Fee Mode Selector */}
-              <div className="space-y-1.5">
-                <p className="kairo-label mb-0">1. Choose Fee Plan for This Student</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    {
-                      key: 'default',
-                      title: 'Internship Default',
-                      desc: fmtMoney(studentFeeModal.batch_default_fee),
-                    },
-                    {
-                      key: 'only500',
-                      title: '₹500 Only Plan',
-                      desc: 'Final Fee = ₹500',
-                    },
-                    {
-                      key: 'custom',
-                      title: 'Custom / Offer Fee',
-                      desc: 'Set any custom amount',
-                    },
-                    {
-                      key: 'free',
-                      title: 'Free / Exempt',
-                      desc: '₹0 Payable (Free)',
-                    },
-                  ].map((opt) => {
-                    const active = studentFeeForm.mode === opt.key;
-                    return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => selectMode(opt.key)}
-                        className={`p-3 rounded-xl border text-left transition-all ${
-                          active
-                            ? 'bg-[#EFF6FF] border-[#0062E6] ring-2 ring-[#0062E6]/20'
-                            : 'bg-white border-blue-600/15 hover:bg-[#F4F8FD]'
-                        }`}
-                      >
-                        <p className={`text-xs font-extrabold ${active ? 'text-[#0062E6]' : 'text-[#07152E]'}`}>
-                          {opt.title}
-                        </p>
-                        <p className="text-[11px] text-[#475D7D] mt-0.5">{opt.desc}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {studentFeeForm.mode === 'custom' && (
-                <>
-                  <div className="space-y-1.5">
-                    <p className="kairo-label mb-0">Quick Offer Presets</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {FEE_PLAN_PRESETS.filter((p) => !p.isFree && p.key !== 'token500').map((preset) => (
-                        <button
-                          key={preset.key}
-                          type="button"
-                          onClick={() =>
-                            setStudentFeeForm((p) => ({
-                              ...p,
-                              mode: 'custom',
-                              is_free: false,
-                              custom_original_fee: preset.mrp,
-                              custom_fee: preset.pay,
-                              fee_note: preset.note,
-                            }))
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#0062E6] border border-blue-200 text-[11px] font-bold"
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="kairo-label">Offer / Payable Fee (₹) *</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        required
-                        className="kairo-input"
-                        placeholder="e.g. 500 or 2000"
-                        value={studentFeeForm.custom_fee}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setStudentFeeForm((p) => ({
-                            ...p,
-                            custom_fee: val,
-                            custom_original_fee:
-                              p.custom_original_fee && Number(p.custom_original_fee) > Number(val || 0)
-                                ? p.custom_original_fee
-                                : val,
-                          }));
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label className="kairo-label">Original MRP (Optional ₹)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        className="kairo-input"
-                        placeholder="Leave equal for no strikethrough"
-                        value={studentFeeForm.custom_original_fee}
-                        onChange={(e) =>
-                          setStudentFeeForm({ ...studentFeeForm, custom_original_fee: e.target.value })
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  <DiscountBadge
-                    originalFee={studentFeeForm.custom_original_fee}
-                    payableFee={studentFeeForm.custom_fee}
-                  />
-                </>
-              )}
-
+        {studentFeeModal && (
+          <form onSubmit={(e) => handleSaveStudentFee(e, false)} className="space-y-4">
+            <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 cursor-pointer">
               <div>
-                <label className="kairo-label">Plan Note / Label (Optional)</label>
+                <p className="text-xs font-extrabold text-teal-800 flex items-center gap-1.5">
+                  <Gift className="w-4 h-4" /> Mark Student as FREE Admission (100% Fee Exempt)
+                </p>
+                <p className="text-[11px] text-teal-700 mt-0.5">
+                  Sets payable fee &amp; remaining balance to ₹0
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={studentFeeForm.is_free}
+                onChange={(e) =>
+                  setStudentFeeForm((p) => ({
+                    ...p,
+                    is_free: e.target.checked,
+                    clear_payments: e.target.checked ? true : p.clear_payments,
+                    fee_note: e.target.checked && !p.fee_note ? 'Free Admission' : p.fee_note,
+                  }))
+                }
+              />
+            </label>
+
+            {studentFeeForm.is_free && Number(studentFeeModal?.paid_amount || 0) > 0 && (
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 cursor-pointer">
                 <input
-                  type="text"
-                  placeholder="e.g. ₹500 Fee Plan, Early Bird Offer, Free"
-                  className="kairo-input"
-                  value={studentFeeForm.fee_note}
-                  onChange={(e) => setStudentFeeForm({ ...studentFeeForm, fee_note: e.target.value })}
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={studentFeeForm.clear_payments}
+                  onChange={(e) =>
+                    setStudentFeeForm((p) => ({ ...p, clear_payments: e.target.checked }))
+                  }
                 />
-              </div>
+                <span>
+                  Automatically clear already recorded payment ({fmtMoney(studentFeeModal?.paid_amount)}) so Paid shows ₹0 for this Free Admission
+                </span>
+              </label>
+            )}
 
-              {/* Live Calculation Preview */}
-              <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/15 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#475D7D] uppercase tracking-wider">Live Ledger Preview</span>
-                  <FeeStatusPill status={previewStatus} />
+            {!studentFeeForm.is_free && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="kairo-label">Payable Fee (₹) *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    className="kairo-input"
+                    placeholder="e.g. 500 or 1500"
+                    value={studentFeeForm.custom_fee}
+                    onChange={(e) =>
+                      setStudentFeeForm({ ...studentFeeForm, custom_fee: e.target.value })
+                    }
+                  />
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-center pt-1">
-                  <div className="p-2 rounded-lg bg-white border border-blue-600/10">
-                    <p className="text-[10px] font-bold text-[#475D7D] uppercase">Payable</p>
-                    <p className="text-sm font-extrabold text-[#07152E]">{fmtMoney(previewPayable)}</p>
-                  </div>
-                  <div className="p-2 rounded-lg bg-white border border-blue-600/10">
-                    <p className="text-[10px] font-bold text-[#475D7D] uppercase">Already Paid</p>
-                    <p className="text-sm font-extrabold text-emerald-600">{fmtMoney(previewPaid)}</p>
-                  </div>
-                  <div className="p-2 rounded-lg bg-white border border-blue-600/10">
-                    <p className="text-[10px] font-bold text-[#475D7D] uppercase">Remaining</p>
-                    <p
-                      className={`text-sm font-extrabold ${
-                        previewRemaining > 0 ? 'text-red-600' : 'text-emerald-600'
-                      }`}
-                    >
-                      {fmtMoney(previewRemaining)}
-                    </p>
-                  </div>
+                <div>
+                  <label className="kairo-label">Original MRP (Optional ₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className="kairo-input"
+                    placeholder="Leave blank for no strikethrough"
+                    value={studentFeeForm.custom_original_fee}
+                    onChange={(e) =>
+                      setStudentFeeForm({ ...studentFeeForm, custom_original_fee: e.target.value })
+                    }
+                  />
                 </div>
               </div>
+            )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            {!studentFeeForm.is_free && studentFeeForm.custom_original_fee && (
+              <DiscountBadge
+                originalFee={studentFeeForm.custom_original_fee}
+                payableFee={studentFeeForm.custom_fee}
+              />
+            )}
+
+            <div>
+              <label className="kairo-label">Note / Remarks (Optional)</label>
+              <input
+                type="text"
+                placeholder="e.g. Free Admission, Special Concession"
+                className="kairo-input"
+                value={studentFeeForm.fee_note}
+                onChange={(e) => setStudentFeeForm({ ...studentFeeForm, fee_note: e.target.value })}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleSaveStudentFee(null, true)}
+                disabled={savingStudentFee}
+                className="text-xs font-bold text-[#0062E6] hover:underline"
+              >
+                Reset to Internship Default
+              </button>
+              <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => handleSaveStudentFee(null, true)}
-                  disabled={savingStudentFee}
-                  className="text-xs font-bold text-[#0062E6] hover:underline"
+                  onClick={() => setStudentFeeModal(null)}
+                  className="kairo-btn-secondary"
                 >
-                  Reset to Internship Default
+                  Cancel
                 </button>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setStudentFeeModal(null)}
-                    className="kairo-btn-secondary"
-                  >
-                    Cancel
-                  </button>
-                  <button type="submit" disabled={savingStudentFee} className="kairo-btn-primary">
-                    {savingStudentFee ? 'Saving...' : 'Save Student Fee'}
-                  </button>
-                </div>
+                <button type="submit" disabled={savingStudentFee} className="kairo-btn-primary">
+                  {savingStudentFee ? 'Saving...' : 'Save Student Fee'}
+                </button>
               </div>
-            </form>
-          );
-        })()}
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* Modal 7 (Stacked z-[60]): Single Record Payment */}
@@ -2692,6 +2524,13 @@ export function FeesManagementView({ globalSearch = '' }) {
         error={preview.error}
         onClose={() => setPreview((p) => ({ ...p, open: false, previewUrl: '' }))}
         onDownload={() => downloadFile(`${preview.endpoint}?format=pdf`, preview.filename)}
+      />
+
+      <StudentDetailModal
+        studentId={detailStudentId}
+        zIndexClass="z-[70]"
+        onClose={() => setDetailStudentId(null)}
+        onUpdated={loadFees}
       />
     </div>
   );

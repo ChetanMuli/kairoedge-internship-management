@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 
 const BADGE_STYLES = {
@@ -129,12 +130,12 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-xl', z
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
+  return createPortal(
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
-      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-2.5 sm:p-4 bg-[#07152E]/50 backdrop-blur-sm overscroll-none touch-none`}
+      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-2.5 sm:p-4 bg-[#07152E]/55 backdrop-blur-md overscroll-none touch-none`}
     >
       <div
         className={`bg-white rounded-2xl border border-blue-600/15 shadow-kairo-lg w-full ${maxWidth} max-h-[90dvh] flex flex-col overflow-hidden touch-auto`}
@@ -155,7 +156,8 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-xl', z
         </div>
         <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain touch-pan-y">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

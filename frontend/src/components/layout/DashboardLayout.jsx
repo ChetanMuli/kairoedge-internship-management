@@ -28,8 +28,64 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
   const [clearingNotifs, setClearingNotifs] = useState(false);
   const [searchValue, setSearchValue] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const notifRef = useRef(null);
+  const searchContainerRef = useRef(null);
+
+  useEffect(() => {
+    const clean = searchValue.trim();
+    if (clean.length < 2) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get('/auth/search', { params: { q: clean } });
+        if (!cancelled) setSearchResults(res.data.results || []);
+      } catch {
+        if (!cancelled) setSearchResults([]);
+      } finally {
+        if (!cancelled) setSearchLoading(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchValue]);
+
+  useEffect(() => {
+    if (!searchDropdownOpen) return;
+    const handleOutside = (e) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target)) {
+        setSearchDropdownOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setSearchDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [searchDropdownOpen]);
+
+  const handleSearchResultClick = (item) => {
+    setSearchDropdownOpen(false);
+    setMobileSearchOpen(false);
+    const nextFilter = item.filterValue || '';
+    setSearchValue(nextFilter);
+    onGlobalSearch?.(nextFilter);
+    navigate(`${roleBase}/${item.path}`);
+  };
 
   const roleBase =
     user?.role === 'super_admin'
@@ -329,7 +385,7 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
         className="flex-1 flex flex-col min-w-0 lg:min-h-0 lg:h-full lg:overflow-y-auto overflow-x-clip lg:overscroll-contain"
       >
         {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-blue-600/10 px-3.5 sm:px-7 py-3 sm:py-3.5 shrink-0">
+        <header ref={searchContainerRef} className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-blue-600/10 px-3.5 sm:px-7 py-3 sm:py-3.5 shrink-0">
           <div className="flex items-center justify-between gap-2 sm:gap-4">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
@@ -355,7 +411,10 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                 <>
                   <button
                     type="button"
-                    onClick={() => setMobileSearchOpen((v) => !v)}
+                    onClick={() => {
+                      setMobileSearchOpen((v) => !v);
+                      setSearchDropdownOpen(true);
+                    }}
                     aria-label="Toggle search"
                     className={`md:hidden p-2 rounded-xl border transition-colors ${
                       mobileSearchOpen
@@ -365,18 +424,75 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
                   >
                     <Search className="w-5 h-5" />
                   </button>
-                  <div className="hidden md:flex items-center bg-[#F4F8FD] border border-blue-600/10 rounded-xl px-3 py-2 w-60 focus-within:border-[#0062E6] focus-within:bg-white transition-all">
-                    <Search className="w-4 h-4 text-[#475D7D] mr-2 shrink-0" />
-                    <input
-                      type="text"
-                      value={searchValue}
-                      onChange={(e) => {
-                        setSearchValue(e.target.value);
-                        onGlobalSearch(e.target.value);
-                      }}
-                      placeholder="Search here..."
-                      className="bg-transparent text-sm outline-none w-full text-[#07152E] placeholder:text-[#475D7D]/70"
-                    />
+                  <div className="relative hidden md:block">
+                    <div className="flex items-center bg-[#F4F8FD] border border-blue-600/10 rounded-xl px-3 py-2 w-64 lg:w-72 focus-within:border-[#0062E6] focus-within:bg-white transition-all">
+                      <Search className="w-4 h-4 text-[#475D7D] mr-2 shrink-0" />
+                      <input
+                        type="text"
+                        value={searchValue}
+                        onFocus={() => setSearchDropdownOpen(true)}
+                        onChange={(e) => {
+                          setSearchValue(e.target.value);
+                          onGlobalSearch(e.target.value);
+                          setSearchDropdownOpen(true);
+                        }}
+                        placeholder="Search students, internships, tasks..."
+                        className="bg-transparent text-sm outline-none w-full text-[#07152E] placeholder:text-[#475D7D]/70"
+                      />
+                      {searchValue && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchValue('');
+                            onGlobalSearch('');
+                            setSearchResults([]);
+                          }}
+                          aria-label="Clear search"
+                          className="text-[#475D7D] hover:text-[#07152E] p-0.5 shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {searchDropdownOpen && searchValue.trim().length >= 2 && (
+                      <div className="absolute right-0 mt-2 w-96 bg-white rounded-2xl border border-blue-600/15 shadow-[0_20px_50px_-12px_rgba(7,21,46,0.22)] z-50 overflow-hidden">
+                        <div className="px-4 py-2.5 border-b border-blue-600/10 bg-[#F4F8FD] flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#475D7D]">
+                          <span>Quick Search Results</span>
+                          {searchLoading ? (
+                            <span className="text-[#0062E6]">Searching...</span>
+                          ) : (
+                            <span>{searchResults.length} found</span>
+                          )}
+                        </div>
+                        <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                          {searchLoading && !searchResults.length ? (
+                            <p className="text-xs text-[#475D7D] text-center py-6">Searching records...</p>
+                          ) : searchResults.length === 0 ? (
+                            <p className="text-xs text-[#475D7D] text-center py-6">
+                              No matching records for &ldquo;{searchValue.trim()}&rdquo;
+                            </p>
+                          ) : (
+                            searchResults.map((item) => (
+                              <button
+                                key={`${item.category}-${item.id}`}
+                                type="button"
+                                onClick={() => handleSearchResultClick(item)}
+                                className="w-full text-left px-4 py-2.5 hover:bg-[#EFF6FF]/70 flex items-center justify-between gap-3 transition-colors"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs font-bold text-[#07152E] truncate">{item.title}</p>
+                                  <p className="text-[11px] text-[#475D7D] truncate">{item.subtitle}</p>
+                                </div>
+                                <span className="px-2 py-0.5 rounded-full bg-[#E8F2FC] text-[#0062E6] text-[10px] font-bold shrink-0">
+                                  {item.category}
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </>
               )}
@@ -517,33 +633,64 @@ export default function DashboardLayout({ navItems, title, subtitle, children, o
             </div>
           </div>
 
-          {/* Mobile Expandable Search Input */}
+          {/* Mobile Expandable Search Input + Live Results */}
           {onGlobalSearch && mobileSearchOpen && (
-            <div className="mt-2.5 md:hidden flex items-center bg-[#F4F8FD] border border-blue-600/20 rounded-xl px-3 py-2 focus-within:border-[#0062E6] focus-within:bg-white transition-all">
-              <Search className="w-4 h-4 text-[#475D7D] mr-2 shrink-0" />
-              <input
-                type="text"
-                value={searchValue}
-                onChange={(e) => {
-                  setSearchValue(e.target.value);
-                  onGlobalSearch(e.target.value);
-                }}
-                placeholder="Search students, tasks, projects..."
-                className="bg-transparent text-sm outline-none w-full text-[#07152E] placeholder:text-[#475D7D]/70"
-                autoFocus
-              />
-              {searchValue && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchValue('');
-                    onGlobalSearch('');
+            <div className="mt-2.5 md:hidden space-y-2">
+              <div className="flex items-center bg-[#F4F8FD] border border-blue-600/20 rounded-xl px-3 py-2 focus-within:border-[#0062E6] focus-within:bg-white transition-all">
+                <Search className="w-4 h-4 text-[#475D7D] mr-2 shrink-0" />
+                <input
+                  type="text"
+                  value={searchValue}
+                  onFocus={() => setSearchDropdownOpen(true)}
+                  onChange={(e) => {
+                    setSearchValue(e.target.value);
+                    onGlobalSearch(e.target.value);
+                    setSearchDropdownOpen(true);
                   }}
-                  aria-label="Clear search"
-                  className="text-[#475D7D] p-0.5"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                  placeholder="Search students, internships, tasks..."
+                  className="bg-transparent text-sm outline-none w-full text-[#07152E] placeholder:text-[#475D7D]/70"
+                  autoFocus
+                />
+                {searchValue && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchValue('');
+                      onGlobalSearch('');
+                      setSearchResults([]);
+                    }}
+                    aria-label="Clear search"
+                    className="text-[#475D7D] p-0.5"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {searchDropdownOpen && searchValue.trim().length >= 2 && (
+                <div className="bg-white rounded-2xl border border-blue-600/15 shadow-lg overflow-hidden max-h-64 overflow-y-auto divide-y divide-slate-100">
+                  {searchLoading && !searchResults.length ? (
+                    <p className="text-xs text-[#475D7D] text-center py-4">Searching...</p>
+                  ) : searchResults.length === 0 ? (
+                    <p className="text-xs text-[#475D7D] text-center py-4">No matching records</p>
+                  ) : (
+                    searchResults.map((item) => (
+                      <button
+                        key={`mob-${item.category}-${item.id}`}
+                        type="button"
+                        onClick={() => handleSearchResultClick(item)}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-[#EFF6FF] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[#07152E] truncate">{item.title}</p>
+                          <p className="text-[11px] text-[#475D7D] truncate">{item.subtitle}</p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-[#E8F2FC] text-[#0062E6] text-[10px] font-bold shrink-0">
+                          {item.category}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
               )}
             </div>
           )}

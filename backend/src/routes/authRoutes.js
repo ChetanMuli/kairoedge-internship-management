@@ -50,5 +50,6 @@ router.get('/notifications', authenticate, ctrl.getNotifications);
 router.put('/notifications/read', authenticate, ctrl.markNotificationsRead);
 router.delete('/notifications', authenticate, ctrl.clearNotifications);
 router.delete('/notifications/:id', authenticate, ctrl.clearNotifications);
+router.get('/search', authenticate, ctrl.globalSearch);
 
 module.exports = router;

@@ -103,10 +103,10 @@ export function AdminOverview({ onNavigate }) {
             </div>
             <button
               type="button"
-              onClick={() => downloadFile('/reports/students?format=xlsx', 'KairoEdge_Students.xlsx')}
+              onClick={() => onNavigate?.('reports')}
               className="kairo-btn-secondary text-xs py-2 px-3"
             >
-              <Download className="w-3.5 h-3.5 text-[#0062E6]" /> Export
+              Reports Center →
             </button>
           </div>
 
