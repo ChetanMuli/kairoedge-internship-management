@@ -70,7 +70,15 @@ export default function LoginPage() {
       const loggedUser = await login(loginForm.email.trim(), loginForm.password);
       redirectByRole(loggedUser.role);
     } catch (err) {
-      setErrorBanner(err.response?.data?.error || 'Unable to sign in. Please check credentials.');
+      const status = err.response?.status;
+      const msg =
+        err.response?.data?.error ||
+        (status === 429
+          ? 'Too many login attempts. Please wait a minute and try again.'
+          : !err.response || status >= 500
+          ? 'Unable to connect to the server right now. Please check if the backend service is running.'
+          : 'Unable to sign in. Please check credentials.');
+      setErrorBanner(msg);
     } finally {
       setSubmitting(false);
     }

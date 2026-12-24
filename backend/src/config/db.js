@@ -19,6 +19,7 @@ const DB_CONFIG = {
   connectTimeout: 10000,
   dateStrings: true,
   charset: 'utf8mb4',
+  allowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL !== 'false',
 };
 
 let pool;
