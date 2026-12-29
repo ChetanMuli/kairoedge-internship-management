@@ -315,47 +315,56 @@ async function generateLetterPDFBuffer({
 
     if (isCompletion) {
       if (!letterheadFile) {
-        doc.rect(24, 24, pageWidth - 48, pageHeight - 48).lineWidth(1.4).strokeColor('#07152E').stroke();
-        doc.rect(29, 29, pageWidth - 58, pageHeight - 58).lineWidth(0.6).strokeColor('#0EC5F3').stroke();
+        doc.rect(24, 24, pageWidth - 48, pageHeight - 48).lineWidth(1.5).strokeColor('#07152E').stroke();
+        doc.rect(29, 29, pageWidth - 58, pageHeight - 58).lineWidth(0.7).strokeColor('#0EC5F3').stroke();
       } else {
-        drawCornerBrackets(42, 136, pageWidth - 42, 728, 16);
+        doc.rect(42, 136, pageWidth - 84, 590).lineWidth(0.55).strokeColor('#CBD5E1').stroke();
+        drawCornerBrackets(42, 136, pageWidth - 42, 726, 18);
       }
 
       doc
         .font('Helvetica-Bold')
-        .fontSize(8)
+        .fontSize(7.8)
         .fillColor('#0062E6')
-        .text('OFFICIAL CERTIFICATE OF MERIT & COMPLETION', 54, titleY - 4, {
+        .text('INDUSTRY INTERNSHIP & TECHNICAL TRAINING', 54, titleY - 3, {
           width: pageWidth - 108,
           align: 'center',
-          characterSpacing: 1.6,
+          characterSpacing: 1.8,
         });
 
       doc
         .font('Helvetica-Bold')
-        .fontSize(15.5)
+        .fontSize(17.5)
         .fillColor('#07152E')
-        .text('CERTIFICATE OF INTERNSHIP COMPLETION', 54, titleY + 9, {
+        .text('CERTIFICATE OF COMPLETION', 54, titleY + 10, {
           width: pageWidth - 108,
           align: 'center',
-          characterSpacing: 0.7,
+          characterSpacing: 1.1,
         });
 
-      // Executive Triple Accent Divider
+      // Executive Double Accent Divider with Centered Diamond Crest
+      const cx = pageWidth / 2;
       doc
-        .moveTo(pageWidth / 2 - 125, titleY + 31)
-        .lineTo(pageWidth / 2 + 125, titleY + 31)
-        .lineWidth(1.6)
+        .moveTo(cx - 130, titleY + 34)
+        .lineTo(cx - 10, titleY + 34)
+        .lineWidth(1.5)
         .strokeColor('#07152E')
         .stroke();
       doc
-        .moveTo(pageWidth / 2 - 70, titleY + 34.5)
-        .lineTo(pageWidth / 2 + 70, titleY + 34.5)
-        .lineWidth(1.2)
+        .moveTo(cx + 10, titleY + 34)
+        .lineTo(cx + 130, titleY + 34)
+        .lineWidth(1.5)
+        .strokeColor('#07152E')
+        .stroke();
+      doc.save().polygon([cx, titleY + 30.5], [cx + 4, titleY + 34], [cx, titleY + 37.5], [cx - 4, titleY + 34]).fill('#0EC5F3').restore();
+      doc
+        .moveTo(cx - 70, titleY + 39)
+        .lineTo(cx + 70, titleY + 39)
+        .lineWidth(1)
         .strokeColor('#0EC5F3')
         .stroke();
 
-      doc.y = titleY + 44;
+      doc.y = titleY + 49;
     } else if (isJoining) {
       doc
         .font('Helvetica-Bold')
@@ -404,7 +413,8 @@ async function generateLetterPDFBuffer({
     // Ref & Date Meta Strip
     const metaY = doc.y;
     if (isCompletion) {
-      doc.roundedRect(54, metaY, pageWidth - 108, 21, 4).fillAndStroke('#F8FBFF', '#DBEAFE');
+      doc.save().fillOpacity(0.45).roundedRect(54, metaY, pageWidth - 108, 21, 4).fill('#F8FBFF').restore();
+      doc.roundedRect(54, metaY, pageWidth - 108, 21, 4).lineWidth(0.6).strokeColor('#DBEAFE').stroke();
       doc
         .font('Helvetica-Bold')
         .fontSize(8.8)
@@ -453,25 +463,26 @@ async function generateLetterPDFBuffer({
         .fontSize(8.8)
         .heightOfString(collegeText, { width: pageWidth - 128, align: 'center' });
       const plaqueH = Math.max(54, 41 + collegeH + 6);
-      doc.save().fillOpacity(0.55).roundedRect(54, plaqueY, pageWidth - 108, plaqueH, 6).fill('#F8FBFF').restore();
+      doc.save().fillOpacity(0.45).roundedRect(54, plaqueY, pageWidth - 108, plaqueH, 6).fill('#F8FBFF').restore();
       doc.roundedRect(54, plaqueY, pageWidth - 108, plaqueH, 6).lineWidth(0.75).strokeColor('#DBEAFE').stroke();
       doc.rect(54, plaqueY, pageWidth - 108, 3).fill('#0062E6');
       doc
         .font('Helvetica-Bold')
         .fontSize(7.6)
         .fillColor('#475D7D')
-        .text('THIS IS TO PROUDLY CERTIFY THAT', 64, plaqueY + 9, {
+        .text('PROUDLY PRESENTED TO', 64, plaqueY + 9, {
           width: pageWidth - 128,
           align: 'center',
-          characterSpacing: 1.6,
+          characterSpacing: 1.8,
         });
       doc
         .font('Helvetica-Bold')
-        .fontSize(15)
+        .fontSize(16)
         .fillColor('#07152E')
         .text(String(student.name || '').toUpperCase(), 64, plaqueY + 20, {
           width: pageWidth - 128,
           align: 'center',
+          characterSpacing: 0.4,
         });
       doc
         .font('Helvetica-Bold')
@@ -558,28 +569,28 @@ async function generateLetterPDFBuffer({
         const attendanceStr =
           student.attendance?.total > 0
             ? `${student.attendance.percentage}% (${student.attendance.present}/${student.attendance.total} Sessions)`
-            : 'QR & Digital Registry Verified';
+            : 'Successfully Completed';
 
         const gridRows = [
           [
-            ['INTERN NAME', student.name],
-            ['CREDENTIAL REF. NO.', letterRecord.ref_no],
+            ['INTERN FULL NAME', student.name],
+            ['CERTIFICATE NO.', letterRecord.ref_no],
           ],
           [
-            ['TECHNOLOGY TRACK', student.domain_name || 'Software Engineering'],
+            ['SPECIALIZATION TRACK', student.domain_name || 'Software Engineering'],
             ['PROGRAM & TENURE', `${student.internship_type} — ${student.duration_label || `${student.duration_months} Months`}`],
           ],
           [
             ['COMMENCEMENT DATE', formatDateReadable(student.start_date)],
             [
-              student.attendance?.total > 0 ? 'ATTENDANCE & CONDUCT' : 'VERIFICATION MODE',
+              student.attendance?.total > 0 ? 'ATTENDANCE RECORD' : 'PROGRAM OUTCOME',
               attendanceStr,
             ],
           ],
         ];
 
         const cardH = headerBandH + gridRows.length * gridRowH;
-        doc.save().fillOpacity(0.45).roundedRect(cardX, cardY, cardW, cardH, 6).fill('#FFFFFF').restore();
+        doc.save().fillOpacity(0.4).roundedRect(cardX, cardY, cardW, cardH, 6).fill('#FFFFFF').restore();
         doc.roundedRect(cardX, cardY, cardW, cardH, 6).lineWidth(0.75).strokeColor('#CBD5E1').stroke();
         doc.roundedRect(cardX, cardY, cardW, headerBandH, 6).fill('#07152E');
         doc.rect(cardX, cardY + headerBandH - 6, cardW, 6).fill('#07152E');
@@ -588,15 +599,15 @@ async function generateLetterPDFBuffer({
           .font('Helvetica-Bold')
           .fontSize(7.8)
           .fillColor('#FFFFFF')
-          .text('OFFICIAL INTERNSHIP CREDENTIAL & PERFORMANCE RECORD', cardX + 12, cardY + 6.5, {
-            width: cardW - 110,
+          .text('OFFICIAL INTERNSHIP CREDENTIAL SUMMARY', cardX + 12, cardY + 6.5, {
+            width: cardW - 140,
             characterSpacing: 0.8,
           });
         doc
           .font('Helvetica-Bold')
           .fontSize(7.2)
           .fillColor('#0EC5F3')
-          .text('VERIFIED RECORD', cardX + 12, cardY + 7, {
+          .text('KAIROEDGE TECHNOLOGIES', cardX + 12, cardY + 7, {
             width: cardW - 24,
             align: 'right',
             characterSpacing: 0.7,
@@ -632,7 +643,7 @@ async function generateLetterPDFBuffer({
             doc
               .font('Helvetica-Bold')
               .fontSize(8.6)
-              .fillColor(lbl.includes('REF. NO.') ? '#0062E6' : '#07152E')
+              .fillColor(lbl.includes('REF. NO.') || lbl.includes('CERTIFICATE NO.') ? '#0062E6' : '#07152E')
               .text(String(val || '—'), cx, ry + 15, {
                 width: halfW - 20,
                 ellipsis: true,
@@ -654,7 +665,6 @@ async function generateLetterPDFBuffer({
             ['College & Qualification', `${student.college} (${student.course})`],
             ['Technology Track / Domain', student.domain_name || 'Software Engineering'],
             ['Program & Duration', `${student.internship_type} — ${student.duration_label || `${student.duration_months} Months`}`],
-            ['Assigned Cohort', student.batch_name || 'Standard Cohort'],
             ['Date of Joining', formatDateReadable(student.start_date)],
             ['Joining Ref. No.', letterRecord.ref_no],
           ]
