@@ -1,8 +1,30 @@
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
+const fs = require('fs');
+const path = require('path');
 const { query } = require('../config/db');
 const { logAudit } = require('../utils/audit');
 const { parseTeacherPermissions } = require('../utils/helpers');
+
+function safePdfText(v) {
+  if (v === null || v === undefined || v === '') return '-';
+  return String(v)
+    .replace(/\u20B9/g, 'Rs.')
+    .replace(/[\u2014\u2013]/g, '-')
+    .replace(/\u2022/g, '|')
+    .replace(/[^\x20-\x7E\n]/g, ' ')
+    .trim() || '-';
+}
+
+function resolveLogoPath() {
+  const p = path.join(__dirname, '..', '..', 'uploads', 'company', 'kairoedge-logo-circle.jpg');
+  return fs.existsSync(p) ? p : null;
+}
+
+function isSummaryRow(row = {}) {
+  const firstVals = [row.name, row.student_name, row.college, row.period, row.task_title];
+  return firstVals.some((v) => typeof v === 'string' && v.toUpperCase().startsWith('TOTAL'));
+}
 
 function toCSV(headers, rows) {
   const esc = (v) => {
@@ -13,97 +35,320 @@ function toCSV(headers, rows) {
   return [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
 }
 
-async function toExcelBuffer(sheetTitle, columns, rows) {
+async function toExcelBuffer(sheetTitle, columns, rows, subtitle = '') {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'KairoEdge IMS';
   const ws = wb.addWorksheet(sheetTitle.slice(0, 31));
+  const colCount = Math.max(columns.length, 1);
 
-  ws.columns = columns.map((c) => ({ header: c.label, key: c.key, width: c.width || 22 }));
-  const headerRow = ws.getRow(1);
-  headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  // Title & Subtitle Banner Rows
+  ws.addRow([`KairoEdge Technologies Pvt. Ltd. — ${sheetTitle}`]);
+  ws.mergeCells(1, 1, 1, colCount);
+  const titleRow = ws.getRow(1);
+  titleRow.font = { bold: true, size: 13, color: { argb: 'FFFFFFFF' } };
+  titleRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF07152E' } };
+  titleRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  titleRow.height = 28;
+
+  ws.addRow([subtitle || `Records: ${rows.length} | Generated: ${new Date().toLocaleString('en-IN')}`]);
+  ws.mergeCells(2, 1, 2, colCount);
+  const subRow = ws.getRow(2);
+  subRow.font = { italic: true, size: 9.5, color: { argb: 'FF475D7D' } };
+  subRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF4F8FD' } };
+  subRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  subRow.height = 20;
+
+  // Header Row (Row 3)
+  ws.columns = columns.map((c) => ({ key: c.key, width: c.width || 20 }));
+  const headerRow = ws.addRow(columns.map((c) => c.label));
+  headerRow.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
   headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0062E6' } };
-  headerRow.height = 24;
+  headerRow.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+  headerRow.height = 26;
+  headerRow.eachCell((cell) => {
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FF0052C2' } },
+      bottom: { style: 'thin', color: { argb: 'FF0052C2' } },
+      left: { style: 'thin', color: { argb: 'FF3B82F6' } },
+      right: { style: 'thin', color: { argb: 'FF3B82F6' } },
+    };
+  });
 
-  for (const row of rows) {
-    ws.addRow(row);
-  }
+  ws.views = [{ state: 'frozen', ySplit: 3 }];
+
+  rows.forEach((rowObj, idx) => {
+    const summary = isSummaryRow(rowObj);
+    const added = ws.addRow(
+      columns.map((c) => {
+        const val = rowObj[c.key];
+        return val === null || val === undefined || val === '' ? '-' : val;
+      })
+    );
+    added.height = 22;
+    added.eachCell((cell, colNumber) => {
+      const colMeta = columns[colNumber - 1] || {};
+      const isNum = colMeta.align === 'right' || typeof rowObj[colMeta.key] === 'number';
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: isNum ? 'right' : 'left',
+        wrapText: true,
+      };
+      cell.font = summary
+        ? { bold: true, size: 10, color: { argb: 'FF07152E' } }
+        : { size: 9.5, color: { argb: 'FF0F172A' } };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: summary ? 'FFDBEAFE' : idx % 2 === 1 ? 'FFF8FBFF' : 'FFFFFFFF' },
+      };
+      cell.border = {
+        top: { style: 'thin', color: { argb: summary ? 'FF0062E6' : 'FFE2E8F0' } },
+        bottom: { style: 'thin', color: { argb: summary ? 'FF0062E6' : 'FFE2E8F0' } },
+        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      };
+    });
+  });
+
   return wb.xlsx.writeBuffer();
 }
 
 function toPDFBuffer(title, subtitle, columns, rows) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36 });
+    // Auto-select A3 landscape when >11 columns so wide tables never squish or overlap
+    const pageSize = columns.length > 11 ? 'A3' : 'A4';
+    const margin = 28;
+    const doc = new PDFDocument({
+      size: pageSize,
+      layout: 'landscape',
+      margin,
+      bufferPages: true,
+    });
     const chunks = [];
     doc.on('data', (c) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
     const pageWidth = doc.page.width;
-    doc.rect(0, 0, pageWidth, 8).fill('#0062E6');
+    const pageHeight = doc.page.height;
+    const usableWidth = pageWidth - margin * 2;
+    const logoPath = resolveLogoPath();
 
-    doc.font('Helvetica-Bold').fontSize(15).fillColor('#07152E').text(`KairoEdge IMS — ${title}`, 36, 24);
-    doc
-      .font('Helvetica')
-      .fontSize(9)
-      .fillColor('#475D7D')
-      .text(`${subtitle}  |  Generated: ${new Date().toLocaleString('en-IN')}`, 36, 44);
+    // Compute proportional column widths from c.width metadata
+    const rawWeights = columns.map((c) => Math.max(8, Number(c.width || 16)));
+    const totalWeight = rawWeights.reduce((a, b) => a + b, 0) || 1;
+    const colWidths = rawWeights.map((w) => (w / totalWeight) * usableWidth);
+    const colXs = [];
+    let curX = margin;
+    for (const w of colWidths) {
+      colXs.push(curX);
+      curX += w;
+    }
 
-    doc.y = 68;
-    const usableWidth = pageWidth - 72;
-    const colWidth = usableWidth / columns.length;
+    const baseFontSize = columns.length > 14 ? 7.2 : columns.length > 9 ? 7.8 : 8.4;
+    const headerFontSize = columns.length > 14 ? 7.5 : 8.2;
 
-    const drawHeader = () => {
-      const y = doc.y;
-      doc.rect(36, y, usableWidth, 22).fill('#0062E6');
-      columns.forEach((c, idx) => {
+    const drawPageBanner = (isFirstPage) => {
+      doc.rect(0, 0, pageWidth, 4).fill('#0062E6');
+      doc.rect(pageWidth * 0.72, 0, pageWidth * 0.28, 4).fill('#0EC5F3');
+
+      if (isFirstPage) {
+        doc.rect(0, 4, pageWidth, 56).fill('#F8FBFF');
+        doc.moveTo(0, 60).lineTo(pageWidth, 60).lineWidth(0.75).strokeColor('#DBEAFE').stroke();
+        if (logoPath) {
+          try {
+            doc.roundedRect(margin, 12, 38, 38, 6).fillAndStroke('#FFFFFF', '#DBEAFE');
+            doc.image(logoPath, margin + 3, 15, { width: 32, height: 32, fit: [32, 32] });
+          } catch {
+            // ignore
+          }
+        }
+        const tLeft = logoPath ? margin + 48 : margin;
         doc
           .font('Helvetica-Bold')
-          .fontSize(8.5)
-          .fillColor('#FFFFFF')
-          .text(c.label, 40 + idx * colWidth, y + 6, { width: colWidth - 8, ellipsis: true });
-      });
-      doc.y = y + 24;
-    };
-
-    drawHeader();
-
-    rows.forEach((r, rowIdx) => {
-      if (doc.y > doc.page.height - 56) {
-        doc.addPage({ size: 'A4', layout: 'landscape', margin: 36 });
-        doc.y = 36;
-        drawHeader();
-      }
-      const y = doc.y;
-      if (rowIdx % 2 === 1) {
-        doc.rect(36, y, usableWidth, 20).fill('#F4F8FD');
-      }
-      columns.forEach((c, idx) => {
-        const val = r[c.key] ?? '-';
+          .fontSize(13.5)
+          .fillColor('#07152E')
+          .text(safePdfText(`KairoEdge Technologies — ${title}`), tLeft, 15, {
+            width: usableWidth - 60,
+          });
         doc
           .font('Helvetica')
-          .fontSize(8)
-          .fillColor('#0F172A')
-          .text(String(val), 40 + idx * colWidth, y + 5, { width: colWidth - 8, ellipsis: true });
+          .fontSize(8.2)
+          .fillColor('#475D7D')
+          .text(
+            safePdfText(`${subtitle}  |  Generated: ${new Date().toLocaleString('en-IN')}`),
+            tLeft,
+            34,
+            { width: usableWidth - 60 }
+          );
+        doc.y = 70;
+      } else {
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(9)
+          .fillColor('#475D7D')
+          .text(safePdfText(`KairoEdge — ${title} (Continued)`), margin, 14, { width: usableWidth });
+        doc.y = 30;
+      }
+    };
+
+    const drawTableHeader = () => {
+      // Measure header wrapped height
+      doc.font('Helvetica-Bold').fontSize(headerFontSize);
+      let maxHeaderH = 12;
+      columns.forEach((c, i) => {
+        const h = doc.heightOfString(safePdfText(c.label), { width: Math.max(20, colWidths[i] - 8) });
+        if (h > maxHeaderH) maxHeaderH = h;
       });
-      doc.y = y + 20;
-    });
+      const hdrH = Math.max(22, Math.ceil(maxHeaderH) + 10);
+      const y = doc.y;
+      doc.rect(margin, y, usableWidth, hdrH).fill('#0062E6');
+
+      columns.forEach((c, idx) => {
+        const w = colWidths[idx];
+        const align = c.align || 'left';
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(headerFontSize)
+          .fillColor('#FFFFFF')
+          .text(safePdfText(c.label), colXs[idx] + 4, y + 5, {
+            width: Math.max(12, w - 8),
+            align,
+          });
+      });
+      doc.y = y + hdrH;
+    };
+
+    drawPageBanner(true);
+    drawTableHeader();
+
+    if (!rows.length) {
+      const emptyY = doc.y + 8;
+      doc.roundedRect(margin, emptyY, usableWidth, 36, 6).fillAndStroke('#F8FAFC', '#CBD5E1');
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(9.5)
+        .fillColor('#64748B')
+        .text('No records match the selected filters.', margin + 12, emptyY + 12, {
+          width: usableWidth - 24,
+          align: 'center',
+        });
+    } else {
+      rows.forEach((r, rowIdx) => {
+        const summary = isSummaryRow(r);
+        doc.font(summary ? 'Helvetica-Bold' : 'Helvetica').fontSize(baseFontSize);
+
+        // Compute dynamic wrapped height across all cells in this row
+        let maxCellH = 11;
+        const cellTexts = columns.map((c, idx) => {
+          const txt = safePdfText(r[c.key]);
+          const h = doc.heightOfString(txt, { width: Math.max(12, colWidths[idx] - 8) });
+          if (h > maxCellH) maxCellH = h;
+          return txt;
+        });
+        const rowH = Math.max(19, Math.min(95, Math.ceil(maxCellH) + 9));
+
+        if (doc.y + rowH > pageHeight - 36) {
+          doc.addPage({ size: pageSize, layout: 'landscape', margin });
+          drawPageBanner(false);
+          drawTableHeader();
+        }
+
+        const y = doc.y;
+        const bgHex = summary ? '#DBEAFE' : rowIdx % 2 === 1 ? '#F8FBFF' : '#FFFFFF';
+        doc.rect(margin, y, usableWidth, rowH).fill(bgHex);
+        doc
+          .rect(margin, y, usableWidth, rowH)
+          .lineWidth(summary ? 0.8 : 0.45)
+          .strokeColor(summary ? '#0062E6' : '#CBD5E1')
+          .stroke();
+
+        columns.forEach((c, idx) => {
+          if (idx > 0) {
+            doc
+              .moveTo(colXs[idx], y)
+              .lineTo(colXs[idx], y + rowH)
+              .lineWidth(0.35)
+              .strokeColor('#E2E8F0')
+              .stroke();
+          }
+          const isNumeric =
+            c.align === 'right' ||
+            typeof r[c.key] === 'number' ||
+            ['percentage', 'total', 'present', 'leave', 'absent', 'online', 'offline'].includes(c.key);
+          doc
+            .font(summary ? 'Helvetica-Bold' : 'Helvetica')
+            .fontSize(baseFontSize)
+            .fillColor(summary ? '#07152E' : '#0F172A')
+            .text(cellTexts[idx], colXs[idx] + 4, y + 4.5, {
+              width: Math.max(12, colWidths[idx] - 8),
+              align: c.align || (isNumeric && !summary ? 'right' : 'left'),
+            });
+        });
+        doc.y = y + rowH;
+      });
+    }
+
+    // Add Page X of Y Footer across all buffered pages
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      doc
+        .font('Helvetica')
+        .fontSize(7.5)
+        .fillColor('#64748B')
+        .text(
+          `KairoEdge Technologies Private Limited  •  Page ${i + 1} of ${range.count}`,
+          margin,
+          pageHeight - 20,
+          { width: usableWidth, align: 'center' }
+        );
+    }
 
     doc.end();
   });
 }
 
+function getIsoWeekInfo(dateStr) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  const day = dt.getUTCDay() || 7; // Mon=1 .. Sun=7
+  const mon = new Date(dt);
+  mon.setUTCDate(dt.getUTCDate() - (day - 1));
+  const sun = new Date(mon);
+  sun.setUTCDate(mon.getUTCDate() + 6);
+  const fmt = (obj) =>
+    obj.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' });
+  const weekKey = mon.toISOString().slice(0, 10);
+  return { weekKey, label: `${fmt(mon)} - ${fmt(sun)} ${sun.getUTCFullYear()}` };
+}
+
+function getMonthInfo(dateStr) {
+  const [y, m] = String(dateStr).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, 1));
+  const monthKey = `${y}-${String(m).padStart(2, '0')}`;
+  const label = dt.toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return { monthKey, label };
+}
+
 async function fetchAttendanceReportData(req) {
-  const { batch_id, domain_id, from_date, to_date, mode = 'student-wise' } = req.query;
+  const { batch_id, domain_id, college, from_date, to_date, mode = 'student-wise' } = req.query;
   let sql = `
-    SELECT s.session_date, b.name AS batch_name, d.name AS domain_name,
-           u.id AS student_id, u.name AS student_name, u.email AS student_email,
+    SELECT DATE_FORMAT(s.session_date, '%Y-%m-%d') AS session_date,
+           b.name AS batch_name,
+           COALESCE(d.name, pd.name, 'N/A') AS domain_name,
+           u.id AS student_id, u.name AS student_name, u.mobile AS student_mobile, u.email AS student_email,
+           COALESCE(NULLIF(TRIM(sp.college), ''), 'Unspecified College') AS college,
+           sp.course,
            COALESCE(ar.status, IF(s.open_to <= NOW(), 'Absent', 'Pending')) AS status,
+           IF(ar.status = 'Present', COALESCE(ar.mode, 'Offline'), '-') AS att_mode,
            s.topic
     FROM attendance_sessions s
-    JOIN batches b ON b.id = s.batch_id
-    LEFT JOIN domains d ON d.id = b.domain_id
+    JOIN batches b ON b.id = s.batch_id AND b.deleted_at IS NULL
     JOIN student_profiles sp ON sp.batch_id = b.id
-    JOIN users u ON u.id = sp.user_id
+    JOIN users u ON u.id = sp.user_id AND u.deleted_at IS NULL
+    LEFT JOIN domains d ON d.id = COALESCE(sp.domain_id, b.domain_id)
+    LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
     LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = u.id
     WHERE u.role = 'student' AND u.status IN ('approved','active','completed')
   `;
@@ -118,8 +363,12 @@ async function fetchAttendanceReportData(req) {
     params.push(Number(batch_id));
   }
   if (domain_id) {
-    sql += ' AND b.domain_id = ?';
-    params.push(Number(domain_id));
+    sql += ' AND (sp.domain_id = ? OR sp.preferred_domain_id = ? OR b.domain_id = ?)';
+    params.push(Number(domain_id), Number(domain_id), Number(domain_id));
+  }
+  if (college) {
+    sql += ' AND sp.college LIKE ?';
+    params.push(`%${college}%`);
   }
   if (from_date) {
     sql += ' AND s.session_date >= ?';
@@ -132,71 +381,287 @@ async function fetchAttendanceReportData(req) {
   sql += ' ORDER BY s.session_date DESC, u.name ASC';
   const raw = await query(sql, params);
 
-  if (mode === 'student-wise') {
+  const tallyStats = (target, r) => {
+    target.total += 1;
+    if (r.status === 'Present') {
+      target.present += 1;
+      if (r.att_mode === 'Online') target.online += 1;
+      else target.offline += 1;
+    } else if (r.status === 'Leave') {
+      target.leave += 1;
+    } else if (r.status === 'Absent') {
+      target.absent += 1;
+    }
+  };
+
+  const appendAttendanceTotalRow = (rows, labelKey) => {
+    if (!rows.length) return rows;
+    const sum = rows.reduce(
+      (acc, r) => {
+        acc.total += Number(r.total || 0);
+        acc.present += Number(r.present || 0);
+        acc.online += Number(r.online || 0);
+        acc.offline += Number(r.offline || 0);
+        acc.leave += Number(r.leave || 0);
+        acc.absent += Number(r.absent || 0);
+        return acc;
+      },
+      { total: 0, present: 0, online: 0, offline: 0, leave: 0, absent: 0 }
+    );
+    const totalRow = {};
+    totalRow[labelKey] = `TOTAL (${rows.length})`;
+    Object.assign(totalRow, sum, {
+      percentage: sum.total > 0 ? `${Math.round((sum.present / sum.total) * 100)}%` : '0%',
+    });
+    return [...rows, totalRow];
+  };
+
+  if (mode === 'daily') {
+    const columns = [
+      { label: 'Date', key: 'session_date', width: 12 },
+      { label: 'Student Name', key: 'student_name', width: 22 },
+      { label: 'Mobile', key: 'student_mobile', width: 13 },
+      { label: 'College', key: 'college', width: 26 },
+      { label: 'Internship', key: 'batch_name', width: 18 },
+      { label: 'Domain', key: 'domain_name', width: 18 },
+      { label: 'Topic', key: 'topic', width: 24 },
+      { label: 'Mode', key: 'att_mode', width: 10 },
+      { label: 'Status', key: 'status', width: 11 },
+    ];
+    return {
+      columns,
+      rows: raw,
+      title: college ? `Daily Attendance Register — ${college}` : 'Daily Attendance Register',
+    };
+  }
+
+  if (mode === 'weekly') {
     const map = new Map();
     for (const r of raw) {
-      if (!map.has(r.student_id)) {
-        map.set(r.student_id, {
+      const { weekKey, label } = getIsoWeekInfo(r.session_date);
+      const key = `${weekKey}__${r.student_id}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          weekKey,
+          period: label,
           student_name: r.student_name,
-          student_email: r.student_email,
+          student_mobile: r.student_mobile,
+          college: r.college,
           batch_name: r.batch_name,
           domain_name: r.domain_name,
           total: 0,
           present: 0,
+          online: 0,
+          offline: 0,
           leave: 0,
           absent: 0,
         });
       }
-      const entry = map.get(r.student_id);
-      entry.total += 1;
-      if (r.status === 'Present') entry.present += 1;
-      else if (r.status === 'Leave') entry.leave += 1;
-      else if (r.status === 'Absent') entry.absent += 1;
+      tallyStats(map.get(key), r);
     }
-    const rows = Array.from(map.values()).map((e) => ({
-      ...e,
-      percentage: e.total > 0 ? `${Math.round((e.present / e.total) * 100)}%` : '0%',
-    }));
+    const baseRows = Array.from(map.values())
+      .sort((a, b) => b.weekKey.localeCompare(a.weekKey) || a.student_name.localeCompare(b.student_name))
+      .map((e) => ({
+        ...e,
+        percentage: e.total > 0 ? `${Math.round((e.present / e.total) * 100)}%` : '0%',
+      }));
     const columns = [
-      { label: 'Student Name', key: 'student_name', width: 24 },
-      { label: 'Email', key: 'student_email', width: 28 },
-      { label: 'Batch', key: 'batch_name', width: 18 },
-      { label: 'Domain', key: 'domain_name', width: 24 },
-      { label: 'Sessions', key: 'total', width: 12 },
-      { label: 'Present', key: 'present', width: 12 },
-      { label: 'Leave', key: 'leave', width: 12 },
-      { label: 'Absent', key: 'absent', width: 12 },
-      { label: 'Attendance %', key: 'percentage', width: 15 },
+      { label: 'Week Period', key: 'period', width: 20 },
+      { label: 'Student Name', key: 'student_name', width: 22 },
+      { label: 'Mobile', key: 'student_mobile', width: 12 },
+      { label: 'College', key: 'college', width: 24 },
+      { label: 'Internship', key: 'batch_name', width: 18 },
+      { label: 'Sessions', key: 'total', width: 9, align: 'right' },
+      { label: 'Present', key: 'present', width: 9, align: 'right' },
+      { label: 'Online', key: 'online', width: 8, align: 'right' },
+      { label: 'Offline', key: 'offline', width: 8, align: 'right' },
+      { label: 'Leave', key: 'leave', width: 8, align: 'right' },
+      { label: 'Absent', key: 'absent', width: 8, align: 'right' },
+      { label: 'Att %', key: 'percentage', width: 9, align: 'right' },
     ];
-    return { columns, rows, title: 'Attendance Summary Report (Student-Wise)' };
+    return {
+      columns,
+      rows: appendAttendanceTotalRow(baseRows, 'period'),
+      title: college ? `Weekly Attendance Report — ${college}` : 'Weekly Attendance Report',
+    };
   }
 
+  if (mode === 'monthly') {
+    const map = new Map();
+    for (const r of raw) {
+      const { monthKey, label } = getMonthInfo(r.session_date);
+      const key = `${monthKey}__${r.student_id}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          monthKey,
+          period: label,
+          student_name: r.student_name,
+          student_mobile: r.student_mobile,
+          college: r.college,
+          batch_name: r.batch_name,
+          domain_name: r.domain_name,
+          total: 0,
+          present: 0,
+          online: 0,
+          offline: 0,
+          leave: 0,
+          absent: 0,
+        });
+      }
+      tallyStats(map.get(key), r);
+    }
+    const baseRows = Array.from(map.values())
+      .sort((a, b) => b.monthKey.localeCompare(a.monthKey) || a.student_name.localeCompare(b.student_name))
+      .map((e) => ({
+        ...e,
+        percentage: e.total > 0 ? `${Math.round((e.present / e.total) * 100)}%` : '0%',
+      }));
+    const columns = [
+      { label: 'Month', key: 'period', width: 14 },
+      { label: 'Student Name', key: 'student_name', width: 22 },
+      { label: 'Mobile', key: 'student_mobile', width: 12 },
+      { label: 'College', key: 'college', width: 24 },
+      { label: 'Internship', key: 'batch_name', width: 18 },
+      { label: 'Sessions', key: 'total', width: 9, align: 'right' },
+      { label: 'Present', key: 'present', width: 9, align: 'right' },
+      { label: 'Online', key: 'online', width: 8, align: 'right' },
+      { label: 'Offline', key: 'offline', width: 8, align: 'right' },
+      { label: 'Leave', key: 'leave', width: 8, align: 'right' },
+      { label: 'Absent', key: 'absent', width: 8, align: 'right' },
+      { label: 'Att %', key: 'percentage', width: 9, align: 'right' },
+    ];
+    return {
+      columns,
+      rows: appendAttendanceTotalRow(baseRows, 'period'),
+      title: college ? `Monthly Attendance Report — ${college}` : 'Monthly Attendance Report',
+    };
+  }
+
+  if (mode === 'college-wise') {
+    const map = new Map();
+    for (const r of raw) {
+      const cName = r.college || 'Unspecified College';
+      if (!map.has(cName)) {
+        map.set(cName, {
+          college: cName,
+          studentsSet: new Set(),
+          total: 0,
+          present: 0,
+          online: 0,
+          offline: 0,
+          leave: 0,
+          absent: 0,
+        });
+      }
+      const entry = map.get(cName);
+      entry.studentsSet.add(r.student_id);
+      tallyStats(entry, r);
+    }
+    const baseRows = Array.from(map.values())
+      .map((e) => ({
+        college: e.college,
+        student_count: e.studentsSet.size,
+        total: e.total,
+        present: e.present,
+        online: e.online,
+        offline: e.offline,
+        leave: e.leave,
+        absent: e.absent,
+        percentage: e.total > 0 ? `${Math.round((e.present / e.total) * 100)}%` : '0%',
+      }))
+      .sort((a, b) => b.student_count - a.student_count || a.college.localeCompare(b.college));
+
+    const columns = [
+      { label: 'College Name', key: 'college', width: 34 },
+      { label: 'Students', key: 'student_count', width: 10, align: 'right' },
+      { label: 'Session Logs', key: 'total', width: 12, align: 'right' },
+      { label: 'Present', key: 'present', width: 10, align: 'right' },
+      { label: 'Online', key: 'online', width: 9, align: 'right' },
+      { label: 'Offline', key: 'offline', width: 9, align: 'right' },
+      { label: 'Leave', key: 'leave', width: 9, align: 'right' },
+      { label: 'Absent', key: 'absent', width: 9, align: 'right' },
+      { label: 'Attendance %', key: 'percentage', width: 12, align: 'right' },
+    ];
+    const rows = appendAttendanceTotalRow(baseRows, 'college');
+    if (rows.length > 0 && baseRows.length > 0) {
+      rows[rows.length - 1].student_count = baseRows.reduce((s, r) => s + r.student_count, 0);
+    }
+    return { columns, rows, title: 'College-Wise Attendance Summary Report' };
+  }
+
+  // Default: student-wise
+  const map = new Map();
+  for (const r of raw) {
+    if (!map.has(r.student_id)) {
+      map.set(r.student_id, {
+        student_name: r.student_name,
+        student_mobile: r.student_mobile,
+        student_email: r.student_email,
+        college: r.college,
+        batch_name: r.batch_name,
+        domain_name: r.domain_name,
+        total: 0,
+        present: 0,
+        online: 0,
+        offline: 0,
+        leave: 0,
+        absent: 0,
+      });
+    }
+    tallyStats(map.get(r.student_id), r);
+  }
+  const baseRows = Array.from(map.values()).map((e) => ({
+    ...e,
+    percentage: e.total > 0 ? `${Math.round((e.present / e.total) * 100)}%` : '0%',
+  }));
   const columns = [
-    { label: 'Date', key: 'session_date', width: 14 },
-    { label: 'Batch', key: 'batch_name', width: 18 },
-    { label: 'Domain', key: 'domain_name', width: 22 },
-    { label: 'Student', key: 'student_name', width: 24 },
-    { label: 'Topic', key: 'topic', width: 26 },
-    { label: 'Status', key: 'status', width: 14 },
+    { label: 'Student Name', key: 'student_name', width: 22 },
+    { label: 'Mobile', key: 'student_mobile', width: 13 },
+    { label: 'College', key: 'college', width: 26 },
+    { label: 'Internship', key: 'batch_name', width: 18 },
+    { label: 'Domain', key: 'domain_name', width: 18 },
+    { label: 'Sessions', key: 'total', width: 9, align: 'right' },
+    { label: 'Present', key: 'present', width: 9, align: 'right' },
+    { label: 'Online', key: 'online', width: 8, align: 'right' },
+    { label: 'Offline', key: 'offline', width: 8, align: 'right' },
+    { label: 'Leave', key: 'leave', width: 8, align: 'right' },
+    { label: 'Absent', key: 'absent', width: 8, align: 'right' },
+    { label: 'Att %', key: 'percentage', width: 9, align: 'right' },
   ];
-  return { columns, rows: raw, title: 'Daily Attendance Register' };
+  return {
+    columns,
+    rows: appendAttendanceTotalRow(baseRows, 'student_name'),
+    title: college ? `Student Attendance Summary — ${college}` : 'Attendance Summary Report (Student-Wise)',
+  };
 }
 
 async function fetchTaskReportData(req) {
-  const { batch_id, domain_id, status } = req.query;
+  const { batch_id, domain_id, college, status, from_date, to_date, mode = 'detailed' } = req.query;
   let sql = `
-    SELECT t.title AS task_title, t.deadline, t.max_marks,
-           b.name AS batch_name, d.name AS domain_name,
-           u.name AS student_name, u.email AS student_email,
+    SELECT t.title AS task_title,
+           DATE_FORMAT(t.deadline, '%Y-%m-%d') AS deadline,
+           COALESCE(b.name, 'General') AS batch_name,
+           COALESCE(d.name, pd.name, 'All Tracks') AS domain_name,
+           u.id AS student_id, u.name AS student_name, u.mobile AS student_mobile, u.email AS student_email,
+           COALESCE(NULLIF(TRIM(sp.college), ''), 'Unspecified College') AS college,
+           sp.course,
            COALESCE(ts.status, 'Pending') AS submission_status,
-           ts.marks, ts.remark, ts.submitted_at
+           ts.remark,
+           COALESCE(DATE_FORMAT(ts.submitted_at, '%Y-%m-%d %H:%i'), '-') AS submitted_at
     FROM tasks t
     LEFT JOIN batches b ON b.id = t.batch_id
-    LEFT JOIN domains d ON d.id = t.domain_id
-    JOIN student_profiles sp ON (sp.batch_id = t.batch_id OR (t.batch_id IS NULL AND sp.domain_id = t.domain_id))
-    JOIN users u ON u.id = sp.user_id
+    JOIN student_profiles sp ON (
+      (t.student_id IS NOT NULL AND sp.user_id = t.student_id)
+      OR (
+        t.student_id IS NULL
+        AND (sp.batch_id = t.batch_id OR (t.batch_id IS NULL AND sp.domain_id = t.domain_id))
+      )
+    )
+    JOIN users u ON u.id = sp.user_id AND u.deleted_at IS NULL
+    LEFT JOIN domains d ON d.id = COALESCE(t.domain_id, sp.domain_id)
+    LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
     LEFT JOIN task_submissions ts ON ts.task_id = t.id AND ts.student_id = u.id
-    WHERE u.role = 'student' AND u.status IN ('approved','active','completed')
+    WHERE t.deleted_at IS NULL AND u.role = 'student' AND u.status IN ('approved','active','completed')
   `;
   const params = [];
 
@@ -205,31 +670,113 @@ async function fetchTaskReportData(req) {
     params.push(req.user.id);
   }
   if (batch_id) {
-    sql += ' AND t.batch_id = ?';
-    params.push(Number(batch_id));
+    sql += ' AND (t.batch_id = ? OR sp.batch_id = ?)';
+    params.push(Number(batch_id), Number(batch_id));
   }
   if (domain_id) {
-    sql += ' AND t.domain_id = ?';
-    params.push(Number(domain_id));
+    sql += ' AND (t.domain_id = ? OR sp.domain_id = ?)';
+    params.push(Number(domain_id), Number(domain_id));
+  }
+  if (college) {
+    sql += ' AND sp.college LIKE ?';
+    params.push(`%${college}%`);
   }
   if (status) {
     sql += " AND COALESCE(ts.status, 'Pending') = ?";
     params.push(status);
   }
-  sql += ' ORDER BY t.deadline DESC, u.name ASC';
+  if (from_date) {
+    sql += ' AND t.deadline >= ?';
+    params.push(from_date);
+  }
+  if (to_date) {
+    sql += ' AND t.deadline <= ?';
+    params.push(to_date);
+  }
+  sql += ' ORDER BY t.deadline DESC, sp.college ASC, u.name ASC';
   const rows = await query(sql, params);
 
+  if (mode === 'college-wise') {
+    const map = new Map();
+    for (const r of rows) {
+      const cName = r.college || 'Unspecified College';
+      if (!map.has(cName)) {
+        map.set(cName, {
+          college: cName,
+          studentsSet: new Set(),
+          total_tasks: 0,
+          reviewed: 0,
+          submitted: 0,
+          pending: 0,
+        });
+      }
+      const entry = map.get(cName);
+      entry.studentsSet.add(r.student_id);
+      entry.total_tasks += 1;
+      if (r.submission_status === 'Reviewed') entry.reviewed += 1;
+      else if (r.submission_status === 'Submitted') entry.submitted += 1;
+      else entry.pending += 1;
+    }
+    const summaryRows = Array.from(map.values())
+      .map((e) => {
+        const done = e.reviewed + e.submitted;
+        return {
+          college: e.college,
+          student_count: e.studentsSet.size,
+          total_tasks: e.total_tasks,
+          reviewed: e.reviewed,
+          submitted: e.submitted,
+          pending: e.pending,
+          completion_pct: e.total_tasks > 0 ? `${Math.round((done / e.total_tasks) * 100)}%` : '0%',
+        };
+      })
+      .sort((a, b) => b.total_tasks - a.total_tasks || a.college.localeCompare(b.college));
+
+    if (summaryRows.length > 0) {
+      const totTasks = summaryRows.reduce((s, r) => s + r.total_tasks, 0);
+      const totRev = summaryRows.reduce((s, r) => s + r.reviewed, 0);
+      const totSub = summaryRows.reduce((s, r) => s + r.submitted, 0);
+      const totPend = summaryRows.reduce((s, r) => s + r.pending, 0);
+      summaryRows.push({
+        college: `TOTAL (${summaryRows.length} Colleges)`,
+        student_count: summaryRows.reduce((s, r) => s + r.student_count, 0),
+        total_tasks: totTasks,
+        reviewed: totRev,
+        submitted: totSub,
+        pending: totPend,
+        completion_pct: totTasks > 0 ? `${Math.round(((totRev + totSub) / totTasks) * 100)}%` : '0%',
+      });
+    }
+
+    const columns = [
+      { label: 'College Name', key: 'college', width: 34 },
+      { label: 'Students', key: 'student_count', width: 11, align: 'right' },
+      { label: 'Tasks Assigned', key: 'total_tasks', width: 14, align: 'right' },
+      { label: 'Verified', key: 'reviewed', width: 11, align: 'right' },
+      { label: 'Submitted', key: 'submitted', width: 11, align: 'right' },
+      { label: 'Pending', key: 'pending', width: 11, align: 'right' },
+      { label: 'Done %', key: 'completion_pct', width: 11, align: 'right' },
+    ];
+    return { columns, rows: summaryRows, title: 'College-Wise Work & Task Summary Report' };
+  }
+
   const columns = [
-    { label: 'Task Title', key: 'task_title', width: 28 },
-    { label: 'Batch', key: 'batch_name', width: 16 },
-    { label: 'Domain', key: 'domain_name', width: 22 },
-    { label: 'Student', key: 'student_name', width: 22 },
-    { label: 'Status', key: 'submission_status', width: 14 },
-    { label: 'Marks', key: 'marks', width: 10 },
-    { label: 'Max', key: 'max_marks', width: 10 },
-    { label: 'Remark', key: 'remark', width: 26 },
+    { label: 'Task Title', key: 'task_title', width: 24 },
+    { label: 'Deadline', key: 'deadline', width: 12 },
+    { label: 'Student Name', key: 'student_name', width: 20 },
+    { label: 'Mobile', key: 'student_mobile', width: 12 },
+    { label: 'College', key: 'college', width: 26 },
+    { label: 'Internship', key: 'batch_name', width: 18 },
+    { label: 'Domain', key: 'domain_name', width: 18 },
+    { label: 'Status', key: 'submission_status', width: 11 },
+    { label: 'Submitted At', key: 'submitted_at', width: 16 },
+    { label: 'Remark', key: 'remark', width: 22 },
   ];
-  return { columns, rows, title: 'Task & Submission Report' };
+  return {
+    columns,
+    rows,
+    title: college ? `Work & Task Report — ${college}` : 'Work, Task & Submission Report',
+  };
 }
 
 async function fetchDemoReportData(req) {
@@ -754,7 +1301,12 @@ async function exportReport(req, res) {
     }
 
     if (format === 'xlsx' || format === 'excel') {
-      const buf = await toExcelBuffer(data.title, data.columns, data.rows);
+      const buf = await toExcelBuffer(
+        data.title,
+        data.columns,
+        data.rows,
+        `Total Records: ${data.rows.length} | Generated: ${new Date().toLocaleString('en-IN')}`
+      );
       res.setHeader(
         'Content-Type',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'

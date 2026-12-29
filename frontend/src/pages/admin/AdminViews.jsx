@@ -3038,11 +3038,13 @@ export function AdminReportsView() {
     college: '',
     course: '',
     status: '',
+    task_status: '',
     fee_status: '',
     fee_group_id: '',
     payment_mode: '',
     type: '',
-    mode: 'student-wise',
+    att_mode: 'student-wise',
+    task_mode: 'detailed',
     from_date: '',
     to_date: '',
   });
@@ -3074,13 +3076,26 @@ export function AdminReportsView() {
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [studentsMeta]);
 
+  const buildReportParams = (extra = {}) => {
+    const params = { ...extra };
+    Object.entries(filters).forEach(([k, v]) => {
+      if (!v) return;
+      if (['att_mode', 'task_mode', 'task_status'].includes(k)) return;
+      if (k === 'status' && reportType !== 'students') return;
+      params[k] = v;
+    });
+    if (reportType === 'attendance' && filters.att_mode) params.mode = filters.att_mode;
+    if (reportType === 'tasks') {
+      if (filters.task_mode) params.mode = filters.task_mode;
+      if (filters.task_status) params.status = filters.task_status;
+    }
+    return params;
+  };
+
   const loadPreview = async () => {
     setLoading(true);
     try {
-      const params = { format: 'json' };
-      Object.entries(filters).forEach(([k, v]) => {
-        if (v) params[k] = v;
-      });
+      const params = buildReportParams({ format: 'json' });
       const res = await api.get(`/reports/${reportType}`, { params });
       setPreview(res.data);
     } catch {
@@ -3096,10 +3111,7 @@ export function AdminReportsView() {
   }, [reportType, filters]);
 
   const exportFormat = (fmt) => {
-    const q = new URLSearchParams({ format: fmt });
-    Object.entries(filters).forEach(([k, v]) => {
-      if (v) q.set(k, v);
-    });
+    const q = new URLSearchParams(buildReportParams({ format: fmt }));
     downloadFile(`/reports/${reportType}?${q.toString()}`, `KairoEdge_${reportType}.${fmt}`);
   };
 
@@ -3110,11 +3122,13 @@ export function AdminReportsView() {
       college: '',
       course: '',
       status: '',
+      task_status: '',
       fee_status: '',
       fee_group_id: '',
       payment_mode: '',
       type: '',
-      mode: 'student-wise',
+      att_mode: 'student-wise',
+      task_mode: 'detailed',
       from_date: '',
       to_date: '',
     });
@@ -3129,7 +3143,10 @@ export function AdminReportsView() {
   }[reportType];
 
   const hasFilterApplied = Object.entries(filters).some(
-    ([k, v]) => v && !(k === 'mode' && v === 'student-wise')
+    ([k, v]) =>
+      v &&
+      !(k === 'att_mode' && v === 'student-wise') &&
+      !(k === 'task_mode' && v === 'detailed')
   );
 
   return (
@@ -3207,7 +3224,7 @@ export function AdminReportsView() {
               />
             </div>
           )}
-          {['students', 'letters', 'fees'].includes(reportType) && (
+          {['attendance', 'tasks', 'students', 'letters', 'fees'].includes(reportType) && (
             <div className="w-full sm:w-56">
               <CustomSelect
                 compact
@@ -3317,14 +3334,48 @@ export function AdminReportsView() {
             </div>
           )}
           {reportType === 'attendance' && (
-            <select
-              className="kairo-input w-auto"
-              value={filters.mode}
-              onChange={(e) => setFilters({ ...filters, mode: e.target.value })}
-            >
-              <option value="student-wise">Student-Wise Summary</option>
-              <option value="daily">Daily Register</option>
-            </select>
+            <div className="w-full sm:w-56">
+              <CustomSelect
+                compact
+                value={filters.att_mode}
+                onChange={(val) => setFilters({ ...filters, att_mode: val })}
+                options={[
+                  { value: 'student-wise', label: 'Student-Wise Summary' },
+                  { value: 'daily', label: 'Daily Attendance Register' },
+                  { value: 'weekly', label: 'Weekly Attendance Report' },
+                  { value: 'monthly', label: 'Monthly Attendance Report' },
+                  { value: 'college-wise', label: 'College-Wise Summary' },
+                ]}
+              />
+            </div>
+          )}
+          {reportType === 'tasks' && (
+            <>
+              <div className="w-full sm:w-52">
+                <CustomSelect
+                  compact
+                  value={filters.task_mode}
+                  onChange={(val) => setFilters({ ...filters, task_mode: val })}
+                  options={[
+                    { value: 'detailed', label: 'Detailed Task Report' },
+                    { value: 'college-wise', label: 'College-Wise Work Summary' },
+                  ]}
+                />
+              </div>
+              <div className="w-full sm:w-40">
+                <CustomSelect
+                  compact
+                  value={filters.task_status}
+                  onChange={(val) => setFilters({ ...filters, task_status: val })}
+                  options={[
+                    { value: '', label: 'All Task Statuses' },
+                    { value: 'Pending', label: 'Pending' },
+                    { value: 'Submitted', label: 'Submitted' },
+                    { value: 'Reviewed', label: 'Verified / Reviewed' },
+                  ]}
+                />
+              </div>
+            </>
           )}
           {['attendance', 'tasks', 'letters', 'fees'].includes(reportType) && (
             <>
@@ -3376,15 +3427,26 @@ export function AdminReportsView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {repPag.pagedItems.map((r, idx) => (
-                  <tr key={idx} className="hover:bg-[#F4F8FD]/60">
-                    {preview.columns.map((c) => (
-                      <td key={c.key} className="py-2.5 pr-4 text-xs text-[#07152E]">
-                        {r[c.key] ?? '—'}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+                {repPag.pagedItems.map((r, idx) => {
+                  const isTot = [r.name, r.student_name, r.college, r.period].some(
+                    (v) => typeof v === 'string' && v.toUpperCase().startsWith('TOTAL')
+                  );
+                  return (
+                    <tr
+                      key={idx}
+                      className={isTot ? 'bg-[#EFF6FF] font-extrabold border-t-2 border-[#0062E6]/30' : 'hover:bg-[#F4F8FD]/60'}
+                    >
+                      {preview.columns.map((c) => (
+                        <td
+                          key={c.key}
+                          className={`py-2.5 pr-4 text-xs ${isTot ? 'text-[#07152E] font-extrabold' : 'text-[#07152E]'}`}
+                        >
+                          {r[c.key] ?? '—'}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             </div>

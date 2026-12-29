@@ -1267,26 +1267,50 @@ function TeacherLettersView() {
 
 function TeacherReportsView() {
   const [batches, setBatches] = useState([]);
+  const [colleges, setColleges] = useState([]);
   const [batchId, setBatchId] = useState('');
+  const [college, setCollege] = useState('');
+  const [attMode, setAttMode] = useState('student-wise');
+  const [taskMode, setTaskMode] = useState('detailed');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
 
   useEffect(() => {
-    api.get('/teacher/batches').then((res) => setBatches(res.data.batches || []));
+    Promise.all([api.get('/teacher/batches'), api.get('/teacher/students')]).then(([bRes, sRes]) => {
+      setBatches(bRes.data.batches || []);
+      const map = new Map();
+      (sRes.data.students || []).forEach((s) => {
+        const c = String(s.college || '').trim();
+        if (c) map.set(c, (map.get(c) || 0) + 1);
+      });
+      setColleges(Array.from(map.entries()).map(([name, count]) => ({ name, count })));
+    });
   }, []);
 
   const exportDoc = (type, format) => {
     const q = new URLSearchParams({ format });
     if (batchId) q.set('batch_id', batchId);
+    if (college && ['attendance', 'tasks'].includes(type)) q.set('college', college);
+    if (type === 'attendance') q.set('mode', attMode);
+    if (type === 'tasks') q.set('mode', taskMode);
+    if (fromDate) q.set('from_date', fromDate);
+    if (toDate) q.set('to_date', toDate);
     downloadFile(`/reports/${type}?${q.toString()}`, `KairoEdge_${type}_report.${format}`);
   };
 
   return (
-    <div className="kairo-card p-6 space-y-5">
+    <div className="kairo-card p-4 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-display font-bold text-[#07152E]">Internship Reports &amp; Exports</h2>
-          <p className="text-xs text-[#475D7D]">Download attendance, task, and project team reports for your assigned internships</p>
+          <p className="text-xs text-[#475D7D]">
+            Download Daily / Weekly / Monthly / College-Wise Attendance and College-Wise Work Task reports in Excel, CSV, or PDF
+          </p>
         </div>
-        <select className="kairo-input w-auto" value={batchId} onChange={(e) => setBatchId(e.target.value)}>
+      </div>
+
+      <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
+        <select className="kairo-input w-full sm:w-auto" value={batchId} onChange={(e) => setBatchId(e.target.value)}>
           <option value="">All My Internships</option>
           {batches.map((b) => (
             <option key={b.id} value={b.id}>
@@ -1294,16 +1318,61 @@ function TeacherReportsView() {
             </option>
           ))}
         </select>
+        <select className="kairo-input w-full sm:w-56" value={college} onChange={(e) => setCollege(e.target.value)}>
+          <option value="">All Colleges ({colleges.length})</option>
+          {colleges.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.name} ({c.count})
+            </option>
+          ))}
+        </select>
+        <input
+          type="date"
+          className="kairo-input w-full sm:w-auto text-xs"
+          title="From Date"
+          value={fromDate}
+          onChange={(e) => setFromDate(e.target.value)}
+        />
+        <input
+          type="date"
+          className="kairo-input w-full sm:w-auto text-xs"
+          title="To Date"
+          value={toDate}
+          onChange={(e) => setToDate(e.target.value)}
+        />
       </div>
 
       <div className="grid md:grid-cols-3 gap-4">
         {[
-          { key: 'attendance', title: 'Attendance Summary', formats: ['xlsx', 'csv', 'pdf'] },
-          { key: 'tasks', title: 'Task & Submissions', formats: ['xlsx', 'csv', 'pdf'] },
+          { key: 'attendance', title: 'Attendance Report', formats: ['xlsx', 'csv', 'pdf'] },
+          { key: 'tasks', title: 'Work Tasks & Submissions', formats: ['xlsx', 'csv', 'pdf'] },
           { key: 'projects', title: 'Projects & Teams', formats: ['xlsx', 'csv', 'pdf'] },
         ].map((rep) => (
           <div key={rep.key} className="p-5 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 space-y-4">
             <h3 className="font-display font-bold text-base text-[#07152E]">{rep.title}</h3>
+            {rep.key === 'attendance' && (
+              <select
+                className="kairo-input text-xs py-2 bg-white"
+                value={attMode}
+                onChange={(e) => setAttMode(e.target.value)}
+              >
+                <option value="student-wise">Student-Wise Summary</option>
+                <option value="daily">Daily Attendance</option>
+                <option value="weekly">Weekly Attendance</option>
+                <option value="monthly">Monthly Attendance</option>
+                <option value="college-wise">College-Wise Summary</option>
+              </select>
+            )}
+            {rep.key === 'tasks' && (
+              <select
+                className="kairo-input text-xs py-2 bg-white"
+                value={taskMode}
+                onChange={(e) => setTaskMode(e.target.value)}
+              >
+                <option value="detailed">Detailed Student Tasks</option>
+                <option value="college-wise">College-Wise Work Summary</option>
+              </select>
+            )}
             <div className="flex flex-wrap gap-2">
               {rep.formats.map((fmt) => (
                 <button
