@@ -147,6 +147,8 @@ const CREATE_STATEMENTS = [
     session_id INT NOT NULL,
     student_id INT NOT NULL,
     status ENUM('Present','Absent','Leave') NOT NULL DEFAULT 'Absent',
+    mode ENUM('Online','Offline') NOT NULL DEFAULT 'Offline',
+    reason VARCHAR(500) NULL,
     marked_by INT NULL,
     marked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_session_student (session_id, student_id),
@@ -435,6 +437,7 @@ const MIGRATIONS = [
   ['letters', 'deleted_at', 'ALTER TABLE letters ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
   ['support_queries', 'deleted_at', 'ALTER TABLE support_queries ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
   ['attendance_records', 'mode', "ALTER TABLE attendance_records ADD COLUMN mode ENUM('Online','Offline') NOT NULL DEFAULT 'Offline'"],
+  ['attendance_records', 'reason', 'ALTER TABLE attendance_records ADD COLUMN reason VARCHAR(500) NULL'],
 ];
 
 const INDEX_MIGRATIONS = [

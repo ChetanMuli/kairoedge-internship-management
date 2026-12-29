@@ -20,6 +20,7 @@ router.post(
 router.get('/attendance', ctrl.getStudentAttendance);
 router.get('/attendance/live', ctrl.getLiveOpenAttendance);
 router.post('/attendance/:sessionId/mark', ctrl.markStudentAttendance);
+router.post('/attendance/:sessionId/reason', ctrl.submitAbsenceReason);
 router.get('/letters', ctrl.getStudentLetters);
 router.get('/demos', ctrl.getStudentDemos);
 

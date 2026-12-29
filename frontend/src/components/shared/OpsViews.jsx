@@ -808,11 +808,13 @@ export function LiveAttendanceView() {
   const [sessions, setSessions] = useState([]);
   const [batches, setBatches] = useState([]);
   const [selectedBatchId, setSelectedBatchId] = useState('');
+  const [selectedSessionId, setSelectedSessionId] = useState('');
   const [liveState, setLiveState] = useState(null);
   const [loading, setLoading] = useState(true);
   const [rosterModal, setRosterModal] = useState(null);
   const [roster, setRoster] = useState([]);
   const [rosterFilter, setRosterFilter] = useState('All');
+  const [reasonModal, setReasonModal] = useState({ open: false, student: null, sessionId: null, status: 'Absent', reason: '' });
   const [lastSyncAt, setLastSyncAt] = useState('');
 
   const [form, setForm] = useState({
@@ -820,10 +822,12 @@ export function LiveAttendanceView() {
     duration_mins: 10,
   });
 
-  const loadBatchLive = async (bId) => {
+  const loadBatchLive = async (bId, sessId = selectedSessionId) => {
     if (!bId) return;
     try {
-      const res = await api.get(`/ops/attendance/batch-live/${bId}`);
+      const res = await api.get(`/ops/attendance/batch-live/${bId}`, {
+        params: sessId ? { session_id: sessId } : undefined,
+      });
       setLiveState(res.data);
       setLastSyncAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     } catch {
@@ -831,7 +835,7 @@ export function LiveAttendanceView() {
     }
   };
 
-  const loadAll = async (targetBatchId) => {
+  const loadAll = async (targetBatchId, targetSessId = selectedSessionId) => {
     try {
       const [sRes, cRes] = await Promise.all([
         api.get('/ops/attendance/sessions'),
@@ -843,7 +847,7 @@ export function LiveAttendanceView() {
       const chosenId = targetBatchId || selectedBatchId || (bList[0] ? String(bList[0].id) : '');
       if (chosenId) {
         if (!selectedBatchId) setSelectedBatchId(chosenId);
-        await loadBatchLive(chosenId);
+        await loadBatchLive(chosenId, targetSessId);
       }
     } catch {
       toast.error('Failed to load attendance data');
@@ -858,12 +862,12 @@ export function LiveAttendanceView() {
 
   useEffect(() => {
     if (!selectedBatchId) return undefined;
-    loadBatchLive(selectedBatchId);
+    loadBatchLive(selectedBatchId, selectedSessionId);
     const timer = setInterval(() => {
-      loadBatchLive(selectedBatchId);
+      loadBatchLive(selectedBatchId, selectedSessionId);
     }, 4000);
     return () => clearInterval(timer);
-  }, [selectedBatchId]);
+  }, [selectedBatchId, selectedSessionId]);
 
   const handleStartLive = async (e) => {
     e.preventDefault();
@@ -879,7 +883,8 @@ export function LiveAttendanceView() {
       });
       toast.success(res.data.message);
       setForm((p) => ({ ...p, topic: '' }));
-      loadAll(selectedBatchId);
+      setSelectedSessionId('');
+      loadAll(selectedBatchId, '');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Could not start attendance');
     }
@@ -899,19 +904,33 @@ export function LiveAttendanceView() {
     }
   };
 
-  const inlineOverrideStatus = async (sessionId, studentId, status, mode = 'Offline') => {
+  const inlineOverrideStatus = async (sessionId, studentId, status, mode = 'Offline', reason = undefined) => {
     try {
       await api.put(`/ops/attendance/sessions/${sessionId}/override`, {
         student_id: studentId,
         status,
         mode,
+        reason,
       });
-      toast.success(status === 'Present' ? `Marked Present (${mode})` : `Marked ${status}`);
-      loadBatchLive(selectedBatchId);
-      loadAll(selectedBatchId);
+      toast.success(status === 'Present' ? `Marked Present (${mode})` : `Updated to ${status}`);
+      loadBatchLive(selectedBatchId, selectedSessionId);
+      loadAll(selectedBatchId, selectedSessionId);
     } catch {
       toast.error('Failed to update attendance');
     }
+  };
+
+  const saveReasonOverride = async (e) => {
+    e.preventDefault();
+    if (!reasonModal.sessionId || !reasonModal.student) return;
+    await inlineOverrideStatus(
+      reasonModal.sessionId,
+      reasonModal.student.student_id,
+      reasonModal.status,
+      'Offline',
+      reasonModal.reason
+    );
+    setReasonModal({ open: false, student: null, sessionId: null, status: 'Absent', reason: '' });
   };
 
   const openRoster = async (sess) => {
@@ -933,7 +952,7 @@ export function LiveAttendanceView() {
       });
       toast.success(status === 'Present' ? `Marked Present (${mode})` : `Marked ${status}`);
       openRoster(rosterModal);
-      loadAll(selectedBatchId);
+      loadAll(selectedBatchId, selectedSessionId);
     } catch {
       toast.error('Failed to update attendance');
     }
@@ -944,10 +963,12 @@ export function LiveAttendanceView() {
   const offlineCount = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode !== 'Online').length;
   const onlineCount = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode === 'Online').length;
   const pendingCount = liveStudents.filter((st) => st.attendance_status !== 'Present' && st.attendance_status !== 'Leave').length;
+  const reasonCount = liveStudents.filter((st) => Boolean(st.absence_reason && st.absence_reason.trim())).length;
   const filteredLiveStudents = liveStudents.filter((st) => {
     if (rosterFilter === 'Online') return st.attendance_status === 'Present' && st.attendance_mode === 'Online';
     if (rosterFilter === 'Offline') return st.attendance_status === 'Present' && st.attendance_mode !== 'Online';
     if (rosterFilter === 'Pending') return st.attendance_status !== 'Present';
+    if (rosterFilter === 'WithReason') return Boolean(st.absence_reason && st.absence_reason.trim());
     return true;
   });
   const liveRosterPag = usePagination(filteredLiveStudents, 10);
@@ -956,7 +977,18 @@ export function LiveAttendanceView() {
   if (loading) return <LoadingSpinner />;
 
   const activeSession = liveState?.activeSession;
-  const trackSession = activeSession || liveState?.latestSession;
+  const trackSession = liveState?.trackSession || activeSession || liveState?.latestSession;
+  const recentSessions = liveState?.recentSessions || [];
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const yesterdayDt = new Date();
+  yesterdayDt.setDate(yesterdayDt.getDate() - 1);
+  const yesterdayStr = yesterdayDt.toISOString().slice(0, 10);
+  const formatSessionChipDate = (s) => {
+    const d = s.session_date_str || String(s.session_date).slice(0, 10);
+    if (d === todayStr) return `Today (${d.slice(5)})`;
+    if (d === yesterdayStr) return `Yesterday (${d.slice(5)})`;
+    return d;
+  };
 
   return (
     <div className="space-y-6">
@@ -982,11 +1014,15 @@ export function LiveAttendanceView() {
             <select
               className="kairo-input"
               value={selectedBatchId}
-              onChange={(e) => setSelectedBatchId(e.target.value)}
+              onChange={(e) => {
+                setSelectedBatchId(e.target.value);
+                setSelectedSessionId('');
+                setRosterFilter('All');
+              }}
             >
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name} — {b.domain_name}
+                  {b.name}
                 </option>
               ))}
             </select>
@@ -1002,7 +1038,11 @@ export function LiveAttendanceView() {
                 <button
                   key={b.id}
                   type="button"
-                  onClick={() => setSelectedBatchId(String(b.id))}
+                  onClick={() => {
+                    setSelectedBatchId(String(b.id));
+                    setSelectedSessionId('');
+                    setRosterFilter('All');
+                  }}
                   className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all border ${
                     selected
                       ? 'text-white border-transparent shadow-kairo-btn'
@@ -1014,7 +1054,7 @@ export function LiveAttendanceView() {
                       : undefined
                   }
                 >
-                  {b.name} <span className="opacity-80 font-normal">({b.domain_name})</span>
+                  {b.name}
                 </button>
               );
             })}
@@ -1128,7 +1168,8 @@ export function LiveAttendanceView() {
               { key: 'All', label: `All (${liveStudents.length})` },
               { key: 'Offline', label: `Offline (${offlineCount})` },
               { key: 'Online', label: `Online (${onlineCount})` },
-              { key: 'Pending', label: `Not Marked / Leave (${liveStudents.length - presentCount})` },
+              { key: 'Pending', label: `Absent / Leave (${liveStudents.length - presentCount})` },
+              { key: 'WithReason', label: `With Reason (${reasonCount})` },
             ].map((tab) => (
               <button
                 key={tab.key}
@@ -1149,9 +1190,63 @@ export function LiveAttendanceView() {
           </div>
         </div>
 
+        {/* Date / Session History Switcher (Today, Yesterday, Last Week) */}
+        {recentSessions.length > 0 && (
+          <div className="mb-4 p-3 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold uppercase text-[#475D7D] mr-1">
+                View Date Record:
+              </span>
+              {recentSessions.slice(0, 7).map((rs) => {
+                const active = trackSession && rs.id === trackSession.id;
+                return (
+                  <button
+                    key={rs.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSessionId(String(rs.id));
+                      liveRosterPag.setPage(1);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all inline-flex items-center gap-1.5 ${
+                      active
+                        ? 'bg-[#07152E] text-white border-[#07152E] shadow-xs'
+                        : 'bg-white text-[#07152E] border-blue-600/15 hover:bg-blue-50'
+                    }`}
+                    title={`${rs.topic || 'Session'} (${rs.present_count} Present, ${rs.reason_count || 0} Reasons)`}
+                  >
+                    {Boolean(rs.is_currently_live) && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    )}
+                    <span>{formatSessionChipDate(rs)}</span>
+                    <span className={`text-[10px] ${active ? 'text-cyan-300' : 'text-[#475D7D]'}`}>
+                      ({rs.present_count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {recentSessions.length > 1 && (
+              <select
+                className="kairo-input w-full sm:w-56 text-xs py-1.5 bg-white"
+                value={trackSession?.id || ''}
+                onChange={(e) => {
+                  setSelectedSessionId(e.target.value);
+                  liveRosterPag.setPage(1);
+                }}
+              >
+                {recentSessions.map((rs) => (
+                  <option key={rs.id} value={rs.id}>
+                    {formatSessionChipDate(rs)} — {rs.topic?.slice(0, 28) || 'Session'} ({rs.present_count} P)
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <p className="text-[11px] text-[#475D7D]">
-            1 session per internship per day — turning OFF &amp; starting again today re-opens today&apos;s window and pops up again for pending students.
+            1 session per internship per day — switch dates above to inspect Yesterday or Last Week&apos;s absent students &amp; reasons.
           </p>
         </div>
 
@@ -1212,6 +1307,11 @@ export function LiveAttendanceView() {
                           <StatusBadge status={st.attendance_status === 'Absent' ? 'Absent' : 'pending'} label={st.attendance_status} />
                         )}
                       </div>
+                      {st.absence_reason && (
+                        <p className="mt-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 max-w-xs">
+                          <span className="font-bold">Reason:</span> {st.absence_reason}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 pr-4 text-xs font-mono text-[#475D7D]">
                       {st.marked_at ? String(st.marked_at).slice(11, 19) : '—'}
@@ -1263,6 +1363,24 @@ export function LiveAttendanceView() {
                           >
                             Absent
                           </button>
+                          {st.attendance_status !== 'Present' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReasonModal({
+                                  open: true,
+                                  student: st,
+                                  sessionId: trackSession.id,
+                                  status: st.attendance_status === 'Leave' ? 'Leave' : 'Absent',
+                                  reason: st.absence_reason || '',
+                                })
+                              }
+                              title="Add / Edit Absence Reason"
+                              className="px-2 py-1 rounded-lg text-[11px] font-bold bg-[#EFF6FF] text-[#0062E6] border border-blue-600/20 hover:bg-blue-100"
+                            >
+                              {st.absence_reason ? 'Edit Reason' : '+ Reason'}
+                            </button>
+                          )}
                         </div>
                       </td>
                     )}
@@ -1384,6 +1502,11 @@ export function LiveAttendanceView() {
                   )}
                 </div>
                 <p className="text-xs text-[#475D7D]">{r.email}</p>
+                {r.absence_reason && (
+                  <p className="text-[11px] text-amber-800 mt-1">
+                    <strong>Reason:</strong> {r.absence_reason}
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -1428,6 +1551,59 @@ export function LiveAttendanceView() {
             </div>
           ))}
         </div>
+      </Modal>
+
+      <Modal
+        open={reasonModal.open}
+        onClose={() => setReasonModal({ open: false, student: null, sessionId: null, status: 'Absent', reason: '' })}
+        title={`Absence / Leave Reason — ${reasonModal.student?.name || ''}`}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={saveReasonOverride} className="space-y-4">
+          <div>
+            <label className="kairo-label">Status *</label>
+            <div className="grid grid-cols-2 gap-2">
+              {['Absent', 'Leave'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setReasonModal((p) => ({ ...p, status: st }))}
+                  className={`py-2 rounded-xl text-xs font-bold border ${
+                    reasonModal.status === st
+                      ? st === 'Leave'
+                        ? 'bg-amber-500 text-white border-amber-500'
+                        : 'bg-red-600 text-white border-red-600'
+                      : 'bg-[#F4F8FD] text-[#475D7D] border-blue-600/15'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="kairo-label">Reason / Note</label>
+            <textarea
+              rows={3}
+              className="kairo-input"
+              placeholder="e.g. Medical leave, College practical exam, Informed mentor..."
+              value={reasonModal.reason}
+              onChange={(e) => setReasonModal((p) => ({ ...p, reason: e.target.value }))}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setReasonModal({ open: false, student: null, sessionId: null, status: 'Absent', reason: '' })}
+              className="kairo-btn-secondary text-xs"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="kairo-btn-primary text-xs">
+              Save Reason
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

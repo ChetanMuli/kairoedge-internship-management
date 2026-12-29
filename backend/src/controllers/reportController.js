@@ -342,6 +342,7 @@ async function fetchAttendanceReportData(req) {
            sp.course,
            COALESCE(ar.status, IF(s.open_to <= NOW(), 'Absent', 'Pending')) AS status,
            IF(ar.status = 'Present', COALESCE(ar.mode, 'Offline'), '-') AS att_mode,
+           COALESCE(NULLIF(TRIM(ar.reason), ''), '-') AS absent_reason,
            s.topic
     FROM attendance_sessions s
     JOIN batches b ON b.id = s.batch_id AND b.deleted_at IS NULL
@@ -424,14 +425,14 @@ async function fetchAttendanceReportData(req) {
   if (mode === 'daily') {
     const columns = [
       { label: 'Date', key: 'session_date', width: 12 },
-      { label: 'Student Name', key: 'student_name', width: 22 },
-      { label: 'Mobile', key: 'student_mobile', width: 13 },
-      { label: 'College', key: 'college', width: 26 },
-      { label: 'Internship', key: 'batch_name', width: 18 },
-      { label: 'Domain', key: 'domain_name', width: 18 },
-      { label: 'Topic', key: 'topic', width: 24 },
-      { label: 'Mode', key: 'att_mode', width: 12 },
-      { label: 'Status', key: 'status', width: 14 },
+      { label: 'Student Name', key: 'student_name', width: 20 },
+      { label: 'Mobile', key: 'student_mobile', width: 12 },
+      { label: 'College', key: 'college', width: 22 },
+      { label: 'Internship', key: 'batch_name', width: 17 },
+      { label: 'Topic', key: 'topic', width: 20 },
+      { label: 'Mode', key: 'att_mode', width: 11 },
+      { label: 'Status', key: 'status', width: 11 },
+      { label: 'Absence Reason', key: 'absent_reason', width: 25 },
     ];
     let rowsOut = raw;
     if (raw.length > 0) {
@@ -439,6 +440,7 @@ async function fetchAttendanceReportData(req) {
       const offlineC = raw.filter((r) => r.status === 'Present' && r.att_mode !== 'Online').length;
       const leaveC = raw.filter((r) => r.status === 'Leave').length;
       const absentC = raw.filter((r) => r.status === 'Absent').length;
+      const reasonC = raw.filter((r) => r.absent_reason && r.absent_reason !== '-').length;
       rowsOut = [
         ...raw,
         {
@@ -447,10 +449,10 @@ async function fetchAttendanceReportData(req) {
           student_mobile: '',
           college: `Leave: ${leaveC} | Absent: ${absentC}`,
           batch_name: '',
-          domain_name: '',
           topic: '',
           att_mode: `On:${onlineC} Off:${offlineC}`,
           status: `${onlineC + offlineC} Present`,
+          absent_reason: reasonC > 0 ? `${reasonC} Reason(s)` : '-',
         },
       ];
     }
@@ -632,27 +634,33 @@ async function fetchAttendanceReportData(req) {
         offline: 0,
         leave: 0,
         absent: 0,
+        reasons: [],
       });
     }
-    tallyStats(map.get(r.student_id), r);
+    const entry = map.get(r.student_id);
+    tallyStats(entry, r);
+    if (r.absent_reason && r.absent_reason !== '-') {
+      entry.reasons.push(`${r.session_date}: ${r.absent_reason}`);
+    }
   }
   const baseRows = Array.from(map.values()).map((e) => ({
     ...e,
+    absence_reasons: e.reasons.length ? e.reasons.slice(0, 3).join(' | ') : '-',
     percentage: e.total > 0 ? `${Math.round((e.present / e.total) * 100)}%` : '0%',
   }));
   const columns = [
-    { label: 'Student Name', key: 'student_name', width: 22 },
-    { label: 'Mobile', key: 'student_mobile', width: 13 },
-    { label: 'College', key: 'college', width: 26 },
-    { label: 'Internship', key: 'batch_name', width: 18 },
-    { label: 'Domain', key: 'domain_name', width: 18 },
-    { label: 'Sessions', key: 'total', width: 9, align: 'right' },
-    { label: 'Present', key: 'present', width: 9, align: 'right' },
+    { label: 'Student Name', key: 'student_name', width: 20 },
+    { label: 'Mobile', key: 'student_mobile', width: 12 },
+    { label: 'College', key: 'college', width: 22 },
+    { label: 'Internship', key: 'batch_name', width: 16 },
+    { label: 'Sessions', key: 'total', width: 8, align: 'right' },
+    { label: 'Present', key: 'present', width: 8, align: 'right' },
     { label: 'Online', key: 'online', width: 8, align: 'right' },
     { label: 'Offline', key: 'offline', width: 8, align: 'right' },
-    { label: 'Leave', key: 'leave', width: 8, align: 'right' },
-    { label: 'Absent', key: 'absent', width: 8, align: 'right' },
-    { label: 'Att %', key: 'percentage', width: 9, align: 'right' },
+    { label: 'Leave', key: 'leave', width: 7, align: 'right' },
+    { label: 'Absent', key: 'absent', width: 7, align: 'right' },
+    { label: 'Att %', key: 'percentage', width: 8, align: 'right' },
+    { label: 'Absence Reasons', key: 'absence_reasons', width: 26 },
   ];
   return {
     columns,

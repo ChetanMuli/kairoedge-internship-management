@@ -605,10 +605,12 @@ async function getSessionRoster(req, res) {
 
     const roster = await query(
       `SELECT u.id AS student_id, u.name, u.email, u.mobile,
-              COALESCE(ar.status, 'Absent') AS status, ar.mode AS attendance_mode, ar.marked_at
+              COALESCE(ar.status, IF(s.open_to <= NOW() AND s.is_active = 0, 'Absent', 'Absent')) AS status,
+              ar.mode AS attendance_mode, ar.reason AS absence_reason, ar.marked_at
        FROM users u
+       JOIN attendance_sessions s ON s.id = ?
        JOIN student_profiles sp ON sp.user_id = u.id
-       LEFT JOIN attendance_records ar ON ar.session_id = ? AND ar.student_id = u.id
+       LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = u.id
        WHERE sp.batch_id = ? AND u.deleted_at IS NULL AND u.status IN ('approved','active','completed')
        ORDER BY u.name ASC`,
       [sessionId, sess.batch_id]
@@ -624,8 +626,9 @@ async function overrideAttendance(req, res) {
   try {
     await assertTeacherPerm(req.user, 'can_manage_attendance');
     const sessionId = Number(req.params.sessionId);
-    const { student_id, status, mode } = req.body;
+    const { student_id, status, mode, reason } = req.body;
     const cleanMode = mode === 'Online' ? 'Online' : 'Offline';
+    const cleanReason = status === 'Present' ? null : reason !== undefined ? String(reason || '').trim().slice(0, 500) || null : undefined;
     if (!['Present', 'Absent', 'Leave'].includes(status)) {
       return res.status(400).json({ error: 'Status must be Present, Absent, or Leave' });
     }
@@ -642,12 +645,21 @@ async function overrideAttendance(req, res) {
       return res.status(403).json({ error: 'Not authorized' });
     }
 
-    await query(
-      `INSERT INTO attendance_records (session_id, student_id, status, mode, marked_by, marked_at)
-       VALUES (?, ?, ?, ?, ?, NOW())
-       ON DUPLICATE KEY UPDATE status = VALUES(status), mode = VALUES(mode), marked_by = VALUES(marked_by), marked_at = NOW()`,
-      [sessionId, Number(student_id), status, cleanMode, req.user.id]
-    );
+    if (cleanReason === undefined) {
+      await query(
+        `INSERT INTO attendance_records (session_id, student_id, status, mode, marked_by, marked_at)
+         VALUES (?, ?, ?, ?, ?, NOW())
+         ON DUPLICATE KEY UPDATE status = VALUES(status), mode = VALUES(mode), marked_by = VALUES(marked_by), marked_at = NOW()`,
+        [sessionId, Number(student_id), status, cleanMode, req.user.id]
+      );
+    } else {
+      await query(
+        `INSERT INTO attendance_records (session_id, student_id, status, mode, reason, marked_by, marked_at)
+         VALUES (?, ?, ?, ?, ?, ?, NOW())
+         ON DUPLICATE KEY UPDATE status = VALUES(status), mode = VALUES(mode), reason = VALUES(reason), marked_by = VALUES(marked_by), marked_at = NOW()`,
+        [sessionId, Number(student_id), status, cleanMode, cleanReason, req.user.id]
+      );
+    }
 
     await logAudit({
       user: req.user,
@@ -667,6 +679,9 @@ async function overrideAttendance(req, res) {
 async function getBatchLiveState(req, res) {
   try {
     const batchId = Number(req.params.batchId);
+    const requestedSessionId = req.query.session_id ? Number(req.query.session_id) : null;
+    const requestedDate = req.query.date ? String(req.query.date).slice(0, 10) : null;
+
     const batches = await query(
       `SELECT b.*, d.name AS domain_name, u.name AS teacher_name
        FROM batches b
@@ -682,28 +697,34 @@ async function getBatchLiveState(req, res) {
       return res.status(403).json({ error: 'Not authorized for this internship' });
     }
 
-    const activeRows = await query(
-      `SELECT *, (is_active = 1 AND NOW() BETWEEN open_from AND open_to) AS is_currently_live
-       FROM attendance_sessions
-       WHERE batch_id = ? AND is_active = 1 AND NOW() BETWEEN open_from AND open_to
-       ORDER BY created_at DESC LIMIT 1`,
-      [batchId]
-    );
-    const latestRows = await query(
-      `SELECT *, (is_active = 1 AND NOW() BETWEEN open_from AND open_to) AS is_currently_live
-       FROM attendance_sessions
-       WHERE batch_id = ?
-       ORDER BY created_at DESC LIMIT 1`,
+    const recentSessions = await query(
+      `SELECT s.*, DATE_FORMAT(s.session_date, '%Y-%m-%d') AS session_date_str,
+              (s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to) AS is_currently_live,
+              (SELECT COUNT(*) FROM attendance_records ar WHERE ar.session_id = s.id AND ar.status = 'Present') AS present_count,
+              (SELECT COUNT(*) FROM attendance_records ar WHERE ar.session_id = s.id AND ar.status = 'Present' AND ar.mode = 'Online') AS online_count,
+              (SELECT COUNT(*) FROM attendance_records ar WHERE ar.session_id = s.id AND ar.status = 'Present' AND COALESCE(ar.mode, 'Offline') != 'Online') AS offline_count,
+              (SELECT COUNT(*) FROM attendance_records ar WHERE ar.session_id = s.id AND ar.reason IS NOT NULL AND TRIM(ar.reason) != '') AS reason_count
+       FROM attendance_sessions s
+       WHERE s.batch_id = ?
+       ORDER BY s.session_date DESC, s.created_at DESC
+       LIMIT 14`,
       [batchId]
     );
 
-    const activeSession = activeRows[0] || null;
-    const latestSession = activeSession || (latestRows[0] && String(latestRows[0].session_date).slice(0, 10) === new Date().toISOString().slice(0, 10) ? latestRows[0] : latestRows[0] || null);
-    const trackSession = activeSession || latestSession;
+    const activeSession = recentSessions.find((s) => Boolean(s.is_currently_live)) || null;
+    const latestSession = activeSession || recentSessions[0] || null;
+    let trackSession = latestSession;
+    if (requestedSessionId) {
+      trackSession = recentSessions.find((s) => s.id === requestedSessionId) || latestSession;
+    } else if (requestedDate) {
+      trackSession = recentSessions.find((s) => s.session_date_str === requestedDate) || latestSession;
+    }
+
+    const isTrackLive = Boolean(trackSession?.is_currently_live);
 
     const students = await query(
       `SELECT u.id AS student_id, u.name, u.email, u.mobile, sp.college,
-              ar.status AS record_status, ar.mode AS attendance_mode, ar.marked_at
+              ar.status AS record_status, ar.mode AS attendance_mode, ar.reason AS absence_reason, ar.marked_at
        FROM users u
        JOIN student_profiles sp ON sp.user_id = u.id
        LEFT JOIN attendance_records ar ON ar.session_id = ? AND ar.student_id = u.id
@@ -714,7 +735,7 @@ async function getBatchLiveState(req, res) {
 
     const enrichedStudents = students.map((st) => ({
       ...st,
-      attendance_status: st.record_status || (activeSession ? 'Waiting' : 'Not Marked'),
+      attendance_status: st.record_status || (isTrackLive ? 'Waiting' : trackSession ? 'Absent' : 'Not Marked'),
     }));
     const counts = {
       total: enrichedStudents.length,
@@ -722,13 +743,17 @@ async function getBatchLiveState(req, res) {
       online: enrichedStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode === 'Online').length,
       offline: enrichedStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode !== 'Online').length,
       leave: enrichedStudents.filter((st) => st.attendance_status === 'Leave').length,
+      absent: enrichedStudents.filter((st) => st.attendance_status === 'Absent').length,
       pending: enrichedStudents.filter((st) => st.attendance_status !== 'Present' && st.attendance_status !== 'Leave').length,
+      withReason: enrichedStudents.filter((st) => Boolean(st.absence_reason && st.absence_reason.trim())).length,
     };
 
     res.json({
       batch,
       activeSession,
       latestSession,
+      trackSession,
+      recentSessions,
       counts,
       students: enrichedStudents,
     });

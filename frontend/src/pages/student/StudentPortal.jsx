@@ -565,6 +565,7 @@ function StudentTasksView({ search }) {
 function StudentAttendanceView() {
   const [data, setData] = useState({ sessions: [], openSessions: [], summary: {} });
   const [loading, setLoading] = useState(true);
+  const [reasonModal, setReasonModal] = useState({ open: false, session: null, reason: '', saving: false });
 
   const load = async () => {
     try {
@@ -591,10 +592,31 @@ function StudentAttendanceView() {
     }
   };
 
+  const handleSubmitReason = async (e) => {
+    e.preventDefault();
+    if (!reasonModal.session || !reasonModal.reason.trim()) {
+      toast.error('Please enter your absence reason');
+      return;
+    }
+    setReasonModal((p) => ({ ...p, saving: true }));
+    try {
+      const res = await api.post(`/student/attendance/${reasonModal.session.id}/reason`, {
+        reason: reasonModal.reason.trim(),
+      });
+      toast.success(res.data.message || 'Absence reason saved!');
+      setReasonModal({ open: false, session: null, reason: '', saving: false });
+      load();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not save absence reason');
+      setReasonModal((p) => ({ ...p, saving: false }));
+    }
+  };
+
   const sessPag = usePagination(data.sessions || [], 10);
 
   if (loading) return <LoadingSpinner />;
   const { sessions, openSessions, summary } = data;
+  const unexcusedAbsent = sessions.filter((s) => s.effective_status === 'Absent' && !s.absence_reason);
 
   return (
     <div className="space-y-6">
@@ -645,6 +667,33 @@ function StudentAttendanceView() {
         <PastelMetricTile icon={FileText} value={summary.absentCount || 0} label="Absent Days" tone="indigo" />
       </div>
 
+      {unexcusedAbsent.length > 0 && (
+        <div className="rounded-2xl p-4 bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-900">
+            <p className="font-bold">
+              Missed Attendance Notice ({unexcusedAbsent.length} session{unexcusedAbsent.length > 1 ? 's' : ''} without reason)
+            </p>
+            <p className="text-amber-800 mt-0.5">
+              Missed yesterday or an earlier session? Submit why you were absent so your mentor and reports record your reason.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setReasonModal({
+                open: true,
+                session: unexcusedAbsent[0],
+                reason: '',
+                saving: false,
+              })
+            }
+            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0"
+          >
+            Add Reason for {unexcusedAbsent[0].session_date}
+          </button>
+        </div>
+      )}
+
       {/* Attendance Calendar / Session History */}
       <div className="kairo-card p-4 sm:p-6">
         <h3 className="text-base font-display font-bold text-[#07152E] mb-4">Attendance History</h3>
@@ -663,9 +712,9 @@ function StudentAttendanceView() {
                     </div>
                     <StatusBadge status={s.effective_status} />
                   </div>
-                  <div className="flex items-center justify-between text-xs text-[#475D7D] pt-1 border-t border-blue-600/10">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475D7D] pt-1 border-t border-blue-600/10">
                     <span>Mentor: <strong className="text-[#07152E]">{s.teacher_name || 'Mentor'}</strong></span>
-                    {s.effective_status === 'Present' && (
+                    {s.effective_status === 'Present' ? (
                       <span
                         className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                           s.attendance_mode === 'Online'
@@ -675,8 +724,28 @@ function StudentAttendanceView() {
                       >
                         {s.attendance_mode || 'Offline'}
                       </span>
+                    ) : (s.effective_status === 'Absent' || s.effective_status === 'Leave') && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReasonModal({
+                            open: true,
+                            session: s,
+                            reason: s.absence_reason || '',
+                            saving: false,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-white border border-blue-600/20 text-[#0062E6] font-bold text-[11px]"
+                      >
+                        {s.absence_reason ? 'Edit Reason' : '+ Add Reason'}
+                      </button>
                     )}
                   </div>
+                  {s.absence_reason && (
+                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                      <strong>Reason:</strong> {s.absence_reason}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
@@ -690,14 +759,14 @@ function StudentAttendanceView() {
                     <th className="py-3 pr-4">Topic</th>
                     <th className="py-3 pr-4">Window</th>
                     <th className="py-3 pr-4">Mentor</th>
-                    <th className="py-3 pr-4">Mode</th>
+                    <th className="py-3 pr-4">Mode / Reason</th>
                     <th className="py-3">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {sessPag.pagedItems.map((s) => (
                     <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
-                      <td className="py-3 pr-4 font-semibold text-[#07152E]">{s.session_date}</td>
+                      <td className="py-3 pr-4 font-semibold text-[#07152E] whitespace-nowrap">{s.session_date}</td>
                       <td className="py-3 pr-4 text-[#475D7D]">{s.topic || 'Daily Session'}</td>
                       <td className="py-3 pr-4 text-xs font-mono text-[#475D7D]">
                         {s.open_from?.slice(11, 16)} - {s.open_to?.slice(11, 16)}
@@ -715,7 +784,29 @@ function StudentAttendanceView() {
                             {s.attendance_mode === 'Online' ? 'Online' : 'Offline'}
                           </span>
                         ) : (
-                          <span className="text-xs text-slate-400">—</span>
+                          <div className="space-y-1">
+                            {s.absence_reason && (
+                              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 max-w-xs">
+                                {s.absence_reason}
+                              </p>
+                            )}
+                            {(s.effective_status === 'Absent' || s.effective_status === 'Leave') && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setReasonModal({
+                                    open: true,
+                                    session: s,
+                                    reason: s.absence_reason || '',
+                                    saving: false,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-[#EFF6FF] text-[#0062E6] border border-blue-600/20 text-[11px] font-bold hover:bg-blue-100"
+                              >
+                                {s.absence_reason ? 'Edit Reason' : '+ Add Absence Reason'}
+                              </button>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="py-3">
@@ -737,6 +828,60 @@ function StudentAttendanceView() {
           </>
         )}
       </div>
+
+      <Modal
+        open={reasonModal.open}
+        onClose={() => setReasonModal({ open: false, session: null, reason: '', saving: false })}
+        title={`Absence Reason (${reasonModal.session?.session_date || ''})`}
+        subtitle={reasonModal.session?.topic || 'Missed Attendance Session'}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleSubmitReason} className="space-y-4">
+          <div>
+            <label className="kairo-label">Quick Select Common Reason</label>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'Medical / Health Issue',
+                'College Exam / Practical',
+                'Family / Personal Urgency',
+                'Network / Travel Issue',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setReasonModal((p) => ({ ...p, reason: preset }))}
+                  className="px-2.5 py-1 rounded-lg bg-[#F4F8FD] hover:bg-blue-50 text-[#07152E] border border-blue-600/15 text-[11px] font-semibold"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="kairo-label">Reason for Absence *</label>
+            <textarea
+              required
+              rows={3}
+              className="kairo-input"
+              placeholder="Explain why you missed this session (visible to Mentor & Admin)..."
+              value={reasonModal.reason}
+              onChange={(e) => setReasonModal((p) => ({ ...p, reason: e.target.value }))}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setReasonModal({ open: false, session: null, reason: '', saving: false })}
+              className="kairo-btn-secondary text-xs"
+            >
+              Cancel
+            </button>
+            <button type="submit" disabled={reasonModal.saving} className="kairo-btn-primary text-xs">
+              {reasonModal.saving ? 'Saving...' : 'Submit Reason'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

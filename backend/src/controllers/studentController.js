@@ -261,7 +261,7 @@ async function getStudentAttendance(req, res) {
     }
 
     const sessions = await query(
-      `SELECT s.*, u.name AS teacher_name, ar.status AS record_status, ar.mode AS attendance_mode, ar.marked_at,
+      `SELECT s.*, u.name AS teacher_name, ar.status AS record_status, ar.mode AS attendance_mode, ar.reason AS absence_reason, ar.marked_at,
               TIMESTAMPDIFF(SECOND, NOW(), s.open_to) AS seconds_remaining
        FROM attendance_sessions s
        LEFT JOIN users u ON u.id = s.teacher_id
@@ -344,9 +344,9 @@ async function markStudentAttendance(req, res) {
     }
 
     await query(
-      `INSERT INTO attendance_records (session_id, student_id, status, mode, marked_by, marked_at)
-       VALUES (?, ?, 'Present', ?, ?, NOW())
-       ON DUPLICATE KEY UPDATE status = 'Present', mode = VALUES(mode), marked_by = VALUES(marked_by), marked_at = NOW()`,
+      `INSERT INTO attendance_records (session_id, student_id, status, mode, reason, marked_by, marked_at)
+       VALUES (?, ?, 'Present', ?, NULL, ?, NOW())
+       ON DUPLICATE KEY UPDATE status = 'Present', mode = VALUES(mode), reason = NULL, marked_by = VALUES(marked_by), marked_at = NOW()`,
       [sessionId, req.user.id, mode, req.user.id]
     );
 
@@ -431,6 +431,57 @@ async function getLiveOpenAttendance(req, res) {
   }
 }
 
+async function submitAbsenceReason(req, res) {
+  try {
+    const sessionId = Number(req.params.sessionId);
+    const reasonText = String(req.body?.reason || '').trim().slice(0, 500);
+    if (!reasonText) {
+      return res.status(400).json({ error: 'Please enter a valid absence reason' });
+    }
+
+    const profRows = await query('SELECT batch_id FROM student_profiles WHERE user_id = ?', [req.user.id]);
+    const batchId = profRows[0]?.batch_id;
+
+    const sessions = await query('SELECT * FROM attendance_sessions WHERE id = ? AND batch_id = ?', [
+      sessionId,
+      batchId || -1,
+    ]);
+    if (!sessions.length) {
+      return res.status(404).json({ error: 'Attendance session not found for your batch' });
+    }
+
+    const existing = await query(
+      'SELECT id, status FROM attendance_records WHERE session_id = ? AND student_id = ?',
+      [sessionId, req.user.id]
+    );
+    if (existing.length && existing[0].status === 'Present') {
+      return res.status(400).json({ error: 'You are already marked Present for this session' });
+    }
+
+    const targetStatus = existing[0]?.status === 'Leave' ? 'Leave' : 'Absent';
+    await query(
+      `INSERT INTO attendance_records (session_id, student_id, status, mode, reason, marked_by, marked_at)
+       VALUES (?, ?, ?, 'Offline', ?, ?, NOW())
+       ON DUPLICATE KEY UPDATE reason = VALUES(reason), marked_by = VALUES(marked_by)`,
+      [sessionId, req.user.id, targetStatus, reasonText, req.user.id]
+    );
+
+    await logAudit({
+      user: req.user,
+      action: 'ATTENDANCE_REASON_SUBMITTED',
+      entityType: 'attendance_session',
+      entityId: sessionId,
+      details: { date: sessions[0].session_date, reason: reasonText },
+      req,
+    });
+
+    res.json({ message: 'Absence reason saved and shared with Mentor / Admin', reason: reasonText });
+  } catch (err) {
+    console.error('submitAbsenceReason error:', err);
+    res.status(500).json({ error: 'Failed to submit absence reason' });
+  }
+}
+
 module.exports = {
   getStudentDashboard,
   getStudentTasks,
@@ -438,6 +489,7 @@ module.exports = {
   getStudentAttendance,
   getLiveOpenAttendance,
   markStudentAttendance,
+  submitAbsenceReason,
   getStudentLetters,
   getStudentDemos,
 };
