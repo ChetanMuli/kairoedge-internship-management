@@ -14,7 +14,7 @@ async function getStudentDashboard(req, res) {
 
     if (prof.batch_id) {
       const sessions = await query(
-        `SELECT s.*, u.name AS teacher_name, ar.status AS my_status, ar.marked_at,
+        `SELECT s.*, u.name AS teacher_name, ar.status AS my_status, ar.mode AS attendance_mode, ar.marked_at,
                 TIMESTAMPDIFF(SECOND, NOW(), s.open_to) AS seconds_remaining
          FROM attendance_sessions s
          LEFT JOIN users u ON u.id = s.teacher_id

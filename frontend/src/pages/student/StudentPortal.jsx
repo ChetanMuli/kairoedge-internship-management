@@ -54,7 +54,6 @@ const NAV_ITEMS = [
 function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
   const { user, attendanceSummary, openSessions, taskStats, recentTasks, letters, announcements } = data;
   const prof = user?.profile || {};
-  const [bannerMode, setBannerMode] = useState('Offline');
   const [activeAnn, setActiveAnn] = useState(null);
 
   return (
@@ -84,31 +83,23 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
 
           {openSessions[0].already_marked ? (
             <div className="inline-flex items-center justify-center gap-2 bg-white text-emerald-600 font-bold text-sm px-5 py-2.5 rounded-xl shadow w-full md:w-auto">
-              <CheckCircle2 className="w-5 h-5" /> Marked Present
+              <CheckCircle2 className="w-5 h-5" /> Marked Present ({openSessions[0].attendance_mode || 'Offline'})
             </div>
           ) : (
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 w-full md:w-auto">
-              <div className="grid grid-cols-2 sm:inline-flex rounded-xl bg-white/15 p-1 border border-white/25">
-                {['Offline', 'Online'].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setBannerMode(m)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 transition-all ${
-                      bannerMode === m ? 'bg-white text-[#0062E6] shadow' : 'text-white/90 hover:text-white'
-                    }`}
-                  >
-                    {m === 'Online' ? <Globe className="w-3.5 h-3.5" /> : <Building2 className="w-3.5 h-3.5" />}
-                    {m}
-                  </button>
-                ))}
-              </div>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0 w-full md:w-auto">
               <button
                 type="button"
-                onClick={() => onMarkPresent(openSessions[0].id, bannerMode)}
-                className="bg-white text-[#0062E6] hover:bg-blue-50 font-bold text-sm px-5 py-2.5 rounded-xl shadow transition-all active:scale-95 w-full sm:w-auto"
+                onClick={() => onMarkPresent(openSessions[0].id, 'Offline')}
+                className="bg-white text-[#07152E] hover:bg-blue-50 font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow transition-all active:scale-95 inline-flex items-center justify-center gap-1.5"
               >
-                Mark Present ({bannerMode})
+                <Building2 className="w-4 h-4 text-[#0062E6]" /> Offline
+              </button>
+              <button
+                type="button"
+                onClick={() => onMarkPresent(openSessions[0].id, 'Online')}
+                className="bg-[#07152E] text-white hover:bg-[#0B2246] font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow transition-all active:scale-95 inline-flex items-center justify-center gap-1.5 border border-white/25"
+              >
+                <Globe className="w-4 h-4 text-[#0EC5F3]" /> Online
               </button>
             </div>
           )}
@@ -574,7 +565,6 @@ function StudentTasksView({ search }) {
 function StudentAttendanceView() {
   const [data, setData] = useState({ sessions: [], openSessions: [], summary: {} });
   const [loading, setLoading] = useState(true);
-  const [attMode, setAttMode] = useState('Offline');
 
   const load = async () => {
     try {
@@ -591,7 +581,7 @@ function StudentAttendanceView() {
     load();
   }, []);
 
-  const markPresent = async (sessionId, chosenMode = attMode) => {
+  const markPresent = async (sessionId, chosenMode = 'Offline') => {
     try {
       await api.post(`/student/attendance/${sessionId}/mark`, { mode: chosenMode });
       toast.success(`Attendance marked Present (${chosenMode})!`);
@@ -628,28 +618,20 @@ function StudentAttendanceView() {
               <CheckCircle2 className="w-5 h-5" /> Present ({os.attendance_mode || 'Offline'})
             </span>
           ) : (
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="inline-flex rounded-xl bg-white/15 p-1 border border-white/25">
-                {['Offline', 'Online'].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setAttMode(m)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all ${
-                      attMode === m ? 'bg-white text-[#0062E6] shadow' : 'text-white/90 hover:text-white'
-                    }`}
-                  >
-                    {m === 'Online' ? <Globe className="w-3.5 h-3.5" /> : <Building2 className="w-3.5 h-3.5" />}
-                    {m}
-                  </button>
-                ))}
-              </div>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0 w-full md:w-auto">
               <button
                 type="button"
-                onClick={() => markPresent(os.id, attMode)}
-                className="bg-white text-[#0062E6] font-bold text-sm px-5 py-2.5 rounded-xl hover:bg-blue-50 transition-colors"
+                onClick={() => markPresent(os.id, 'Offline')}
+                className="bg-white text-[#07152E] font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl hover:bg-blue-50 transition-colors inline-flex items-center justify-center gap-1.5 shadow"
               >
-                Mark Present ({attMode})
+                <Building2 className="w-4 h-4 text-[#0062E6]" /> Offline
+              </button>
+              <button
+                type="button"
+                onClick={() => markPresent(os.id, 'Online')}
+                className="bg-[#07152E] text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl hover:bg-[#0B2246] transition-colors inline-flex items-center justify-center gap-1.5 shadow border border-white/25"
+              >
+                <Globe className="w-4 h-4 text-[#0EC5F3]" /> Online
               </button>
             </div>
           )}
@@ -871,9 +853,9 @@ export default function StudentPortal() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [livePopup, setLivePopup] = useState(null);
-  const [dismissedSessionId, setDismissedSessionId] = useState(null);
+  const [dismissedSessionKey, setDismissedSessionKey] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
-  const [popupMode, setPopupMode] = useState('Offline');
+  const [markingPopup, setMarkingPopup] = useState(false);
   const navigate = useNavigate();
 
   const loadDashboard = async () => {
@@ -887,15 +869,22 @@ export default function StudentPortal() {
     }
   };
 
+  const getSessionPopupKey = (sess) => (sess ? `${sess.id}_${String(sess.open_from || '')}` : null);
+
   const checkLiveAttendance = async () => {
     try {
       const res = await api.get('/student/attendance/live');
       const sess = res.data.activeSession;
-      if (sess && sess.id !== dismissedSessionId) {
+      if (!sess) {
+        setLivePopup(null);
+        // Clearing dismissed key when teacher turns Presenty OFF guarantees turning it back ON re-opens the popup!
+        setDismissedSessionKey(null);
+        return;
+      }
+      const key = getSessionPopupKey(sess);
+      if (key !== dismissedSessionKey) {
         setLivePopup(sess);
         setSecondsLeft(sess.seconds_remaining || 0);
-      } else if (!sess) {
-        setLivePopup(null);
       }
     } catch {
       // ignore background poll errors
@@ -905,9 +894,16 @@ export default function StudentPortal() {
   useEffect(() => {
     loadDashboard();
     checkLiveAttendance();
-    const poll = setInterval(checkLiveAttendance, 10000);
-    return () => clearInterval(poll);
-  }, [dismissedSessionId]);
+    const poll = setInterval(checkLiveAttendance, 4000);
+    const onFocus = () => checkLiveAttendance();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      clearInterval(poll);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [dismissedSessionKey]);
 
   useEffect(() => {
     if (!livePopup || secondsLeft <= 0) return;
@@ -918,14 +914,18 @@ export default function StudentPortal() {
   }, [livePopup]);
 
   const handleMarkPresent = async (sessionId, mode = 'Offline') => {
+    if (markingPopup) return;
+    setMarkingPopup(true);
     try {
       await api.post(`/student/attendance/${sessionId}/mark`, { mode });
       toast.success(`Attendance marked Present (${mode})!`);
+      setDismissedSessionKey(getSessionPopupKey(livePopup));
       setLivePopup(null);
-      setDismissedSessionId(sessionId);
       loadDashboard();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Could not mark attendance');
+    } finally {
+      setMarkingPopup(false);
     }
   };
 
@@ -971,7 +971,7 @@ export default function StudentPortal() {
       <Modal
         open={Boolean(livePopup)}
         onClose={() => {
-          setDismissedSessionId(livePopup?.id);
+          setDismissedSessionKey(getSessionPopupKey(livePopup));
           setLivePopup(null);
         }}
         title="Live Attendance Open Now!"
@@ -992,41 +992,30 @@ export default function StudentPortal() {
               </p>
             </div>
 
-            <div className="text-left">
-              <label className="kairo-label">Select Attendance Mode *</label>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { val: 'Offline', label: 'Offline (In Office)', icon: Building2 },
-                  { val: 'Online', label: 'Online (Live Session)', icon: Globe },
-                ].map((opt) => {
-                  const Icon = opt.icon;
-                  const active = popupMode === opt.val;
-                  return (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      onClick={() => setPopupMode(opt.val)}
-                      className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                        active
-                          ? 'bg-[#0062E6] text-white border-[#0062E6] shadow'
-                          : 'bg-[#F4F8FD] text-[#07152E] border-blue-600/15 hover:bg-[#E8F2FC]'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      {opt.label}
-                    </button>
-                  );
-                })}
+            <div className="text-left space-y-2">
+              <label className="kairo-label">Tap How You Attended Today to Mark Present *</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={markingPopup}
+                  onClick={() => handleMarkPresent(livePopup.id, 'Offline')}
+                  className="kairo-btn-primary py-3.5 text-sm flex items-center justify-center gap-2"
+                >
+                  <Building2 className="w-4 h-4" />
+                  <span>Offline (In Office)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={markingPopup}
+                  onClick={() => handleMarkPresent(livePopup.id, 'Online')}
+                  className="py-3.5 px-4 rounded-xl text-sm font-bold text-white shadow-kairo-btn flex items-center justify-center gap-2 transition-all active:scale-95"
+                  style={{ background: 'linear-gradient(135deg, #06B6D4, #0284C7)' }}
+                >
+                  <Globe className="w-4 h-4" />
+                  <span>Online (Live)</span>
+                </button>
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={() => handleMarkPresent(livePopup.id, popupMode)}
-              className="kairo-btn-primary w-full py-3.5 text-sm"
-            >
-              <CheckCircle2 className="w-5 h-5" /> Mark Present ({popupMode})
-            </button>
           </div>
         )}
       </Modal>

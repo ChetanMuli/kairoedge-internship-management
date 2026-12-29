@@ -332,7 +332,7 @@ function getMonthInfo(dateStr) {
 }
 
 async function fetchAttendanceReportData(req) {
-  const { batch_id, domain_id, college, from_date, to_date, mode = 'student-wise' } = req.query;
+  const { batch_id, domain_id, college, from_date, to_date, mode = 'student-wise', present_mode = '' } = req.query;
   let sql = `
     SELECT DATE_FORMAT(s.session_date, '%Y-%m-%d') AS session_date,
            b.name AS batch_name,
@@ -377,6 +377,11 @@ async function fetchAttendanceReportData(req) {
   if (to_date) {
     sql += ' AND s.session_date <= ?';
     params.push(to_date);
+  }
+  if (present_mode === 'Online') {
+    sql += " AND ar.status = 'Present' AND ar.mode = 'Online'";
+  } else if (present_mode === 'Offline') {
+    sql += " AND ar.status = 'Present' AND COALESCE(ar.mode, 'Offline') != 'Online'";
   }
   sql += ' ORDER BY s.session_date DESC, u.name ASC';
   const raw = await query(sql, params);
@@ -425,12 +430,33 @@ async function fetchAttendanceReportData(req) {
       { label: 'Internship', key: 'batch_name', width: 18 },
       { label: 'Domain', key: 'domain_name', width: 18 },
       { label: 'Topic', key: 'topic', width: 24 },
-      { label: 'Mode', key: 'att_mode', width: 10 },
-      { label: 'Status', key: 'status', width: 11 },
+      { label: 'Mode', key: 'att_mode', width: 12 },
+      { label: 'Status', key: 'status', width: 14 },
     ];
+    let rowsOut = raw;
+    if (raw.length > 0) {
+      const onlineC = raw.filter((r) => r.status === 'Present' && r.att_mode === 'Online').length;
+      const offlineC = raw.filter((r) => r.status === 'Present' && r.att_mode !== 'Online').length;
+      const leaveC = raw.filter((r) => r.status === 'Leave').length;
+      const absentC = raw.filter((r) => r.status === 'Absent').length;
+      rowsOut = [
+        ...raw,
+        {
+          session_date: `TOTAL (${raw.length})`,
+          student_name: `Present: ${onlineC + offlineC}`,
+          student_mobile: '',
+          college: `Leave: ${leaveC} | Absent: ${absentC}`,
+          batch_name: '',
+          domain_name: '',
+          topic: '',
+          att_mode: `On:${onlineC} Off:${offlineC}`,
+          status: `${onlineC + offlineC} Present`,
+        },
+      ];
+    }
     return {
       columns,
-      rows: raw,
+      rows: rowsOut,
       title: college ? `Daily Attendance Register — ${college}` : 'Daily Attendance Register',
     };
   }

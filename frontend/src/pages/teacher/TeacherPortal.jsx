@@ -1296,6 +1296,7 @@ function TeacherReportsView() {
   const [batchId, setBatchId] = useState('');
   const [college, setCollege] = useState('');
   const [attMode, setAttMode] = useState('student-wise');
+  const [presentMode, setPresentMode] = useState('');
   const [taskMode, setTaskMode] = useState('detailed');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -1316,7 +1317,10 @@ function TeacherReportsView() {
     const q = new URLSearchParams({ format });
     if (batchId) q.set('batch_id', batchId);
     if (college && ['attendance', 'tasks'].includes(type)) q.set('college', college);
-    if (type === 'attendance') q.set('mode', attMode);
+    if (type === 'attendance') {
+      q.set('mode', attMode);
+      if (presentMode) q.set('present_mode', presentMode);
+    }
     if (type === 'tasks') q.set('mode', taskMode);
     if (fromDate) q.set('from_date', fromDate);
     if (toDate) q.set('to_date', toDate);
@@ -1376,17 +1380,28 @@ function TeacherReportsView() {
           <div key={rep.key} className="p-5 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 space-y-4">
             <h3 className="font-display font-bold text-base text-[#07152E]">{rep.title}</h3>
             {rep.key === 'attendance' && (
-              <select
-                className="kairo-input text-xs py-2 bg-white"
-                value={attMode}
-                onChange={(e) => setAttMode(e.target.value)}
-              >
-                <option value="student-wise">Student-Wise Summary</option>
-                <option value="daily">Daily Attendance</option>
-                <option value="weekly">Weekly Attendance</option>
-                <option value="monthly">Monthly Attendance</option>
-                <option value="college-wise">College-Wise Summary</option>
-              </select>
+              <div className="space-y-2">
+                <select
+                  className="kairo-input text-xs py-2 bg-white"
+                  value={attMode}
+                  onChange={(e) => setAttMode(e.target.value)}
+                >
+                  <option value="student-wise">Student-Wise Summary</option>
+                  <option value="daily">Daily Attendance</option>
+                  <option value="weekly">Weekly Attendance</option>
+                  <option value="monthly">Monthly Attendance</option>
+                  <option value="college-wise">College-Wise Summary</option>
+                </select>
+                <select
+                  className="kairo-input text-xs py-2 bg-white"
+                  value={presentMode}
+                  onChange={(e) => setPresentMode(e.target.value)}
+                >
+                  <option value="">All Modes (Online + Offline)</option>
+                  <option value="Offline">Offline Only</option>
+                  <option value="Online">Online Only</option>
+                </select>
+              </div>
             )}
             {rep.key === 'tasks' && (
               <select

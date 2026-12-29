@@ -812,6 +812,7 @@ export function LiveAttendanceView() {
   const [loading, setLoading] = useState(true);
   const [rosterModal, setRosterModal] = useState(null);
   const [roster, setRoster] = useState([]);
+  const [rosterFilter, setRosterFilter] = useState('All');
   const [lastSyncAt, setLastSyncAt] = useState('');
 
   const [form, setForm] = useState({
@@ -898,13 +899,14 @@ export function LiveAttendanceView() {
     }
   };
 
-  const inlineOverrideStatus = async (sessionId, studentId, status) => {
+  const inlineOverrideStatus = async (sessionId, studentId, status, mode = 'Offline') => {
     try {
       await api.put(`/ops/attendance/sessions/${sessionId}/override`, {
         student_id: studentId,
         status,
+        mode,
       });
-      toast.success(`Marked ${status}`);
+      toast.success(status === 'Present' ? `Marked Present (${mode})` : `Marked ${status}`);
       loadBatchLive(selectedBatchId);
       loadAll(selectedBatchId);
     } catch {
@@ -922,13 +924,14 @@ export function LiveAttendanceView() {
     }
   };
 
-  const overrideStatus = async (studentId, status) => {
+  const overrideStatus = async (studentId, status, mode = 'Offline') => {
     try {
       await api.put(`/ops/attendance/sessions/${rosterModal.id}/override`, {
         student_id: studentId,
         status,
+        mode,
       });
-      toast.success(`Marked ${status}`);
+      toast.success(status === 'Present' ? `Marked Present (${mode})` : `Marked ${status}`);
       openRoster(rosterModal);
       loadAll(selectedBatchId);
     } catch {
@@ -938,7 +941,16 @@ export function LiveAttendanceView() {
 
   const liveStudents = liveState?.students || [];
   const presentCount = liveStudents.filter((st) => st.attendance_status === 'Present').length;
-  const liveRosterPag = usePagination(liveStudents, 10);
+  const offlineCount = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode !== 'Online').length;
+  const onlineCount = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode === 'Online').length;
+  const pendingCount = liveStudents.filter((st) => st.attendance_status !== 'Present' && st.attendance_status !== 'Leave').length;
+  const filteredLiveStudents = liveStudents.filter((st) => {
+    if (rosterFilter === 'Online') return st.attendance_status === 'Present' && st.attendance_mode === 'Online';
+    if (rosterFilter === 'Offline') return st.attendance_status === 'Present' && st.attendance_mode !== 'Online';
+    if (rosterFilter === 'Pending') return st.attendance_status !== 'Present';
+    return true;
+  });
+  const liveRosterPag = usePagination(filteredLiveStudents, 10);
   const sessionsPag = usePagination(sessions, 10);
 
   if (loading) return <LoadingSpinner />;
@@ -1020,11 +1032,12 @@ export function LiveAttendanceView() {
               <p className="text-sm font-bold text-[#07152E]">
                 Topic: {activeSession.topic}
               </p>
-              <p className="text-xs text-[#475D7D]">
-                Window ends at <span className="font-mono font-bold">{String(activeSession.open_to).slice(11, 16)}</span> • Present:{' '}
-                <strong className="text-emerald-700">
-                  {presentCount} / {liveStudents.length}
-                </strong>
+              <p className="text-xs text-[#475D7D] flex flex-wrap items-center gap-2">
+                <span>Window ends at <span className="font-mono font-bold">{String(activeSession.open_to).slice(11, 16)}</span></span>
+                <span>• Present: <strong className="text-emerald-700">{presentCount} / {liveStudents.length}</strong></span>
+                <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[#07152E] font-bold">Offline: {offlineCount}</span>
+                <span className="px-2 py-0.5 rounded-full bg-cyan-50 border border-cyan-200 text-cyan-800 font-bold">Online: {onlineCount}</span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold">Pending: {pendingCount}</span>
               </p>
             </div>
             <button
@@ -1110,9 +1123,39 @@ export function LiveAttendanceView() {
               <RefreshCw className="w-3.5 h-3.5" /> Refresh
             </button>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { key: 'All', label: `All (${liveStudents.length})` },
+              { key: 'Offline', label: `Offline (${offlineCount})` },
+              { key: 'Online', label: `Online (${onlineCount})` },
+              { key: 'Pending', label: `Not Marked / Leave (${liveStudents.length - presentCount})` },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  setRosterFilter(tab.key);
+                  liveRosterPag.setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                  rosterFilter === tab.key
+                    ? 'bg-[#0062E6] text-white border-[#0062E6]'
+                    : 'bg-[#F4F8FD] text-[#475D7D] border-blue-600/15 hover:text-[#07152E]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {liveStudents.length === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <p className="text-[11px] text-[#475D7D]">
+            1 session per internship per day — turning OFF &amp; starting again today re-opens today&apos;s window and pops up again for pending students.
+          </p>
+        </div>
+
+        {filteredLiveStudents.length === 0 ? (
           <EmptyState icon={Users} title="No approved/active students enrolled in this internship yet" />
         ) : (
           <div className="overflow-x-auto">
@@ -1175,25 +1218,51 @@ export function LiveAttendanceView() {
                     </td>
                     {trackSession && (
                       <td className="py-3">
-                        <div className="flex items-center gap-1.5">
-                          {['Present', 'Absent', 'Leave'].map((choice) => (
-                            <button
-                              key={choice}
-                              type="button"
-                              onClick={() => inlineOverrideStatus(trackSession.id, st.student_id, choice)}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
-                                st.attendance_status === choice
-                                  ? choice === 'Present'
-                                    ? 'bg-emerald-600 text-white'
-                                    : choice === 'Leave'
-                                    ? 'bg-amber-500 text-white'
-                                    : 'bg-red-600 text-white'
-                                  : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-blue-50'
-                              }`}
-                            >
-                              {choice}
-                            </button>
-                          ))}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => inlineOverrideStatus(trackSession.id, st.student_id, 'Present', 'Offline')}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                              st.attendance_status === 'Present' && st.attendance_mode !== 'Online'
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-emerald-50'
+                            }`}
+                          >
+                            Offline
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => inlineOverrideStatus(trackSession.id, st.student_id, 'Present', 'Online')}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                              st.attendance_status === 'Present' && st.attendance_mode === 'Online'
+                                ? 'bg-cyan-600 text-white'
+                                : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-cyan-50'
+                            }`}
+                          >
+                            Online
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => inlineOverrideStatus(trackSession.id, st.student_id, 'Leave')}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                              st.attendance_status === 'Leave'
+                                ? 'bg-amber-500 text-white'
+                                : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-amber-50'
+                            }`}
+                          >
+                            Leave
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => inlineOverrideStatus(trackSession.id, st.student_id, 'Absent')}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                              st.attendance_status === 'Absent'
+                                ? 'bg-red-600 text-white'
+                                : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-red-50'
+                            }`}
+                          >
+                            Absent
+                          </button>
                         </div>
                       </td>
                     )}
@@ -1241,7 +1310,10 @@ export function LiveAttendanceView() {
                   </p>
                 </td>
                 <td className="py-3 pr-4 font-bold text-[#07152E]">
-                  {s.present_count} / {s.total_students}
+                  <p>{s.present_count} / {s.total_students}</p>
+                  <p className="text-[11px] font-semibold text-[#475D7D]">
+                    Off: {s.offline_count ?? 0} • On: {s.online_count ?? 0}
+                  </p>
                 </td>
                 <td className="py-3 pr-4">
                   <button
@@ -1313,17 +1385,37 @@ export function LiveAttendanceView() {
                 </div>
                 <p className="text-xs text-[#475D7D]">{r.email}</p>
               </div>
-              <div className="flex items-center gap-1.5">
-                {['Present', 'Absent', 'Leave'].map((st) => (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => overrideStatus(r.student_id, 'Present', 'Offline')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    r.status === 'Present' && r.attendance_mode !== 'Online'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-emerald-50'
+                  }`}
+                >
+                  Offline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => overrideStatus(r.student_id, 'Present', 'Online')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    r.status === 'Present' && r.attendance_mode === 'Online'
+                      ? 'bg-cyan-600 text-white'
+                      : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-cyan-50'
+                  }`}
+                >
+                  Online
+                </button>
+                {['Leave', 'Absent'].map((st) => (
                   <button
                     key={st}
                     type="button"
                     onClick={() => overrideStatus(r.student_id, st)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                       r.status === st
-                        ? st === 'Present'
-                          ? 'bg-emerald-600 text-white'
-                          : st === 'Leave'
+                        ? st === 'Leave'
                           ? 'bg-amber-500 text-white'
                           : 'bg-red-600 text-white'
                         : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-blue-50'

@@ -3076,6 +3076,7 @@ export function AdminReportsView() {
     payment_mode: '',
     type: '',
     att_mode: 'student-wise',
+    present_mode: '',
     task_mode: 'detailed',
     from_date: '',
     to_date: '',
@@ -3160,6 +3161,7 @@ export function AdminReportsView() {
       payment_mode: '',
       type: '',
       att_mode: 'student-wise',
+      present_mode: '',
       task_mode: 'detailed',
       from_date: '',
       to_date: '',
@@ -3366,20 +3368,34 @@ export function AdminReportsView() {
             </div>
           )}
           {reportType === 'attendance' && (
-            <div className="w-full sm:w-56">
-              <CustomSelect
-                compact
-                value={filters.att_mode}
-                onChange={(val) => setFilters({ ...filters, att_mode: val })}
-                options={[
-                  { value: 'student-wise', label: 'Student-Wise Summary' },
-                  { value: 'daily', label: 'Daily Attendance Register' },
-                  { value: 'weekly', label: 'Weekly Attendance Report' },
-                  { value: 'monthly', label: 'Monthly Attendance Report' },
-                  { value: 'college-wise', label: 'College-Wise Summary' },
-                ]}
-              />
-            </div>
+            <>
+              <div className="w-full sm:w-56">
+                <CustomSelect
+                  compact
+                  value={filters.att_mode}
+                  onChange={(val) => setFilters({ ...filters, att_mode: val })}
+                  options={[
+                    { value: 'student-wise', label: 'Student-Wise Summary' },
+                    { value: 'daily', label: 'Daily Attendance Register' },
+                    { value: 'weekly', label: 'Weekly Attendance Report' },
+                    { value: 'monthly', label: 'Monthly Attendance Report' },
+                    { value: 'college-wise', label: 'College-Wise Summary' },
+                  ]}
+                />
+              </div>
+              <div className="w-full sm:w-44">
+                <CustomSelect
+                  compact
+                  value={filters.present_mode}
+                  onChange={(val) => setFilters({ ...filters, present_mode: val })}
+                  options={[
+                    { value: '', label: 'All Modes (On + Off)' },
+                    { value: 'Offline', label: 'Offline Only' },
+                    { value: 'Online', label: 'Online Only' },
+                  ]}
+                />
+              </div>
+            </>
           )}
           {reportType === 'tasks' && (
             <>

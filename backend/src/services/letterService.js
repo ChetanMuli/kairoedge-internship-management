@@ -314,57 +314,40 @@ async function generateLetterPDFBuffer({
     };
 
     if (isCompletion) {
-      if (!letterheadFile) {
-        doc.rect(24, 24, pageWidth - 48, pageHeight - 48).lineWidth(1.5).strokeColor('#07152E').stroke();
-        doc.rect(29, 29, pageWidth - 58, pageHeight - 58).lineWidth(0.7).strokeColor('#0EC5F3').stroke();
-      } else {
-        doc.rect(42, 136, pageWidth - 84, 590).lineWidth(0.55).strokeColor('#CBD5E1').stroke();
-        drawCornerBrackets(42, 136, pageWidth - 42, 726, 18);
-      }
-
       doc
         .font('Helvetica-Bold')
-        .fontSize(7.8)
+        .fontSize(8)
         .fillColor('#0062E6')
-        .text('INDUSTRY INTERNSHIP & TECHNICAL TRAINING', 54, titleY - 3, {
+        .text('TO WHOMSOEVER IT MAY CONCERN', 54, titleY - 2, {
           width: pageWidth - 108,
           align: 'center',
-          characterSpacing: 1.8,
+          characterSpacing: 1.5,
         });
 
       doc
         .font('Helvetica-Bold')
-        .fontSize(17.5)
+        .fontSize(15.5)
         .fillColor('#07152E')
-        .text('CERTIFICATE OF COMPLETION', 54, titleY + 10, {
+        .text('INTERNSHIP COMPLETION CERTIFICATE', 54, titleY + 11, {
           width: pageWidth - 108,
           align: 'center',
-          characterSpacing: 1.1,
+          characterSpacing: 0.8,
         });
 
-      // Executive Double Accent Divider with Centered Diamond Crest
-      const cx = pageWidth / 2;
       doc
-        .moveTo(cx - 130, titleY + 34)
-        .lineTo(cx - 10, titleY + 34)
-        .lineWidth(1.5)
+        .moveTo(pageWidth / 2 - 120, titleY + 33)
+        .lineTo(pageWidth / 2 + 120, titleY + 33)
+        .lineWidth(1.6)
         .strokeColor('#07152E')
         .stroke();
       doc
-        .moveTo(cx + 10, titleY + 34)
-        .lineTo(cx + 130, titleY + 34)
-        .lineWidth(1.5)
-        .strokeColor('#07152E')
-        .stroke();
-      doc.save().polygon([cx, titleY + 30.5], [cx + 4, titleY + 34], [cx, titleY + 37.5], [cx - 4, titleY + 34]).fill('#0EC5F3').restore();
-      doc
-        .moveTo(cx - 70, titleY + 39)
-        .lineTo(cx + 70, titleY + 39)
-        .lineWidth(1)
+        .moveTo(pageWidth / 2 - 65, titleY + 36.5)
+        .lineTo(pageWidth / 2 + 65, titleY + 36.5)
+        .lineWidth(1.1)
         .strokeColor('#0EC5F3')
         .stroke();
 
-      doc.y = titleY + 49;
+      doc.y = titleY + 46;
     } else if (isJoining) {
       doc
         .font('Helvetica-Bold')
@@ -412,87 +395,74 @@ async function generateLetterPDFBuffer({
 
     // Ref & Date Meta Strip
     const metaY = doc.y;
-    if (isCompletion) {
-      doc.save().fillOpacity(0.45).roundedRect(54, metaY, pageWidth - 108, 21, 4).fill('#F8FBFF').restore();
-      doc.roundedRect(54, metaY, pageWidth - 108, 21, 4).lineWidth(0.6).strokeColor('#DBEAFE').stroke();
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(8.8)
-        .fillColor('#07152E')
-        .text(`Certificate No: ${letterRecord.ref_no}`, 64, metaY + 6);
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(8.8)
-        .fillColor('#475D7D')
-        .text(`Date of Issue: ${formatDateReadable(letterRecord.generated_at)}`, 64, metaY + 6, {
-          width: pageWidth - 128,
-          align: 'right',
-        });
-      doc.y = metaY + 29;
-    } else {
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(9.2)
-        .fillColor('#07152E')
-        .text(`Ref. No: ${letterRecord.ref_no}`, 54, metaY);
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(9.2)
-        .fillColor('#475D7D')
-        .text(`Date: ${formatDateReadable(letterRecord.generated_at)}`, 54, metaY, {
-          width: pageWidth - 108,
-          align: 'right',
-        });
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(9.2)
+      .fillColor('#07152E')
+      .text(`${isCompletion ? 'Certificate No' : 'Ref. No'}: ${letterRecord.ref_no}`, 54, metaY);
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(9.2)
+      .fillColor('#475D7D')
+      .text(`${isCompletion ? 'Date of Issue' : 'Date'}: ${formatDateReadable(letterRecord.generated_at)}`, 54, metaY, {
+        width: pageWidth - 108,
+        align: 'right',
+      });
 
-      doc
-        .moveTo(54, metaY + 15)
-        .lineTo(pageWidth - 54, metaY + 15)
-        .lineWidth(0.6)
-        .strokeColor('#CBD5E1')
-        .stroke();
+    doc
+      .moveTo(54, metaY + 15)
+      .lineTo(pageWidth - 54, metaY + 15)
+      .lineWidth(0.6)
+      .strokeColor('#CBD5E1')
+      .stroke();
 
-      doc.y = metaY + 23;
-    }
+    doc.y = metaY + 24;
 
     if (isCompletion) {
-      // Executive Recipient Honour Plaque (dynamic height so long college names never clip)
+      // Clean Open Corporate Recipient Presentation (no nested boxes or borders)
       const plaqueY = doc.y;
       const collegeText = `${student.college}  |  ${student.course}`;
       const collegeH = doc
         .font('Helvetica-Bold')
-        .fontSize(8.8)
-        .heightOfString(collegeText, { width: pageWidth - 128, align: 'center' });
-      const plaqueH = Math.max(54, 41 + collegeH + 6);
-      doc.save().fillOpacity(0.45).roundedRect(54, plaqueY, pageWidth - 108, plaqueH, 6).fill('#F8FBFF').restore();
-      doc.roundedRect(54, plaqueY, pageWidth - 108, plaqueH, 6).lineWidth(0.75).strokeColor('#DBEAFE').stroke();
-      doc.rect(54, plaqueY, pageWidth - 108, 3).fill('#0062E6');
+        .fontSize(9.2)
+        .heightOfString(collegeText, { width: pageWidth - 120, align: 'center' });
+
       doc
         .font('Helvetica-Bold')
-        .fontSize(7.6)
+        .fontSize(8)
         .fillColor('#475D7D')
-        .text('PROUDLY PRESENTED TO', 64, plaqueY + 9, {
-          width: pageWidth - 128,
+        .text('THIS IS TO CERTIFY THAT', 54, plaqueY, {
+          width: pageWidth - 108,
           align: 'center',
           characterSpacing: 1.8,
         });
       doc
         .font('Helvetica-Bold')
-        .fontSize(16)
+        .fontSize(16.5)
         .fillColor('#07152E')
-        .text(String(student.name || '').toUpperCase(), 64, plaqueY + 20, {
-          width: pageWidth - 128,
+        .text(String(student.name || '').toUpperCase(), 54, plaqueY + 13, {
+          width: pageWidth - 108,
           align: 'center',
           characterSpacing: 0.4,
         });
       doc
         .font('Helvetica-Bold')
-        .fontSize(8.8)
+        .fontSize(9.2)
         .fillColor('#0062E6')
-        .text(collegeText, 64, plaqueY + 38, {
-          width: pageWidth - 128,
+        .text(collegeText, 60, plaqueY + 34, {
+          width: pageWidth - 120,
           align: 'center',
         });
-      doc.y = plaqueY + plaqueH + 11;
+
+      const lineY = plaqueY + 36 + collegeH + 6;
+      doc
+        .moveTo(pageWidth / 2 - 90, lineY)
+        .lineTo(pageWidth / 2 + 90, lineY)
+        .lineWidth(0.8)
+        .strokeColor('#DBEAFE')
+        .stroke();
+
+      doc.y = lineY + 10;
     } else if (isJoining) {
       // Clean Corporate Addressee Block (dynamically wraps long college names without ever overlapping Subject)
       const addrY = doc.y;

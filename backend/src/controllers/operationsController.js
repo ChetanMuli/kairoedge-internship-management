@@ -404,8 +404,10 @@ async function listAttendanceSessions(req, res) {
     let sql = `
       SELECT s.*, b.name AS batch_name, d.name AS domain_name, u.name AS conductor_name,
              (s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to) AS is_currently_live,
-             (SELECT COUNT(*) FROM student_profiles sp WHERE sp.batch_id = s.batch_id) AS total_students,
-             (SELECT COUNT(*) FROM attendance_records ar WHERE ar.session_id = s.id AND ar.status = 'Present') AS present_count
+             (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.batch_id = s.batch_id AND su.deleted_at IS NULL AND su.status IN ('approved','active','completed')) AS total_students,
+             (SELECT COUNT(*) FROM attendance_records ar WHERE ar.session_id = s.id AND ar.status = 'Present') AS present_count,
+             (SELECT COUNT(*) FROM attendance_records ar WHERE ar.session_id = s.id AND ar.status = 'Present' AND ar.mode = 'Online') AS online_count,
+             (SELECT COUNT(*) FROM attendance_records ar WHERE ar.session_id = s.id AND ar.status = 'Present' AND COALESCE(ar.mode, 'Offline') != 'Online') AS offline_count
       FROM attendance_sessions s
       JOIN batches b ON b.id = s.batch_id
       LEFT JOIN domains d ON d.id = b.domain_id
@@ -440,41 +442,77 @@ async function startLiveAttendance(req, res) {
     }
 
     const mins = Math.max(1, Math.min(180, Number(duration_mins) || 10));
+    const cleanTopic = topic.trim();
 
-    // Close any prior active open sessions for this batch cleanly
-    await query(
-      'UPDATE attendance_sessions SET is_active = 0 WHERE batch_id = ? AND is_active = 1',
+    // Ensure at most ONE attendance session per batch per day (CURDATE()):
+    // If today's session already exists, re-open it cleanly without duplicating the session or losing earlier check-ins.
+    const todayRows = await query(
+      'SELECT id, topic FROM attendance_sessions WHERE batch_id = ? AND session_date = CURDATE() ORDER BY id DESC LIMIT 1',
       [Number(batch_id)]
     );
 
-    const resIns = await query(
-      `INSERT INTO attendance_sessions (batch_id, teacher_id, session_date, open_from, open_to, topic, is_active)
-       VALUES (?, ?, CURDATE(), NOW(), DATE_ADD(NOW(), INTERVAL ? MINUTE), ?, 1)`,
-      [Number(batch_id), req.user.id, mins, topic.trim()]
-    );
+    let sessionId;
+    let reusedToday = false;
+    if (todayRows.length) {
+      sessionId = todayRows[0].id;
+      reusedToday = true;
+      await query(
+        'UPDATE attendance_sessions SET is_active = 0 WHERE batch_id = ? AND is_active = 1 AND id != ?',
+        [Number(batch_id), sessionId]
+      );
+      await query(
+        `UPDATE attendance_sessions
+         SET is_active = 1, open_from = NOW(), open_to = DATE_ADD(NOW(), INTERVAL ? MINUTE), topic = ?, teacher_id = ?
+         WHERE id = ?`,
+        [mins, cleanTopic || todayRows[0].topic, req.user.id, sessionId]
+      );
+    } else {
+      await query(
+        'UPDATE attendance_sessions SET is_active = 0 WHERE batch_id = ? AND is_active = 1',
+        [Number(batch_id)]
+      );
+      const resIns = await query(
+        `INSERT INTO attendance_sessions (batch_id, teacher_id, session_date, open_from, open_to, topic, is_active)
+         VALUES (?, ?, CURDATE(), NOW(), DATE_ADD(NOW(), INTERVAL ? MINUTE), ?, 1)`,
+        [Number(batch_id), req.user.id, mins, cleanTopic]
+      );
+      sessionId = resIns.insertId;
+    }
 
-    const students = await query('SELECT user_id FROM student_profiles WHERE batch_id = ?', [Number(batch_id)]);
+    // Notify students in this batch who haven't marked Present yet for today's session
+    const students = await query(
+      `SELECT sp.user_id
+       FROM student_profiles sp
+       JOIN users u ON u.id = sp.user_id
+       LEFT JOIN attendance_records ar ON ar.session_id = ? AND ar.student_id = sp.user_id
+       WHERE sp.batch_id = ? AND u.deleted_at IS NULL AND u.status IN ('approved','active','completed')
+         AND (ar.id IS NULL OR ar.status != 'Present')`,
+      [sessionId, Number(batch_id)]
+    );
     for (const st of students) {
       await createNotification({
         userId: st.user_id,
-        title: 'Live Attendance Started (10 Mins)',
-        message: `${req.user.name} opened attendance for ${batchRows[0].name}: "${topic.trim()}". Mark Present within ${mins} minutes!`,
+        title: reusedToday ? 'Live Attendance Re-Opened' : `Live Attendance Started (${mins} Mins)`,
+        message: `${req.user.name} opened attendance for ${batchRows[0].name}: "${cleanTopic}". Choose Online or Offline within ${mins} minutes!`,
         type: 'attendance',
       });
     }
 
     await logAudit({
       user: req.user,
-      action: 'ATTENDANCE_STARTED_LIVE',
+      action: reusedToday ? 'ATTENDANCE_REOPENED_TODAY' : 'ATTENDANCE_STARTED_LIVE',
       entityType: 'attendance_session',
-      entityId: resIns.insertId,
-      details: { batch_id, topic: topic.trim(), mins },
+      entityId: sessionId,
+      details: { batch_id, topic: cleanTopic, mins, reusedToday },
       req,
     });
 
-    res.status(201).json({
-      id: resIns.insertId,
-      message: `Live attendance started for ${mins} minutes! Students will receive an instant check-in popup.`,
+    res.status(reusedToday ? 200 : 201).json({
+      id: sessionId,
+      reusedToday,
+      message: reusedToday
+        ? `Today's attendance window re-opened for ${mins} minutes! Pending students will receive the popup again.`
+        : `Live attendance started for ${mins} minutes! Students will receive an instant Online/Offline popup.`,
     });
   } catch (err) {
     console.error('startLiveAttendance error:', err);
@@ -502,11 +540,32 @@ async function toggleAttendanceSession(req, res) {
     if (nextActive === 1) {
       const mins = Math.max(1, Math.min(180, Number(duration_mins) || 10));
       await query(
+        'UPDATE attendance_sessions SET is_active = 0 WHERE batch_id = ? AND is_active = 1 AND id != ?',
+        [rows[0].batch_id, sessionId]
+      );
+      await query(
         `UPDATE attendance_sessions
          SET is_active = 1, open_from = NOW(), open_to = DATE_ADD(NOW(), INTERVAL ? MINUTE)
          WHERE id = ?`,
         [mins, sessionId]
       );
+      const pendingStudents = await query(
+        `SELECT sp.user_id
+         FROM student_profiles sp
+         JOIN users u ON u.id = sp.user_id
+         LEFT JOIN attendance_records ar ON ar.session_id = ? AND ar.student_id = sp.user_id
+         WHERE sp.batch_id = ? AND u.deleted_at IS NULL AND u.status IN ('approved','active','completed')
+           AND (ar.id IS NULL OR ar.status != 'Present')`,
+        [sessionId, rows[0].batch_id]
+      );
+      for (const st of pendingStudents) {
+        await createNotification({
+          userId: st.user_id,
+          title: 'Live Attendance Re-Opened',
+          message: `${req.user.name} re-opened attendance for "${rows[0].topic}". Mark Online or Offline within ${mins} minutes!`,
+          type: 'attendance',
+        });
+      }
     } else {
       await query('UPDATE attendance_sessions SET is_active = 0, open_to = NOW() WHERE id = ?', [sessionId]);
     }
@@ -653,14 +712,25 @@ async function getBatchLiveState(req, res) {
       [trackSession ? trackSession.id : 0, batchId]
     );
 
+    const enrichedStudents = students.map((st) => ({
+      ...st,
+      attendance_status: st.record_status || (activeSession ? 'Waiting' : 'Not Marked'),
+    }));
+    const counts = {
+      total: enrichedStudents.length,
+      present: enrichedStudents.filter((st) => st.attendance_status === 'Present').length,
+      online: enrichedStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode === 'Online').length,
+      offline: enrichedStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode !== 'Online').length,
+      leave: enrichedStudents.filter((st) => st.attendance_status === 'Leave').length,
+      pending: enrichedStudents.filter((st) => st.attendance_status !== 'Present' && st.attendance_status !== 'Leave').length,
+    };
+
     res.json({
       batch,
       activeSession,
       latestSession,
-      students: students.map((st) => ({
-        ...st,
-        attendance_status: st.record_status || (activeSession ? 'Waiting' : 'Not Marked'),
-      })),
+      counts,
+      students: enrichedStudents,
     });
   } catch (err) {
     console.error('getBatchLiveState error:', err);
