@@ -228,7 +228,7 @@ async function toggleLetterAssignment(req, res) {
         `SELECT l.id FROM letters l
          JOIN student_profiles sp ON sp.user_id = l.student_id
          JOIN batches b ON b.id = sp.batch_id
-         WHERE l.id = ? AND b.teacher_id = ?`,
+         WHERE l.id = ? AND b.teacher_id = ? AND l.deleted_at IS NULL`,
         [letterId, req.user.id]
       );
       if (!owned.length) {
@@ -261,7 +261,7 @@ async function downloadSingleLetter(req, res) {
         return res.status(403).json({ error: 'You can only download your own letters' });
       }
       const existing = await query(
-        'SELECT id, assigned_to_student FROM letters WHERE student_id = ? AND type = ?',
+        'SELECT id, assigned_to_student FROM letters WHERE student_id = ? AND type = ? AND deleted_at IS NULL',
         [studentId, type]
       );
       if (!existing.length || !existing[0].assigned_to_student) {
@@ -498,9 +498,17 @@ async function verifyLetterPublic(req, res) {
 async function softDeleteLetter(req, res) {
   try {
     const id = Number(req.params.id);
-    const rows = await query('SELECT id, ref_no, type FROM letters WHERE id = ? AND deleted_at IS NULL', [id]);
+    const rows = await query('SELECT id, student_id, ref_no, type FROM letters WHERE id = ? AND deleted_at IS NULL', [id]);
     if (!rows.length) return res.status(404).json({ error: 'Letter not found' });
-    await query('UPDATE letters SET deleted_at = NOW() WHERE id = ?', [id]);
+
+    if (req.user.role === 'teacher') {
+      const allowed = await assertTeacherCanAssign(req.user, [rows[0].student_id]);
+      if (!allowed.length) {
+        return res.status(403).json({ error: 'Student is not in your assigned batches' });
+      }
+    }
+
+    await query('UPDATE letters SET deleted_at = NOW(), assigned_to_student = 0 WHERE id = ?', [id]);
     await logAudit({
       user: req.user,
       action: 'LETTER_MOVED_TO_RECYCLE_BIN',
@@ -509,7 +517,12 @@ async function softDeleteLetter(req, res) {
       details: rows[0],
       req,
     });
-    res.json({ message: 'Letter moved to Recycle Bin' });
+    res.json({
+      message: `${rows[0].type.toUpperCase()} letter (${rows[0].ref_no}) removed and moved to Recycle Bin`,
+      id,
+      student_id: rows[0].student_id,
+      type: rows[0].type,
+    });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete letter' });
   }

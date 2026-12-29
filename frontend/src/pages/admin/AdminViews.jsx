@@ -2405,6 +2405,23 @@ export function AdminLettersView() {
     }
   };
 
+  const handleRemoveLetter = async (letter, studentName = '') => {
+    const label = (letter.type || 'letter').toUpperCase();
+    const ok = window.confirm(
+      `Remove assigned ${label} (${letter.ref_no})${studentName ? ` for ${studentName}` : ''}? It will be hidden from the student and moved to Recycle Bin.`
+    );
+    if (!ok) return;
+    try {
+      const res = await api.delete(`/letters/${letter.id}`);
+      const msg = res.data?.message || `${label} removed and moved to Recycle Bin`;
+      setAssignAlert({ type: 'success', text: msg });
+      toast.success(msg);
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not remove assigned letter');
+    }
+  };
+
   const handleBulkZip = async (forceManual = null) => {
     const useManual = forceManual !== null ? forceManual : manualPrintMode;
     try {
@@ -2696,22 +2713,37 @@ export function AdminLettersView() {
                         const letter = s.letters?.[lType];
                         if (!letter?.assigned_to_student) return null;
                         return (
-                          <button
+                          <span
                             key={lType}
-                            type="button"
-                            onClick={() =>
-                              openViewLetter(
-                                s.id,
-                                lType,
-                                s.name,
-                                `${s.domain_name || ''} • ${letter.ref_no}`
-                              )
-                            }
-                            title={`View ${lType} PDF (${letter.ref_no})`}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold hover:bg-emerald-100"
+                            className="inline-flex items-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold overflow-hidden"
                           >
-                            <Eye className="w-3 h-3" /> {lType.toUpperCase()}
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openViewLetter(
+                                  s.id,
+                                  lType,
+                                  s.name,
+                                  `${s.domain_name || ''} • ${letter.ref_no}`
+                                )
+                              }
+                              title={`View ${lType} PDF (${letter.ref_no})`}
+                              className="inline-flex items-center gap-1 pl-2 pr-1.5 py-0.5 hover:bg-emerald-100"
+                            >
+                              <Eye className="w-3 h-3" /> {lType.toUpperCase()}
+                            </button>
+                            {letter.id && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveLetter(letter, s.name)}
+                                title={`Remove assigned ${lType.toUpperCase()} (${letter.ref_no})`}
+                                aria-label={`Remove ${lType} letter for ${s.name}`}
+                                className="px-1.5 py-0.5 text-red-500 hover:bg-red-100 hover:text-red-700 border-l border-emerald-200 transition-colors"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            )}
+                          </span>
                         );
                       })}
                       {!s.letters?.offer?.assigned_to_student &&

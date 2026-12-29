@@ -33,23 +33,23 @@ Please sign in to the KairoEdge IMS portal to confirm your onboarding and access
   },
   {
     type: 'joining',
-    subject: 'Internship Joining Confirmation Letter ({ref_no})',
-    body_html: `To Whomsoever It May Concern,
+    subject: 'Official Internship Joining Confirmation — {domain} ({ref_no})',
+    body_html: `Dear {name},
 
-This is to formally confirm that {name}, a student of {college} ({course}), has officially joined {company_name} for our {duration} {internship_type} program in the {domain} domain, starting on {start_date}.
+We are pleased to formally confirm your onboarding and active joining at {company_name} as an Intern in the {domain} track under our {internship_type} ({duration}) program, effective from {start_date}.
 
-The intern has completed all onboarding formalities and is actively participating in mentor-guided project sprints, deliverables, and regular attendance tracking at our organization.
+During your tenure with our engineering division, you are expected to actively participate in mentor-guided project sprints, scheduled technical evaluations, daily attendance sessions, and collaborative code/architecture reviews while upholding corporate confidentiality and professional conduct standards.
 
-This letter is issued upon request for official academic and institutional record purposes.`,
+This official joining confirmation is issued for academic credit verification, college Training & Placement (T&P) records, and institutional documentation.`,
   },
   {
     type: 'completion',
-    subject: 'Certificate of Internship Completion — {domain} ({ref_no})',
-    body_html: `This is to formally certify that {name}, a student of {college} ({course}), has successfully completed the {duration} {internship_type} program in the {domain} domain at {company_name}, having commenced on {start_date}.
+    subject: 'Official Certificate of Internship Completion — {domain} ({ref_no})',
+    body_html: `This is to formally certify that {name}, a bonafide student of {college} ({course}), has successfully completed the {duration} {internship_type} program in the {domain} domain at {company_name}, having commenced on {start_date}.
 
-During this corporate engagement, {name} worked closely with our engineering leadership and technical mentors across production-oriented project sprints, architecture reviews, collaborative team deliverables, and structured attendance evaluations, consistently demonstrating technical proficiency, accountability, and professional conduct.
+Throughout this corporate engagement, {name} collaborated closely with our engineering leadership and assigned mentors across production-grade project modules, technical architecture reviews, structured sprint deliverables, and daily attendance evaluations—consistently demonstrating strong technical acumen, problem-solving ownership, and exemplary professional discipline.
 
-We commend {name} on their dedicated contribution and extend our best wishes for continued excellence and success in all future career and academic endeavors.`,
+We appreciate {name}'s dedicated contribution during their tenure with {company_name} and extend our sincere best wishes for continued success in their academic and software engineering career.`,
   },
 ];
 

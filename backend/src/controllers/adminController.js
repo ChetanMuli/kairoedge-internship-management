@@ -183,7 +183,9 @@ async function listStudents(req, res) {
     sql += ' ORDER BY u.created_at DESC';
     const students = await query(sql, params);
 
-    const allLetters = await query('SELECT student_id, type, ref_no, assigned_to_student FROM letters');
+    const allLetters = await query(
+      'SELECT id, student_id, type, ref_no, assigned_to_student FROM letters WHERE deleted_at IS NULL'
+    );
     const letterMap = {};
     for (const l of allLetters) {
       if (!letterMap[l.student_id]) letterMap[l.student_id] = {};

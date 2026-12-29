@@ -120,10 +120,17 @@ async function ensureLetterRecord({ studentId, type, generatedBy, assignToStuden
       } else if (type === 'completion' && student.status !== 'completed') {
         await conn.query("UPDATE users SET status = 'completed' WHERE id = ?", [studentId]);
       }
+      const wasDeleted = Boolean(existing[0].deleted_at);
       if (assignToStudent) {
         await conn.query(
-          'UPDATE letters SET assigned_to_student = 1, deleted_at = NULL, download_count = download_count + ? WHERE id = ?',
-          [incrementDownload ? 1 : 0, existing[0].id]
+          `UPDATE letters
+           SET assigned_to_student = 1,
+               deleted_at = NULL,
+               generated_at = IF(deleted_at IS NOT NULL, NOW(), generated_at),
+               generated_by = IF(deleted_at IS NOT NULL, ?, generated_by),
+               download_count = download_count + ?
+           WHERE id = ?`,
+          [generatedBy, incrementDownload ? 1 : 0, existing[0].id]
         );
       } else if (incrementDownload) {
         await conn.query('UPDATE letters SET download_count = download_count + 1 WHERE id = ?', [
@@ -133,8 +140,9 @@ async function ensureLetterRecord({ studentId, type, generatedBy, assignToStuden
       letterRecord = {
         ...existing[0],
         assigned_to_student: assignToStudent ? 1 : existing[0].assigned_to_student,
+        generated_at: wasDeleted && assignToStudent ? new Date() : existing[0].generated_at,
         download_count: existing[0].download_count + (incrementDownload ? 1 : 0),
-        isExisting: true,
+        isExisting: !wasDeleted,
       };
     } else {
       await conn.beginTransaction();
@@ -287,46 +295,102 @@ async function generateLetterPDFBuffer({
       doc.y = 96;
     }
 
-    // Executive Document Title + Corporate Accent Rule
+    // Executive Document Title + Corporate Layout by Letter Type
     const titleY = doc.y;
     const isCompletion = letterRecord.type === 'completion';
+    const isJoining = letterRecord.type === 'joining';
+
+    const drawCornerBrackets = (left, top, right, bottom, len = 18) => {
+      doc.save().lineWidth(1.25).strokeColor('#0062E6');
+      // Top-left
+      doc.moveTo(left, top + len).lineTo(left, top).lineTo(left + len, top).stroke();
+      // Top-right
+      doc.moveTo(right - len, top).lineTo(right, top).lineTo(right, top + len).stroke();
+      // Bottom-left
+      doc.moveTo(left, bottom - len).lineTo(left, bottom).lineTo(left + len, bottom).stroke();
+      // Bottom-right
+      doc.moveTo(right - len, bottom).lineTo(right, bottom).lineTo(right, bottom - len).stroke();
+      doc.restore();
+    };
 
     if (isCompletion) {
+      if (!letterheadFile) {
+        doc.rect(24, 24, pageWidth - 48, pageHeight - 48).lineWidth(1.4).strokeColor('#07152E').stroke();
+        doc.rect(29, 29, pageWidth - 58, pageHeight - 58).lineWidth(0.6).strokeColor('#0EC5F3').stroke();
+      } else {
+        drawCornerBrackets(42, 136, pageWidth - 42, 728, 16);
+      }
+
       doc
         .font('Helvetica-Bold')
-        .fontSize(8.2)
+        .fontSize(8)
         .fillColor('#0062E6')
-        .text('TO WHOMSOEVER IT MAY CONCERN', 54, titleY - 4, {
+        .text('OFFICIAL CERTIFICATE OF MERIT & COMPLETION', 54, titleY - 4, {
           width: pageWidth - 108,
           align: 'center',
-          characterSpacing: 1.4,
+          characterSpacing: 1.6,
         });
 
       doc
         .font('Helvetica-Bold')
-        .fontSize(15)
+        .fontSize(15.5)
         .fillColor('#07152E')
-        .text('INTERNSHIP COMPLETION CERTIFICATE', 54, titleY + 10, {
+        .text('CERTIFICATE OF INTERNSHIP COMPLETION', 54, titleY + 9, {
+          width: pageWidth - 108,
+          align: 'center',
+          characterSpacing: 0.7,
+        });
+
+      // Executive Triple Accent Divider
+      doc
+        .moveTo(pageWidth / 2 - 125, titleY + 31)
+        .lineTo(pageWidth / 2 + 125, titleY + 31)
+        .lineWidth(1.6)
+        .strokeColor('#07152E')
+        .stroke();
+      doc
+        .moveTo(pageWidth / 2 - 70, titleY + 34.5)
+        .lineTo(pageWidth / 2 + 70, titleY + 34.5)
+        .lineWidth(1.2)
+        .strokeColor('#0EC5F3')
+        .stroke();
+
+      doc.y = titleY + 44;
+    } else if (isJoining) {
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(7.8)
+        .fillColor('#0062E6')
+        .text('OFFICIAL ONBOARDING & REPORTING RECORD', 54, titleY - 4, {
+          width: pageWidth - 108,
+          align: 'center',
+          characterSpacing: 1.5,
+        });
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(14.5)
+        .fillColor('#07152E')
+        .text('INTERNSHIP JOINING CONFIRMATION', 54, titleY + 8, {
           width: pageWidth - 108,
           align: 'center',
           characterSpacing: 0.6,
         });
 
-      // Double corporate rule (navy + cyan accent)
       doc
-        .moveTo(pageWidth / 2 - 110, titleY + 32)
-        .lineTo(pageWidth / 2 + 110, titleY + 32)
-        .lineWidth(1.6)
+        .moveTo(pageWidth / 2 - 110, titleY + 28)
+        .lineTo(pageWidth / 2 + 110, titleY + 28)
+        .lineWidth(1.5)
         .strokeColor('#07152E')
         .stroke();
       doc
-        .moveTo(pageWidth / 2 - 60, titleY + 35.5)
-        .lineTo(pageWidth / 2 + 60, titleY + 35.5)
-        .lineWidth(1.2)
+        .moveTo(pageWidth / 2 - 60, titleY + 31.5)
+        .lineTo(pageWidth / 2 + 60, titleY + 31.5)
+        .lineWidth(1.1)
         .strokeColor('#0EC5F3')
         .stroke();
 
-      doc.y = titleY + 46;
+      doc.y = titleY + 40;
     } else {
       doc
         .font('Helvetica-Bold')
@@ -347,59 +411,129 @@ async function generateLetterPDFBuffer({
       doc.y = titleY + 32;
     }
 
-    // Ref & Date Row
+    // Ref & Date Meta Strip
     const metaY = doc.y;
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(9.2)
-      .fillColor('#07152E')
-      .text(`Ref. No: ${letterRecord.ref_no}`, 54, metaY);
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(9.2)
-      .fillColor('#475D7D')
-      .text(`Issue Date: ${formatDateReadable(letterRecord.generated_at)}`, 54, metaY, {
-        width: pageWidth - 108,
-        align: 'right',
-      });
-
-    doc
-      .moveTo(54, metaY + 15)
-      .lineTo(pageWidth - 54, metaY + 15)
-      .lineWidth(0.5)
-      .strokeColor('#CBD5E1')
-      .stroke();
-
-    doc.y = metaY + 24;
-
-    if (isCompletion) {
-      // Corporate Recipient Callout Banner
+    if (isCompletion || isJoining) {
+      doc.roundedRect(54, metaY, pageWidth - 108, 21, 4).fillAndStroke('#F8FBFF', '#DBEAFE');
       doc
         .font('Helvetica-Bold')
-        .fontSize(8)
-        .fillColor('#475D7D')
-        .text('THIS IS TO PROUDLY CERTIFY THAT', 54, doc.y, {
-          width: pageWidth - 108,
-          align: 'center',
-          characterSpacing: 1.5,
-        });
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(15.5)
+        .fontSize(8.8)
         .fillColor('#07152E')
-        .text(String(student.name || '').toUpperCase(), 54, doc.y + 3, {
-          width: pageWidth - 108,
-          align: 'center',
+        .text(`${isCompletion ? 'Certificate No' : 'Ref. No'}: ${letterRecord.ref_no}`, 64, metaY + 6);
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(8.8)
+        .fillColor('#475D7D')
+        .text(`Date of Issue: ${formatDateReadable(letterRecord.generated_at)}`, 64, metaY + 6, {
+          width: pageWidth - 128,
+          align: 'right',
         });
+      doc.y = metaY + 29;
+    } else {
       doc
         .font('Helvetica-Bold')
         .fontSize(9.2)
-        .fillColor('#0062E6')
-        .text(`${student.college}  •  ${student.course}`, 54, doc.y + 2, {
+        .fillColor('#07152E')
+        .text(`Ref. No: ${letterRecord.ref_no}`, 54, metaY);
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(9.2)
+        .fillColor('#475D7D')
+        .text(`Issue Date: ${formatDateReadable(letterRecord.generated_at)}`, 54, metaY, {
           width: pageWidth - 108,
+          align: 'right',
+        });
+
+      doc
+        .moveTo(54, metaY + 15)
+        .lineTo(pageWidth - 54, metaY + 15)
+        .lineWidth(0.5)
+        .strokeColor('#CBD5E1')
+        .stroke();
+
+      doc.y = metaY + 24;
+    }
+
+    if (isCompletion) {
+      // Executive Recipient Honour Plaque
+      const plaqueY = doc.y;
+      const plaqueH = 54;
+      doc.roundedRect(54, plaqueY, pageWidth - 108, plaqueH, 6).fillAndStroke('#F8FBFF', '#DBEAFE');
+      doc.rect(54, plaqueY, pageWidth - 108, 3).fill('#0062E6');
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(7.6)
+        .fillColor('#475D7D')
+        .text('THIS IS TO PROUDLY CERTIFY THAT', 64, plaqueY + 9, {
+          width: pageWidth - 128,
+          align: 'center',
+          characterSpacing: 1.6,
+        });
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(15)
+        .fillColor('#07152E')
+        .text(String(student.name || '').toUpperCase(), 64, plaqueY + 20, {
+          width: pageWidth - 128,
           align: 'center',
         });
-      doc.moveDown(0.75);
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(8.8)
+        .fillColor('#0062E6')
+        .text(`${student.college}  |  ${student.course}`, 64, plaqueY + 38, {
+          width: pageWidth - 128,
+          align: 'center',
+        });
+      doc.y = plaqueY + plaqueH + 12;
+    } else if (isJoining) {
+      // Corporate Addressee & Track Header
+      const addrY = doc.y;
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(7.4)
+        .fillColor('#475D7D')
+        .text('ISSUED TO INTERN', 54, addrY, { characterSpacing: 1.1 });
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(10.5)
+        .fillColor('#07152E')
+        .text(student.name, 54, addrY + 10, { width: 280 });
+      doc
+        .font('Helvetica')
+        .fontSize(8.5)
+        .fillColor('#475D7D')
+        .text(`${student.college} (${student.course})`, 54, addrY + 23, { width: 280 });
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(7.4)
+        .fillColor('#475D7D')
+        .text('ENGAGEMENT STATUS', pageWidth - 234, addrY, { width: 180, align: 'right', characterSpacing: 1.1 });
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(9.5)
+        .fillColor('#047857')
+        .text('ONBOARDED & ACTIVE', pageWidth - 234, addrY + 10, { width: 180, align: 'right' });
+      doc
+        .font('Helvetica')
+        .fontSize(8.3)
+        .fillColor('#475D7D')
+        .text(student.domain_name || 'Software Engineering', pageWidth - 234, addrY + 23, {
+          width: 180,
+          align: 'right',
+        });
+
+      const subjY = addrY + 40;
+      doc.roundedRect(54, subjY, pageWidth - 108, 22, 4).fill('#EFF6FF');
+      doc.rect(54, subjY, 3.5, 22).fill('#0062E6');
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(9.4)
+        .fillColor('#07152E')
+        .text(`Subject: ${subject}`, 65, subjY + 6, { width: pageWidth - 126 });
+
+      doc.y = subjY + 31;
     } else {
       // Subject
       doc
@@ -427,8 +561,127 @@ async function generateLetterPDFBuffer({
 
     const drawSummaryCard = () => {
       const cardX = 54;
-      const cardY = doc.y + 4;
+      const cardY = doc.y + 3;
       const cardW = pageWidth - 108;
+
+      if (isCompletion || isJoining) {
+        const halfW = cardW / 2;
+        const headerBandH = 21;
+        const gridRowH = 31;
+        const attendanceStr =
+          student.attendance?.total > 0
+            ? `${student.attendance.percentage}% (${student.attendance.present}/${student.attendance.total} Sessions)`
+            : 'QR & Digital Registry Verified';
+
+        const gridRows = isCompletion
+          ? [
+              [
+                ['INTERN NAME', student.name],
+                ['CREDENTIAL REF. NO.', letterRecord.ref_no],
+              ],
+              [
+                ['TECHNOLOGY TRACK', student.domain_name || 'Software Engineering'],
+                ['PROGRAM & TENURE', `${student.internship_type} — ${student.duration_label || `${student.duration_months} Months`}`],
+              ],
+              [
+                ['COMMENCEMENT DATE', formatDateReadable(student.start_date)],
+                [
+                  student.attendance?.total > 0 ? 'ATTENDANCE & CONDUCT' : 'VERIFICATION MODE',
+                  attendanceStr,
+                ],
+              ],
+            ]
+          : [
+              [
+                ['INTERN FULL NAME', student.name],
+                ['CONFIRMATION REF. NO.', letterRecord.ref_no],
+              ],
+              [
+                ['ACADEMIC INSTITUTION', `${student.college} (${student.course})`],
+                ['ASSIGNED COHORT', student.batch_name || 'Standard Cohort'],
+              ],
+              [
+                ['TECHNOLOGY TRACK', student.domain_name || 'Software Engineering'],
+                ['PROGRAM & DURATION', `${student.internship_type} — ${student.duration_label || `${student.duration_months} Months`}`],
+              ],
+              [
+                ['JOINING / START DATE', formatDateReadable(student.start_date)],
+                ['REPORTING MENTOR', student.mentor_name || 'Assigned Engineering Mentor'],
+              ],
+            ];
+
+        const cardH = headerBandH + gridRows.length * gridRowH;
+        doc.roundedRect(cardX, cardY, cardW, cardH, 6).fillAndStroke('#FFFFFF', '#CBD5E1');
+        doc.roundedRect(cardX, cardY, cardW, headerBandH, 6).fill('#07152E');
+        doc.rect(cardX, cardY + headerBandH - 6, cardW, 6).fill('#07152E');
+
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(7.8)
+          .fillColor('#FFFFFF')
+          .text(
+            isCompletion
+              ? 'OFFICIAL INTERNSHIP CREDENTIAL & PERFORMANCE RECORD'
+              : 'OFFICIAL ONBOARDING & DEPLOYMENT PARTICULARS',
+            cardX + 12,
+            cardY + 6.5,
+            { width: cardW - 110, characterSpacing: 0.8 }
+          );
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(7.2)
+          .fillColor('#0EC5F3')
+          .text(isCompletion ? 'VERIFIED RECORD' : 'ACTIVE JOINING', cardX + 12, cardY + 7, {
+            width: cardW - 24,
+            align: 'right',
+            characterSpacing: 0.7,
+          });
+
+        // Vertical center divider
+        doc
+          .moveTo(cardX + halfW, cardY + headerBandH)
+          .lineTo(cardX + halfW, cardY + cardH)
+          .lineWidth(0.5)
+          .strokeColor('#E2E8F0')
+          .stroke();
+
+        gridRows.forEach((pair, rIdx) => {
+          const ry = cardY + headerBandH + rIdx * gridRowH;
+          if (rIdx % 2 === 0) {
+            doc.rect(cardX + 0.5, ry, cardW - 1, gridRowH).fill('#F8FBFF');
+          }
+          if (rIdx > 0) {
+            doc
+              .moveTo(cardX, ry)
+              .lineTo(cardX + cardW, ry)
+              .lineWidth(0.5)
+              .strokeColor('#E2E8F0')
+              .stroke();
+          }
+          pair.forEach(([lbl, val], cIdx) => {
+            const cx = cardX + cIdx * halfW + 11;
+            doc
+              .font('Helvetica-Bold')
+              .fontSize(6.8)
+              .fillColor('#64748B')
+              .text(lbl, cx, ry + 5.5, { width: halfW - 20, characterSpacing: 0.5 });
+            doc
+              .font('Helvetica-Bold')
+              .fontSize(8.6)
+              .fillColor(lbl.includes('REF. NO.') ? '#0062E6' : '#07152E')
+              .text(String(val || '—'), cx, ry + 15, {
+                width: halfW - 20,
+                ellipsis: true,
+                lineBreak: false,
+              });
+          });
+        });
+
+        doc.y = cardY + cardH + 11;
+        return;
+      }
+
+      // Standard Executive Card for Offer Letter
       const rows = [
         ['Intern Name', student.name],
         ['Academic Institution', `${student.college} (${student.course})`],
@@ -441,27 +694,12 @@ async function generateLetterPDFBuffer({
         ['Credential Ref. No.', letterRecord.ref_no],
       ];
       const rowH = 19;
-      const headerBandH = isCompletion ? 22 : 0;
-      const cardH = headerBandH + rows.length * rowH + 14;
+      const cardH = rows.length * rowH + 14;
 
-      if (isCompletion) {
-        doc.roundedRect(cardX, cardY, cardW, cardH, 6).fillAndStroke('#F8FBFF', '#CBD5E1');
-        doc.roundedRect(cardX, cardY, cardW, headerBandH, 6).fill('#07152E');
-        doc.rect(cardX, cardY + headerBandH - 6, cardW, 6).fill('#07152E');
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(8)
-          .fillColor('#FFFFFF')
-          .text('OFFICIAL INTERNSHIP CREDENTIAL SUMMARY', cardX + 14, cardY + 7, {
-            width: cardW - 28,
-            characterSpacing: 0.9,
-          });
-      } else {
-        doc.roundedRect(cardX, cardY, cardW, cardH, 6).fillAndStroke('#F4F8FD', '#DBEAFE');
-        doc.rect(cardX, cardY, 4, cardH).fill('#0062E6');
-      }
+      doc.roundedRect(cardX, cardY, cardW, cardH, 6).fillAndStroke('#F4F8FD', '#DBEAFE');
+      doc.rect(cardX, cardY, 4, cardH).fill('#0062E6');
 
-      let cy = cardY + headerBandH + 9;
+      let cy = cardY + 9;
       for (const [lbl, val] of rows) {
         doc
           .font('Helvetica-Bold')
@@ -478,24 +716,45 @@ async function generateLetterPDFBuffer({
       doc.y = cardY + cardH + 12;
     };
 
-    const insertCardAt = isCompletion ? 0 : 1;
+    const insertCardAt = isCompletion ? 0 : paragraphs.length > 1 && /^Dear |^To Whomsoever/i.test(paragraphs[0]) ? 1 : 0;
     paragraphs.forEach((para, idx) => {
       doc
         .font('Helvetica')
-        .fontSize(9.7)
+        .fontSize(9.4)
         .fillColor('#1E293B')
         .text(para, 54, doc.y, {
           width: pageWidth - 108,
-          lineGap: 2.3,
+          lineGap: 2.1,
           align: /^Dear |^To Whomsoever/i.test(para) ? 'left' : 'justify',
         });
-      doc.moveDown(0.42);
+      doc.moveDown(0.38);
       if (idx === insertCardAt) {
         drawSummaryCard();
       }
     });
     if (paragraphs.length <= insertCardAt) {
       drawSummaryCard();
+    }
+
+    if (isJoining && doc.y < (letterheadFile ? 575 : pageHeight - 210)) {
+      const noteY = doc.y + 4;
+      doc.roundedRect(54, noteY, pageWidth - 108, 34, 5).fillAndStroke('#F8FAFC', '#E2E8F0');
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(7.5)
+        .fillColor('#07152E')
+        .text('CORPORATE COMPLIANCE & REPORTING TERMS', 64, noteY + 6, { characterSpacing: 0.6 });
+      doc
+        .font('Helvetica')
+        .fontSize(8)
+        .fillColor('#475D7D')
+        .text(
+          'Attendance, project submissions, and sprint evaluations are tracked via the KairoEdge IMS Portal. Final completion certification is contingent upon meeting program attendance and deliverable benchmarks.',
+          64,
+          noteY + 15.5,
+          { width: pageWidth - 128, lineGap: 1.2 }
+        );
+      doc.y = noteY + 40;
     }
 
     // Lowered Executive Signature, Stamp & Compact QR Zone (Clear of bottom footer graphic starting at y=746pt)

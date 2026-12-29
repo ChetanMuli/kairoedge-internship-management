@@ -970,6 +970,23 @@ function TeacherLettersView() {
     }
   };
 
+  const handleRemoveLetter = async (letter) => {
+    const label = (letter.type || 'letter').toUpperCase();
+    const ok = window.confirm(
+      `Remove assigned ${label} (${letter.ref_no}) for ${letter.student_name}? It will be hidden from the student and moved to Recycle Bin.`
+    );
+    if (!ok) return;
+    try {
+      const res = await api.delete(`/letters/${letter.id}`);
+      const msg = res.data?.message || `${label} removed and moved to Recycle Bin`;
+      setAssignAlert({ type: 'success', text: msg });
+      toast.success(msg);
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not remove letter');
+    }
+  };
+
   const stuPag = usePagination(students, 10);
   const regPag = usePagination(register, 10);
 
@@ -1197,7 +1214,7 @@ function TeacherLettersView() {
                   </span>
                 </td>
                 <td className="py-2.5">
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
                       onClick={() => openViewLetter(l.student_id, l.type, l.student_name)}
@@ -1216,6 +1233,14 @@ function TeacherLettersView() {
                       className="px-2 py-1 rounded-lg bg-[#EFF6FF] text-[#0062E6] font-bold inline-flex items-center gap-1"
                     >
                       <Download className="w-3 h-3" /> PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveLetter(l)}
+                      title={`Remove assigned ${l.type.toUpperCase()} (${l.ref_no})`}
+                      className="px-2 py-1 rounded-lg bg-red-50 text-red-600 border border-red-200 font-bold inline-flex items-center gap-1 hover:bg-red-100"
+                    >
+                      <Trash2 className="w-3 h-3" /> Remove
                     </button>
                   </div>
                 </td>
