@@ -33,14 +33,14 @@ Please sign in to the KairoEdge IMS portal to confirm your onboarding and access
   },
   {
     type: 'joining',
-    subject: 'Official Internship Joining Confirmation — {domain} ({ref_no})',
+    subject: 'Internship Joining Confirmation Letter — {domain} ({ref_no})',
     body_html: `Dear {name},
 
-We are pleased to formally confirm your onboarding and active joining at {company_name} as an Intern in the {domain} track under our {internship_type} ({duration}) program, effective from {start_date}.
+Further to our Offer Letter and your acceptance thereof, we are pleased to formally confirm that you have officially joined {company_name} as an Intern in the {domain} track under our {internship_type} ({duration}) program, effective from {start_date}.
 
-During your tenure with our engineering division, you are expected to actively participate in mentor-guided project sprints, scheduled technical evaluations, daily attendance sessions, and collaborative code/architecture reviews while upholding corporate confidentiality and professional conduct standards.
+During your engagement with our engineering division, you are expected to report regularly to your assigned mentor, maintain required attendance and sprint deliverable schedules via the KairoEdge IMS Portal, and adhere to corporate confidentiality, intellectual property, and professional conduct standards.
 
-This official joining confirmation is issued for academic credit verification, college Training & Placement (T&P) records, and institutional documentation.`,
+This official joining confirmation may be submitted to your academic institution and Training & Placement (T&P) Cell for official OJT/internship verification records. We wish you a rewarding and impactful learning experience with us.`,
   },
   {
     type: 'completion',
@@ -115,7 +115,7 @@ async function seedDatabase() {
       await pool.query(
         `UPDATE letter_templates
          SET subject = ?, body_html = ?
-         WHERE type = ? AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%' OR body_html LIKE '%to {end_date}%' OR body_html LIKE '%selection review%' OR body_html LIKE '%proudly certify%')`,
+         WHERE type = ? AND (body_html LIKE '%Assigned Batch%' OR body_html LIKE '%Expected Completion%' OR body_html LIKE '%Batch Code%' OR body_html LIKE '%to {end_date}%' OR body_html LIKE '%selection review%' OR body_html LIKE '%proudly certify%' OR body_html LIKE '%onboarding formalities%' OR body_html LIKE '%corporate engagement%')`,
         [tpl.subject, tpl.body_html, tpl.type]
       );
     }
