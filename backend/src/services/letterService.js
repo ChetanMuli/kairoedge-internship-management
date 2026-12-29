@@ -359,23 +359,23 @@ async function generateLetterPDFBuffer({
     } else if (isJoining) {
       doc
         .font('Helvetica-Bold')
-        .fontSize(14)
+        .fontSize(14.5)
         .fillColor('#07152E')
-        .text('INTERNSHIP JOINING CONFIRMATION LETTER', 54, titleY, {
+        .text('INTERNSHIP JOINING LETTER', 54, titleY, {
           width: pageWidth - 108,
           align: 'center',
-          characterSpacing: 0.6,
+          characterSpacing: 0.7,
         });
 
       doc
-        .moveTo(pageWidth / 2 - 115, titleY + 21)
-        .lineTo(pageWidth / 2 + 115, titleY + 21)
+        .moveTo(pageWidth / 2 - 95, titleY + 21)
+        .lineTo(pageWidth / 2 + 95, titleY + 21)
         .lineWidth(1.6)
         .strokeColor('#07152E')
         .stroke();
       doc
-        .moveTo(pageWidth / 2 - 60, titleY + 24.5)
-        .lineTo(pageWidth / 2 + 60, titleY + 24.5)
+        .moveTo(pageWidth / 2 - 50, titleY + 24.5)
+        .lineTo(pageWidth / 2 + 50, titleY + 24.5)
         .lineWidth(1.1)
         .strokeColor('#0EC5F3')
         .stroke();
@@ -453,7 +453,8 @@ async function generateLetterPDFBuffer({
         .fontSize(8.8)
         .heightOfString(collegeText, { width: pageWidth - 128, align: 'center' });
       const plaqueH = Math.max(54, 41 + collegeH + 6);
-      doc.roundedRect(54, plaqueY, pageWidth - 108, plaqueH, 6).fillAndStroke('#F8FBFF', '#DBEAFE');
+      doc.save().fillOpacity(0.55).roundedRect(54, plaqueY, pageWidth - 108, plaqueH, 6).fill('#F8FBFF').restore();
+      doc.roundedRect(54, plaqueY, pageWidth - 108, plaqueH, 6).lineWidth(0.75).strokeColor('#DBEAFE').stroke();
       doc.rect(54, plaqueY, pageWidth - 108, 3).fill('#0062E6');
       doc
         .font('Helvetica-Bold')
@@ -510,7 +511,7 @@ async function generateLetterPDFBuffer({
         .heightOfString(subjText, { width: pageWidth - 126 });
       const subjBarH = Math.max(22, subjTextH + 10);
 
-      doc.roundedRect(54, subjY, pageWidth - 108, subjBarH, 4).fill('#EFF6FF');
+      doc.save().fillOpacity(0.6).roundedRect(54, subjY, pageWidth - 108, subjBarH, 4).fill('#EFF6FF').restore();
       doc.rect(54, subjY, 3.5, subjBarH).fill('#0062E6');
       doc
         .font('Helvetica-Bold')
@@ -578,7 +579,8 @@ async function generateLetterPDFBuffer({
         ];
 
         const cardH = headerBandH + gridRows.length * gridRowH;
-        doc.roundedRect(cardX, cardY, cardW, cardH, 6).fillAndStroke('#FFFFFF', '#CBD5E1');
+        doc.save().fillOpacity(0.45).roundedRect(cardX, cardY, cardW, cardH, 6).fill('#FFFFFF').restore();
+        doc.roundedRect(cardX, cardY, cardW, cardH, 6).lineWidth(0.75).strokeColor('#CBD5E1').stroke();
         doc.roundedRect(cardX, cardY, cardW, headerBandH, 6).fill('#07152E');
         doc.rect(cardX, cardY + headerBandH - 6, cardW, 6).fill('#07152E');
 
@@ -610,7 +612,7 @@ async function generateLetterPDFBuffer({
         gridRows.forEach((pair, rIdx) => {
           const ry = cardY + headerBandH + rIdx * gridRowH;
           if (rIdx % 2 === 0) {
-            doc.rect(cardX + 0.5, ry, cardW - 1, gridRowH).fill('#F8FBFF');
+            doc.save().fillOpacity(0.5).rect(cardX + 0.5, ry, cardW - 1, gridRowH).fill('#F8FBFF').restore();
           }
           if (rIdx > 0) {
             doc
@@ -654,7 +656,6 @@ async function generateLetterPDFBuffer({
             ['Program & Duration', `${student.internship_type} — ${student.duration_label || `${student.duration_months} Months`}`],
             ['Assigned Cohort', student.batch_name || 'Standard Cohort'],
             ['Date of Joining', formatDateReadable(student.start_date)],
-            ['Reporting Mentor', student.mentor_name || 'Assigned Engineering Mentor'],
             ['Joining Ref. No.', letterRecord.ref_no],
           ]
         : [
@@ -680,19 +681,21 @@ async function generateLetterPDFBuffer({
       const cardH = isJoining ? headerBandH + bodyH : bodyH + 12;
 
       if (isJoining) {
-        doc.roundedRect(cardX, cardY, cardW, cardH, 5).fillAndStroke('#FFFFFF', '#CBD5E1');
+        doc.save().fillOpacity(0.42).roundedRect(cardX, cardY, cardW, cardH, 5).fill('#FFFFFF').restore();
+        doc.roundedRect(cardX, cardY, cardW, cardH, 5).lineWidth(0.75).strokeColor('#CBD5E1').stroke();
         doc.roundedRect(cardX, cardY, cardW, headerBandH, 5).fill('#07152E');
         doc.rect(cardX, cardY + headerBandH - 5, cardW, 5).fill('#07152E');
         doc
           .font('Helvetica-Bold')
           .fontSize(7.8)
           .fillColor('#FFFFFF')
-          .text('INTERNSHIP ENGAGEMENT & REPORTING PARTICULARS', cardX + 12, cardY + 6.5, {
+          .text('INTERNSHIP ENGAGEMENT PARTICULARS', cardX + 12, cardY + 6.5, {
             width: cardW - 24,
             characterSpacing: 0.7,
           });
       } else {
-        doc.roundedRect(cardX, cardY, cardW, cardH, 6).fillAndStroke('#F4F8FD', '#DBEAFE');
+        doc.save().fillOpacity(0.55).roundedRect(cardX, cardY, cardW, cardH, 6).fill('#F4F8FD').restore();
+        doc.roundedRect(cardX, cardY, cardW, cardH, 6).lineWidth(0.75).strokeColor('#DBEAFE').stroke();
         doc.rect(cardX, cardY, 4, cardH).fill('#0062E6');
       }
 
@@ -700,7 +703,7 @@ async function generateLetterPDFBuffer({
       measuredRows.forEach(({ lbl, textStr, rowH }, idx) => {
         if (isJoining) {
           if (idx % 2 === 0) {
-            doc.rect(cardX + 0.5, cy, cardW - 1, rowH).fill('#F8FBFF');
+            doc.save().fillOpacity(0.45).rect(cardX + 0.5, cy, cardW - 1, rowH).fill('#F8FBFF').restore();
           }
           if (idx > 0) {
             doc
