@@ -4,7 +4,12 @@ const path = require('path');
 const { query, getPool } = require('../config/db');
 const { logAudit } = require('../utils/audit');
 const { delCache } = require('../utils/cache');
-const { DEFAULT_TEACHER_PERMISSIONS, parseTeacherPermissions } = require('../utils/helpers');
+const {
+  DEFAULT_TEACHER_PERMISSIONS,
+  parseTeacherPermissions,
+  syncTeacherBatches,
+  getTeacherBatchesMap,
+} = require('../utils/helpers');
 
 async function getCompanySettings(req, res) {
   try {
@@ -157,14 +162,24 @@ async function listStaffUsers(req, res) {
     const users = await query(`
       SELECT id, role, name, email, mobile, status, designation, department, permissions, created_at
       FROM users
-      WHERE role IN ('admin', 'teacher', 'super_admin')
+      WHERE role IN ('admin', 'teacher', 'super_admin') AND deleted_at IS NULL
       ORDER BY FIELD(role, 'super_admin', 'admin', 'teacher'), name ASC
     `);
+    const teacherIds = users.filter((u) => u.role === 'teacher').map((u) => u.id);
+    const batchMap = await getTeacherBatchesMap(query, teacherIds);
+
     res.json({
-      users: users.map((u) => ({
-        ...u,
-        permissions: u.role === 'teacher' ? parseTeacherPermissions(u.permissions) : null,
-      })),
+      users: users.map((u) => {
+        const bList = u.role === 'teacher' ? batchMap[u.id] || [] : [];
+        return {
+          ...u,
+          permissions: u.role === 'teacher' ? parseTeacherPermissions(u.permissions) : null,
+          assigned_batches: u.role === 'teacher' ? bList : [],
+          batch_ids: u.role === 'teacher' ? bList.map((b) => b.id) : [],
+          batch_names: u.role === 'teacher' ? bList.map((b) => b.name).join(', ') : '',
+          batch_count: bList.length,
+        };
+      }),
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load staff users' });
@@ -173,7 +188,7 @@ async function listStaffUsers(req, res) {
 
 async function createStaffUser(req, res) {
   try {
-    const { role, name, email, mobile, password, designation, department, permissions } = req.body;
+    const { role, name, email, mobile, password, designation, department, permissions, batch_ids } = req.body;
     if (!['admin', 'teacher', 'super_admin'].includes(role)) {
       return res.status(400).json({ error: 'Role must be admin, teacher, or super_admin' });
     }
@@ -205,12 +220,16 @@ async function createStaffUser(req, res) {
       ]
     );
 
+    if (role === 'teacher' && Array.isArray(batch_ids)) {
+      await syncTeacherBatches(query, resIns.insertId, batch_ids);
+    }
+
     await logAudit({
       user: req.user,
       action: 'CREATE_STAFF_USER',
       entityType: 'user',
       entityId: resIns.insertId,
-      details: { role, email: email.trim().toLowerCase() },
+      details: { role, email: email.trim().toLowerCase(), batch_ids: role === 'teacher' ? batch_ids || [] : [] },
       req,
     });
     res.status(201).json({ id: resIns.insertId, message: `${role} account created` });
@@ -228,7 +247,7 @@ async function updateStaffUser(req, res) {
     if (id === req.user.id && req.body.status === 'disabled') {
       return res.status(400).json({ error: 'You cannot disable your own active Super Admin account' });
     }
-    const { role, status, name, designation, department, permissions } = req.body;
+    const { role, status, name, designation, department, permissions, batch_ids } = req.body;
     const permsJson = permissions ? JSON.stringify({ ...DEFAULT_TEACHER_PERMISSIONS, ...permissions }) : null;
     await query(
       `UPDATE users
@@ -241,12 +260,15 @@ async function updateStaffUser(req, res) {
        WHERE id = ? AND role IN ('admin', 'teacher', 'super_admin')`,
       [role || null, status || null, name || null, designation ?? null, department ?? null, permsJson, id]
     );
+    if (Array.isArray(batch_ids)) {
+      await syncTeacherBatches(query, id, batch_ids);
+    }
     await logAudit({
       user: req.user,
       action: 'UPDATE_STAFF_USER',
       entityType: 'user',
       entityId: id,
-      details: { role, status },
+      details: { role, status, batch_ids },
       req,
     });
     res.json({ message: 'Staff user updated' });

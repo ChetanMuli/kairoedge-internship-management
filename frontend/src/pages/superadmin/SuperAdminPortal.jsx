@@ -502,9 +502,11 @@ const STAFF_PERM_LABELS = [
 
 function StaffRolesView() {
   const [users, setUsers] = useState([]);
+  const [batches, setBatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [permModal, setPermModal] = useState(null);
   const [permEdit, setPermEdit] = useState({});
+  const [batchEdit, setBatchEdit] = useState([]);
   const [form, setForm] = useState({
     role: 'admin',
     name: '',
@@ -513,6 +515,7 @@ function StaffRolesView() {
     password: '',
     designation: '',
     department: '',
+    batch_ids: [],
     permissions: {
       can_create_batch: true,
       can_assign_letters: true,
@@ -526,8 +529,12 @@ function StaffRolesView() {
 
   const load = async () => {
     try {
-      const res = await api.get('/superadmin/staff');
-      setUsers(res.data.users || []);
+      const [staffRes, batchRes] = await Promise.all([
+        api.get('/superadmin/staff'),
+        api.get('/admin/batches'),
+      ]);
+      setUsers(staffRes.data.users || []);
+      setBatches(batchRes.data.batches || []);
     } catch {
       toast.error('Failed to load staff accounts');
     } finally {
@@ -543,7 +550,11 @@ function StaffRolesView() {
     e.preventDefault();
     try {
       await api.post('/superadmin/staff', form);
-      toast.success(`${form.role} account created!`);
+      toast.success(
+        form.role === 'teacher'
+          ? 'Teacher account created with selected internship access!'
+          : `${form.role} account created!`
+      );
       setForm({
         role: 'admin',
         name: '',
@@ -552,6 +563,7 @@ function StaffRolesView() {
         password: '',
         designation: '',
         department: '',
+        batch_ids: [],
         permissions: {
           can_create_batch: true,
           can_assign_letters: true,
@@ -583,12 +595,15 @@ function StaffRolesView() {
   const savePermissions = async (e) => {
     e.preventDefault();
     try {
-      await api.put(`/superadmin/staff/${permModal.id}`, { permissions: permEdit });
-      toast.success('Teacher permissions updated!');
+      await api.put(`/superadmin/staff/${permModal.id}`, {
+        permissions: permEdit,
+        batch_ids: batchEdit,
+      });
+      toast.success('Teacher internship access & permissions updated!');
       setPermModal(null);
       load();
     } catch {
-      toast.error('Failed to save permissions');
+      toast.error('Failed to save teacher access & permissions');
     }
   };
 
@@ -662,23 +677,87 @@ function StaffRolesView() {
           </div>
 
           {form.role === 'teacher' && (
-            <div className="p-3 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex flex-wrap gap-3">
-              <span className="text-xs font-bold text-[#0062E6] mr-1">Teacher Permissions:</span>
-              {STAFF_PERM_LABELS.map(([key, label]) => (
-                <label key={key} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#07152E]">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(form.permissions[key])}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        permissions: { ...form.permissions, [key]: e.target.checked },
-                      })
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
+            <div className="space-y-3">
+              <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#0062E6]">
+                    Internship Access — Select which internship(s) this teacher can manage ({form.batch_ids?.length || 0} selected):
+                  </span>
+                  {batches.length > 0 && (
+                    <div className="flex gap-2 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, batch_ids: batches.map((b) => b.id) })}
+                        className="text-[#0062E6] hover:underline"
+                      >
+                        Select All ({batches.length})
+                      </button>
+                      <span className="text-slate-300">|</span>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, batch_ids: [] })}
+                        className="text-[#475D7D] hover:underline"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {batches.length === 0 ? (
+                  <p className="text-xs text-[#475D7D]">No internships created yet. You can assign internships later using &quot;Access &amp; Permissions&quot;.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {batches.map((b) => {
+                      const checked = (form.batch_ids || []).includes(b.id);
+                      return (
+                        <label
+                          key={b.id}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer border transition-all ${
+                            checked
+                              ? 'bg-[#0062E6] text-white border-[#0062E6] shadow-xs'
+                              : 'bg-white text-[#07152E] border-blue-600/15 hover:bg-blue-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="sr-only"
+                            checked={checked}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...(form.batch_ids || []), b.id]
+                                : (form.batch_ids || []).filter((id) => id !== b.id);
+                              setForm({ ...form, batch_ids: next });
+                            }}
+                          />
+                          <span>{b.name}</span>
+                          <span className={`text-[10px] ${checked ? 'text-blue-100' : 'text-[#475D7D]'}`}>
+                            ({b.student_count || 0})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex flex-wrap gap-3">
+                <span className="text-xs font-bold text-[#0062E6] mr-1">Teacher Permissions:</span>
+                {STAFF_PERM_LABELS.map(([key, label]) => (
+                  <label key={key} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#07152E]">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.permissions[key])}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          permissions: { ...form.permissions, [key]: e.target.checked },
+                        })
+                      }
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
             </div>
           )}
         </form>
@@ -691,6 +770,7 @@ function StaffRolesView() {
             <tr className="text-left text-xs uppercase text-[#475D7D] border-b border-blue-600/10">
               <th className="py-2.5 pr-4">Name &amp; Designation</th>
               <th className="py-2.5 pr-4">Role</th>
+              <th className="py-2.5 pr-4">Internship Access</th>
               <th className="py-2.5 pr-4">Email / Mobile</th>
               <th className="py-2.5 pr-4">Status</th>
               <th className="py-2.5">Actions</th>
@@ -704,6 +784,28 @@ function StaffRolesView() {
                   <p className="text-xs text-[#475D7D]">{u.designation || u.role}</p>
                 </td>
                 <td className="py-3 pr-4 uppercase text-xs font-bold text-[#0062E6]">{u.role}</td>
+                <td className="py-3 pr-4">
+                  {u.role === 'teacher' ? (
+                    u.assigned_batches?.length ? (
+                      <div className="flex flex-wrap gap-1 max-w-xs">
+                        {u.assigned_batches.map((b) => (
+                          <span
+                            key={b.id}
+                            className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#EFF6FF] text-[#0062E6] border border-blue-600/15"
+                          >
+                            {b.name}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                        No internship assigned
+                      </span>
+                    )
+                  ) : (
+                    <span className="text-xs font-semibold text-emerald-700">All Internships</span>
+                  )}
+                </td>
                 <td className="py-3 pr-4 text-xs text-[#475D7D]">
                   {u.email} • {u.mobile}
                 </td>
@@ -718,10 +820,11 @@ function StaffRolesView() {
                         onClick={() => {
                           setPermModal(u);
                           setPermEdit(u.permissions || {});
+                          setBatchEdit(u.batch_ids || []);
                         }}
                         className="kairo-btn-secondary text-xs py-1 px-2.5"
                       >
-                        Permissions
+                        Access &amp; Permissions
                       </button>
                     )}
                     <button
@@ -750,29 +853,92 @@ function StaffRolesView() {
       <Modal
         open={Boolean(permModal)}
         onClose={() => setPermModal(null)}
-        title={`Teacher Permissions: ${permModal?.name || ''}`}
-        maxWidth="max-w-md"
+        title={`Internship Access & Permissions: ${permModal?.name || ''}`}
+        maxWidth="max-w-lg"
       >
-        <form onSubmit={savePermissions} className="space-y-3">
-          {STAFF_PERM_LABELS.map(([key, label]) => (
-            <label
-              key={key}
-              className="flex items-center justify-between p-3 rounded-xl bg-[#F4F8FD] border border-blue-600/10 text-sm font-semibold text-[#07152E] cursor-pointer"
-            >
-              <span>{label}</span>
-              <input
-                type="checkbox"
-                checked={Boolean(permEdit[key])}
-                onChange={(e) => setPermEdit({ ...permEdit, [key]: e.target.checked })}
-              />
-            </label>
-          ))}
+        <form onSubmit={savePermissions} className="space-y-4">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <p className="kairo-label mb-0">
+                Assigned Internships ({batchEdit.length} of {batches.length} selected)
+              </p>
+              {batches.length > 0 && (
+                <div className="flex gap-2 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setBatchEdit(batches.map((b) => b.id))}
+                    className="text-[#0062E6] hover:underline"
+                  >
+                    Select All
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setBatchEdit([])}
+                    className="text-[#475D7D] hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+            {batches.length === 0 ? (
+              <p className="text-xs text-[#475D7D]">No internships created yet.</p>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto p-2.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
+                {batches.map((b) => {
+                  const checked = batchEdit.includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs cursor-pointer border transition-all ${
+                        checked
+                          ? 'bg-[#EFF6FF] border-[#0062E6] text-[#07152E] font-bold'
+                          : 'bg-white border-transparent text-[#475D7D]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setBatchEdit((prev) =>
+                              e.target.checked ? [...prev, b.id] : prev.filter((id) => id !== b.id)
+                            )
+                          }
+                        />
+                        <span className="truncate">{b.name}</span>
+                      </span>
+                      <span className="text-[10px] shrink-0 text-[#475D7D]">{b.student_count || 0}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <p className="kairo-label mb-1">Portal Permissions</p>
+            {STAFF_PERM_LABELS.map(([key, label]) => (
+              <label
+                key={key}
+                className="flex items-center justify-between p-2.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 text-xs font-semibold text-[#07152E] cursor-pointer"
+              >
+                <span>{label}</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(permEdit[key])}
+                  onChange={(e) => setPermEdit({ ...permEdit, [key]: e.target.checked })}
+                />
+              </label>
+            ))}
+          </div>
           <div className="flex justify-end gap-2 pt-3">
             <button type="button" onClick={() => setPermModal(null)} className="kairo-btn-secondary">
               Cancel
             </button>
             <button type="submit" className="kairo-btn-primary">
-              Save Permissions
+              Save Access &amp; Permissions
             </button>
           </div>
         </form>

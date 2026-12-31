@@ -81,6 +81,59 @@ function teacherBatchClause(alias = 'b') {
   return `(${alias}.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = ${alias}.id AND bt.teacher_id = ?))`;
 }
 
+/**
+ * Replace a teacher's assigned internship list in batch_teachers and keep legacy batches.teacher_id in sync.
+ */
+async function syncTeacherBatches(queryFn, teacherId, batchIds) {
+  if (!Array.isArray(batchIds)) return;
+  const cleanBatchIds = Array.from(
+    new Set(batchIds.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0))
+  );
+  await queryFn('DELETE FROM batch_teachers WHERE teacher_id = ?', [teacherId]);
+  for (const bId of cleanBatchIds) {
+    await queryFn('INSERT IGNORE INTO batch_teachers (batch_id, teacher_id) VALUES (?, ?)', [bId, teacherId]);
+    await queryFn('UPDATE batches SET teacher_id = COALESCE(teacher_id, ?) WHERE id = ?', [teacherId, bId]);
+  }
+  if (cleanBatchIds.length) {
+    const ph = cleanBatchIds.map(() => '?').join(',');
+    await queryFn(
+      `UPDATE batches SET teacher_id = NULL WHERE teacher_id = ? AND id NOT IN (${ph})`,
+      [teacherId, ...cleanBatchIds]
+    );
+  } else {
+    await queryFn('UPDATE batches SET teacher_id = NULL WHERE teacher_id = ?', [teacherId]);
+  }
+}
+
+/**
+ * Fetch a map of teacher_id -> [{ id, name, type }] across batches.teacher_id and batch_teachers.
+ */
+async function getTeacherBatchesMap(queryFn, teacherIds) {
+  const batchMap = {};
+  const cleanIds = Array.from(
+    new Set((teacherIds || []).map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0))
+  );
+  if (!cleanIds.length) return batchMap;
+
+  const ph = cleanIds.map(() => '?').join(',');
+  const assignedRows = await queryFn(
+    `SELECT DISTINCT u_id AS teacher_id, b.id, b.name, b.type
+     FROM (
+       SELECT teacher_id AS u_id, id AS batch_id FROM batches WHERE deleted_at IS NULL AND teacher_id IN (${ph})
+       UNION
+       SELECT bt.teacher_id AS u_id, bt.batch_id FROM batch_teachers bt JOIN batches b2 ON b2.id = bt.batch_id WHERE b2.deleted_at IS NULL AND bt.teacher_id IN (${ph})
+     ) m
+     JOIN batches b ON b.id = m.batch_id
+     ORDER BY b.name ASC`,
+    [...cleanIds, ...cleanIds]
+  );
+  for (const r of assignedRows) {
+    if (!batchMap[r.teacher_id]) batchMap[r.teacher_id] = [];
+    batchMap[r.teacher_id].push({ id: r.id, name: r.name, type: r.type });
+  }
+  return batchMap;
+}
+
 module.exports = {
   DURATION_OPTIONS,
   durationLabelToMonths,
@@ -91,6 +144,8 @@ module.exports = {
   DEFAULT_TEACHER_PERMISSIONS,
   parseTeacherPermissions,
   teacherBatchClause,
+  syncTeacherBatches,
+  getTeacherBatchesMap,
   async syncExpiredBatches(queryFn, force = false) {
     const now = Date.now();
     if (!force && now - lastExpiredSyncMs < 60000) return;

@@ -2203,9 +2203,28 @@ export function AdminDomainsAndMentorsView() {
 
           {batches.length > 0 && (
             <div className="pt-2 border-t border-blue-600/10">
-              <p className="text-[11px] font-bold uppercase text-[#475D7D] mb-2">
-                Assign Internships to This Teacher ({tForm.batch_ids?.length || 0} selected)
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <p className="text-[11px] font-bold uppercase text-[#475D7D]">
+                  Internship Access — Select which internship(s) this teacher can manage ({tForm.batch_ids?.length || 0} selected)
+                </p>
+                <div className="flex gap-2 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setTForm({ ...tForm, batch_ids: batches.map((b) => b.id) })}
+                    className="text-[#0062E6] hover:underline"
+                  >
+                    Select All ({batches.length})
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setTForm({ ...tForm, batch_ids: [] })}
+                    className="text-[#475D7D] hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
               <div className="flex flex-wrap gap-2">
                 {batches.map((b) => {
                   const checked = (tForm.batch_ids || []).includes(b.id);
@@ -2358,7 +2377,28 @@ export function AdminDomainsAndMentorsView() {
       >
         <form onSubmit={savePermissions} className="space-y-4">
           <div>
-            <p className="kairo-label">Assigned Internships ({batchEdit.length} selected)</p>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <p className="kairo-label mb-0">Assigned Internships ({batchEdit.length} of {batches.length} selected)</p>
+              {batches.length > 0 && (
+                <div className="flex gap-2 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setBatchEdit(batches.map((b) => b.id))}
+                    className="text-[#0062E6] hover:underline"
+                  >
+                    Select All
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setBatchEdit([])}
+                    className="text-[#475D7D] hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
             {batches.length === 0 ? (
               <p className="text-xs text-[#475D7D]">No internships created yet.</p>
             ) : (

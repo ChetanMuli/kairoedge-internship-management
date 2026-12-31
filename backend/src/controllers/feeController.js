@@ -1,6 +1,6 @@
 const { query, getPool } = require('../config/db');
 const { logAudit, createNotification } = require('../utils/audit');
-const { parseTeacherPermissions, sanitizeFilename } = require('../utils/helpers');
+const { parseTeacherPermissions, sanitizeFilename, teacherBatchClause } = require('../utils/helpers');
 const {
   generatePaymentReceiptPDFBuffer,
   generateStudentFeeStatementPDFBuffer,
@@ -115,13 +115,18 @@ async function getFeeSummary(req, res) {
       return res.status(403).json({ error: 'You do not have permission to manage fees & receipts' });
     }
 
+    const isTeacher = req.user.role === 'teacher';
+    const teacherBatchFilter = isTeacher ? ` AND ${teacherBatchClause('b')}` : '';
+    const teacherBatchParams = isTeacher ? [req.user.id, req.user.id] : [];
+
     const [batches, stuRows, payRows, groupRows] = await Promise.all([
       query(
         `SELECT b.id, b.name, b.type, b.duration_label, b.duration_months, b.original_fee, b.default_fee, b.status,
                 (SELECT COUNT(*) FROM student_profiles sp JOIN users u ON u.id = sp.user_id WHERE sp.batch_id = b.id AND u.deleted_at IS NULL) AS student_count
          FROM batches b
-         WHERE b.deleted_at IS NULL
-         ORDER BY b.created_at DESC`
+         WHERE b.deleted_at IS NULL${teacherBatchFilter}
+         ORDER BY b.created_at DESC`,
+        teacherBatchParams
       ),
       query(
         `SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url,
@@ -140,8 +145,9 @@ async function getFeeSummary(req, res) {
          LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
          LEFT JOIN batches b ON b.id = sp.batch_id
          LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
-         WHERE u.role = 'student' AND u.deleted_at IS NULL
-         ORDER BY u.created_at DESC`
+         WHERE u.role = 'student' AND u.deleted_at IS NULL${isTeacher ? ` AND b.id IS NOT NULL AND ${teacherBatchClause('b')}` : ''}
+         ORDER BY u.created_at DESC`,
+        teacherBatchParams
       ),
       query(
         `SELECT fp.*, DATE_FORMAT(fp.payment_date, '%Y-%m-%d') AS payment_date,
@@ -156,8 +162,9 @@ async function getFeeSummary(req, res) {
         `SELECT fg.*, b.name AS batch_name
          FROM fee_groups fg
          LEFT JOIN batches b ON b.id = fg.batch_id
-         WHERE fg.deleted_at IS NULL
-         ORDER BY fg.created_at DESC`
+         WHERE fg.deleted_at IS NULL${isTeacher ? ` AND b.id IS NOT NULL AND ${teacherBatchClause('b')}` : ''}
+         ORDER BY fg.created_at DESC`,
+        teacherBatchParams
       ),
     ]);
 

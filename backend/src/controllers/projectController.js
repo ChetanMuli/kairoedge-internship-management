@@ -230,7 +230,13 @@ async function softDeleteTeam(req, res) {
     const rows = await query('SELECT * FROM teams WHERE id = ? AND deleted_at IS NULL', [teamId]);
     if (!rows.length) return res.status(404).json({ error: 'Team not found' });
     if (req.user.role === 'teacher' && rows[0].created_by !== req.user.id) {
-      return res.status(403).json({ error: 'You can only delete teams you created' });
+      const own = await query(
+        'SELECT id FROM batches b WHERE id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))',
+        [rows[0].batch_id || -1, req.user.id, req.user.id]
+      );
+      if (!own.length) {
+        return res.status(403).json({ error: 'Not authorized to delete this team' });
+      }
     }
     await query('UPDATE teams SET deleted_at = NOW() WHERE id = ?', [teamId]);
     await logAudit({
@@ -434,7 +440,13 @@ async function softDeleteProject(req, res) {
     const rows = await query('SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL', [projectId]);
     if (!rows.length) return res.status(404).json({ error: 'Project not found' });
     if (req.user.role === 'teacher' && rows[0].created_by !== req.user.id) {
-      return res.status(403).json({ error: 'You can only remove your own projects' });
+      const own = await query(
+        'SELECT id FROM batches b WHERE id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))',
+        [rows[0].batch_id || -1, req.user.id, req.user.id]
+      );
+      if (!own.length) {
+        return res.status(403).json({ error: 'Not authorized to remove this project' });
+      }
     }
     await query('UPDATE projects SET deleted_at = NOW() WHERE id = ?', [projectId]);
     await logAudit({
