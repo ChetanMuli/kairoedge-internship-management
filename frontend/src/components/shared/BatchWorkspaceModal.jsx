@@ -20,6 +20,7 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('students'); // 'students' | 'calendar'
   const [topic, setTopic] = useState('');
+  const [slotLabel, setSlotLabel] = useState('Slot 1');
   const [durationMins, setDurationMins] = useState(10);
   const [selectedStudentId, setSelectedStudentId] = useState(null);
 
@@ -80,6 +81,7 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
         batch_id: batchId,
         topic: topic.trim(),
         duration_mins: Number(durationMins) || 10,
+        slot_label: slotLabel,
       });
       toast.success(res.data.message);
       setTopic('');
@@ -169,25 +171,36 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-bold"
                     >
                       <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                      ON ({liveSession.present_count}/{liveSession.total_students}) — Click to Turn OFF
+                      ON ({liveSession.slot_label || 'Slot 1'} • {liveSession.present_count}/{liveSession.total_students}) — Click to Turn OFF
                     </button>
                   )}
                 </div>
               </div>
 
               <form onSubmit={handleStartPresenty} className="grid sm:grid-cols-12 gap-2.5 items-end">
-                <div className="sm:col-span-7">
-                  <label className="kairo-label">What was taught today? *</label>
+                <div className="sm:col-span-3">
+                  <label className="kairo-label">Slot *</label>
+                  <select
+                    className="kairo-input bg-white text-xs"
+                    value={slotLabel}
+                    onChange={(e) => setSlotLabel(e.target.value)}
+                  >
+                    <option value="Slot 1">Slot 1</option>
+                    <option value="Slot 2">Slot 2</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-5">
+                  <label className="kairo-label">What was taught in {slotLabel}? *</label>
                   <input
                     type="text"
                     required
-                    placeholder="Enter today's taught topic to start 10-min attendance..."
+                    placeholder="Enter today's taught topic to start attendance..."
                     className="kairo-input bg-white"
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
                   />
                 </div>
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-1">
                   <label className="kairo-label">Mins</label>
                   <input
                     type="number"
@@ -200,7 +213,7 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
                 </div>
                 <div className="sm:col-span-3">
                   <button type="submit" className="kairo-btn-primary w-full text-xs py-2.5">
-                    <Power className="w-3.5 h-3.5" /> Start Presenty
+                    <Power className="w-3.5 h-3.5" /> Start {slotLabel}
                   </button>
                 </div>
               </form>

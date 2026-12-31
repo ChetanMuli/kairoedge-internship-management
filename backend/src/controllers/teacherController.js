@@ -148,10 +148,10 @@ async function getTeacherBatchesAndStudents(req, res) {
              sp.start_date, sp.end_date, sp.batch_id, sp.domain_id,
              sp.aadhaar_path, sp.passport_photo_path, sp.college_id_path,
              b.name AS batch_name, d.name AS domain_name,
-             (SELECT COUNT(*) FROM attendance_records ar
+             (SELECT COUNT(DISTINCT s.session_date) FROM attendance_records ar
               JOIN attendance_sessions s ON s.id = ar.session_id
               WHERE ar.student_id = u.id AND ar.status = 'Present') AS present_count,
-             (SELECT COUNT(*) FROM attendance_sessions s WHERE s.batch_id = sp.batch_id AND (s.open_to <= NOW() OR EXISTS (SELECT 1 FROM attendance_records ar2 WHERE ar2.session_id = s.id AND ar2.student_id = u.id))) AS total_sessions
+             (SELECT COUNT(DISTINCT s.session_date) FROM attendance_sessions s WHERE s.batch_id = sp.batch_id AND (s.open_to <= NOW() OR EXISTS (SELECT 1 FROM attendance_records ar2 WHERE ar2.session_id = s.id AND ar2.student_id = u.id))) AS total_sessions
       FROM users u
       JOIN student_profiles sp ON sp.user_id = u.id
       JOIN batches b ON b.id = sp.batch_id
@@ -263,8 +263,8 @@ async function getTeacherBatchWorkspace(req, res) {
       `SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url,
               sp.college, sp.course, sp.year, sp.internship_type, sp.duration_label,
               sp.passport_photo_path,
-              (SELECT COUNT(*) FROM attendance_records ar WHERE ar.student_id = u.id AND ar.status = 'Present') AS present_count,
-              (SELECT COUNT(*) FROM attendance_sessions s WHERE s.batch_id = sp.batch_id AND (s.open_to <= NOW() OR EXISTS (SELECT 1 FROM attendance_records ar2 WHERE ar2.session_id = s.id AND ar2.student_id = u.id))) AS total_sessions
+              (SELECT COUNT(DISTINCT s.session_date) FROM attendance_records ar JOIN attendance_sessions s ON s.id = ar.session_id WHERE ar.student_id = u.id AND ar.status = 'Present') AS present_count,
+              (SELECT COUNT(DISTINCT s.session_date) FROM attendance_sessions s WHERE s.batch_id = sp.batch_id AND (s.open_to <= NOW() OR EXISTS (SELECT 1 FROM attendance_records ar2 WHERE ar2.session_id = s.id AND ar2.student_id = u.id))) AS total_sessions
        FROM users u
        JOIN student_profiles sp ON sp.user_id = u.id
        WHERE sp.batch_id = ? AND u.role = 'student'

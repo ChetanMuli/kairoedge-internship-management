@@ -1297,6 +1297,7 @@ function TeacherReportsView() {
   const [college, setCollege] = useState('');
   const [attMode, setAttMode] = useState('student-wise');
   const [presentMode, setPresentMode] = useState('');
+  const [slotLabel, setSlotLabel] = useState('');
   const [taskMode, setTaskMode] = useState('detailed');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -1320,6 +1321,7 @@ function TeacherReportsView() {
     if (type === 'attendance') {
       q.set('mode', attMode);
       if (presentMode) q.set('present_mode', presentMode);
+      if (slotLabel) q.set('slot_label', slotLabel);
     }
     if (type === 'tasks') q.set('mode', taskMode);
     if (fromDate) q.set('from_date', fromDate);
@@ -1400,6 +1402,15 @@ function TeacherReportsView() {
                   <option value="">All Modes (Online + Offline)</option>
                   <option value="Offline">Offline Only</option>
                   <option value="Online">Online Only</option>
+                </select>
+                <select
+                  className="kairo-input text-xs py-2 bg-white"
+                  value={slotLabel}
+                  onChange={(e) => setSlotLabel(e.target.value)}
+                >
+                  <option value="">All Slots (Slot 1 + Slot 2)</option>
+                  <option value="Slot 1">Slot 1 Only</option>
+                  <option value="Slot 2">Slot 2 Only</option>
                 </select>
               </div>
             )}

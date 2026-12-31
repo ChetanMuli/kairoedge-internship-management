@@ -820,6 +820,7 @@ export function LiveAttendanceView() {
   const [form, setForm] = useState({
     topic: '',
     duration_mins: 10,
+    slot_label: 'Slot 1',
   });
 
   const loadBatchLive = async (bId, sessId = selectedSessionId) => {
@@ -880,6 +881,7 @@ export function LiveAttendanceView() {
         batch_id: selectedBatchId,
         topic: form.topic,
         duration_mins: form.duration_mins,
+        slot_label: form.slot_label,
       });
       toast.success(res.data.message);
       setForm((p) => ({ ...p, topic: '' }));
@@ -960,11 +962,15 @@ export function LiveAttendanceView() {
 
   const liveStudents = liveState?.students || [];
   const presentCount = liveStudents.filter((st) => st.attendance_status === 'Present').length;
+  const slot1Count = liveStudents.filter((st) => st.attendance_status === 'Present' && (st.attended_slot || 'Slot 1') === 'Slot 1').length;
+  const slot2Count = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attended_slot === 'Slot 2').length;
   const offlineCount = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode !== 'Online').length;
   const onlineCount = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode === 'Online').length;
   const pendingCount = liveStudents.filter((st) => st.attendance_status !== 'Present' && st.attendance_status !== 'Leave').length;
   const reasonCount = liveStudents.filter((st) => Boolean(st.absence_reason && st.absence_reason.trim())).length;
   const filteredLiveStudents = liveStudents.filter((st) => {
+    if (rosterFilter === 'Slot1') return st.attendance_status === 'Present' && (st.attended_slot || 'Slot 1') === 'Slot 1';
+    if (rosterFilter === 'Slot2') return st.attendance_status === 'Present' && st.attended_slot === 'Slot 2';
     if (rosterFilter === 'Online') return st.attendance_status === 'Present' && st.attendance_mode === 'Online';
     if (rosterFilter === 'Offline') return st.attendance_status === 'Present' && st.attendance_mode !== 'Online';
     if (rosterFilter === 'Pending') return st.attendance_status !== 'Present';
@@ -1068,13 +1074,18 @@ export function LiveAttendanceView() {
               <div className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
                 Presenty LIVE NOW — {liveState?.batch?.name}
+                <span className="px-2 py-0.5 rounded-full bg-[#07152E] text-white text-[10px]">
+                  {activeSession.slot_label || 'Slot 1'}
+                </span>
               </div>
               <p className="text-sm font-bold text-[#07152E]">
                 Topic: {activeSession.topic}
               </p>
               <p className="text-xs text-[#475D7D] flex flex-wrap items-center gap-2">
                 <span>Window ends at <span className="font-mono font-bold">{String(activeSession.open_to).slice(11, 16)}</span></span>
-                <span>• Present: <strong className="text-emerald-700">{presentCount} / {liveStudents.length}</strong></span>
+                <span>• Today Present: <strong className="text-emerald-700">{presentCount} / {liveStudents.length}</strong></span>
+                <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#0062E6] font-bold">Slot 1: {slot1Count}</span>
+                <span className="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold">Slot 2: {slot2Count}</span>
                 <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[#07152E] font-bold">Offline: {offlineCount}</span>
                 <span className="px-2 py-0.5 rounded-full bg-cyan-50 border border-cyan-200 text-cyan-800 font-bold">Online: {onlineCount}</span>
                 <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold">Pending: {pendingCount}</span>
@@ -1085,7 +1096,7 @@ export function LiveAttendanceView() {
               onClick={() => handleToggle(activeSession)}
               className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm"
             >
-              <Power className="w-4 h-4" /> Turn Presenty OFF
+              <Power className="w-4 h-4" /> Turn {activeSession.slot_label || 'Presenty'} OFF
             </button>
           </div>
         ) : (
@@ -1093,14 +1104,33 @@ export function LiveAttendanceView() {
             onSubmit={handleStartLive}
             className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 grid sm:grid-cols-12 gap-3 items-end"
           >
-            <div className="sm:col-span-6">
+            <div className="sm:col-span-3">
+              <label className="kairo-label">Timing Slot *</label>
+              <div className="grid grid-cols-2 gap-1.5 bg-white p-1 rounded-xl border border-blue-600/15">
+                {['Slot 1', 'Slot 2'].map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, slot_label: slot }))}
+                    className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                      form.slot_label === slot
+                        ? 'bg-[#0062E6] text-white shadow-xs'
+                        : 'text-[#475D7D] hover:bg-[#F4F8FD]'
+                    }`}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="sm:col-span-4">
               <label className="kairo-label">
-                What was taught today for {liveState?.batch?.name || 'this Internship'}? *
+                What was taught in {form.slot_label}? *
               </label>
               <input
                 type="text"
                 required
-                placeholder="e.g. JWT Authentication, MySQL Joins & React Hooks"
+                placeholder="e.g. JWT Authentication & React Hooks"
                 className="kairo-input bg-white"
                 value={form.topic}
                 onChange={(e) => setForm({ ...form, topic: e.target.value })}
@@ -1117,18 +1147,18 @@ export function LiveAttendanceView() {
                 onChange={(e) => setForm({ ...form, duration_mins: Number(e.target.value) })}
               />
             </div>
-            <div className="sm:col-span-4 flex flex-wrap gap-2">
+            <div className="sm:col-span-3 flex flex-wrap gap-2">
               <button type="submit" className="kairo-btn-primary flex-1 text-xs py-2.5">
-                <Radio className="w-4 h-4" /> Start Presenty ON
+                <Radio className="w-4 h-4" /> Start {form.slot_label} ON
               </button>
               {liveState?.latestSession && (
                 <button
                   type="button"
                   onClick={() => handleToggle(liveState.latestSession)}
                   className="kairo-btn-secondary text-xs py-2.5 px-3"
-                  title="Re-open last session for 10 mins"
+                  title={`Re-open ${liveState.latestSession.slot_label || 'last'} session for 10 mins`}
                 >
-                  Re-open Last (10m)
+                  Re-open ({liveState.latestSession.slot_label || 'Last'})
                 </button>
               )}
             </div>
@@ -1146,8 +1176,8 @@ export function LiveAttendanceView() {
             </h3>
             <p className="text-xs text-[#475D7D] mt-0.5">
               {trackSession
-                ? `Tracking Session (${String(trackSession.session_date).slice(0, 10)}): "${trackSession.topic}" • ${presentCount} Present`
-                : 'No attendance session started yet for this internship. Enter today’s topic above to turn Presenty ON.'}
+                ? `Date Record (${String(trackSession.session_date_str || trackSession.session_date).slice(0, 10)} • Active/Selected: ${trackSession.slot_label || 'Slot 1'}): "${trackSession.topic}" • Combined Day Present: ${presentCount}/${liveStudents.length} (Slot 1: ${slot1Count} | Slot 2: ${slot2Count})`
+                : 'No attendance session started yet for this internship. Select Slot 1 or Slot 2 above to turn Presenty ON.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -1166,6 +1196,8 @@ export function LiveAttendanceView() {
           <div className="flex flex-wrap items-center gap-2">
             {[
               { key: 'All', label: `All (${liveStudents.length})` },
+              { key: 'Slot1', label: `Slot 1 (${slot1Count})` },
+              { key: 'Slot2', label: `Slot 2 (${slot2Count})` },
               { key: 'Offline', label: `Offline (${offlineCount})` },
               { key: 'Online', label: `Online (${onlineCount})` },
               { key: 'Pending', label: `Absent / Leave (${liveStudents.length - presentCount})` },
@@ -1190,14 +1222,14 @@ export function LiveAttendanceView() {
           </div>
         </div>
 
-        {/* Date / Session History Switcher (Today, Yesterday, Last Week) */}
+        {/* Date / Session History Switcher (Today, Yesterday, Last Week with Slot labels) */}
         {recentSessions.length > 0 && (
           <div className="mb-4 p-3 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-bold uppercase text-[#475D7D] mr-1">
-                View Date Record:
+                View Date / Slot:
               </span>
-              {recentSessions.slice(0, 7).map((rs) => {
+              {recentSessions.slice(0, 8).map((rs) => {
                 const active = trackSession && rs.id === trackSession.id;
                 return (
                   <button
@@ -1212,12 +1244,12 @@ export function LiveAttendanceView() {
                         ? 'bg-[#07152E] text-white border-[#07152E] shadow-xs'
                         : 'bg-white text-[#07152E] border-blue-600/15 hover:bg-blue-50'
                     }`}
-                    title={`${rs.topic || 'Session'} (${rs.present_count} Present, ${rs.reason_count || 0} Reasons)`}
+                    title={`${rs.slot_label || 'Slot 1'} — ${rs.topic || 'Session'} (${rs.present_count} Present, ${rs.reason_count || 0} Reasons)`}
                   >
                     {Boolean(rs.is_currently_live) && (
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     )}
-                    <span>{formatSessionChipDate(rs)}</span>
+                    <span>{formatSessionChipDate(rs)} • {rs.slot_label || 'Slot 1'}</span>
                     <span className={`text-[10px] ${active ? 'text-cyan-300' : 'text-[#475D7D]'}`}>
                       ({rs.present_count})
                     </span>
@@ -1227,7 +1259,7 @@ export function LiveAttendanceView() {
             </div>
             {recentSessions.length > 1 && (
               <select
-                className="kairo-input w-full sm:w-56 text-xs py-1.5 bg-white"
+                className="kairo-input w-full sm:w-64 text-xs py-1.5 bg-white"
                 value={trackSession?.id || ''}
                 onChange={(e) => {
                   setSelectedSessionId(e.target.value);
@@ -1236,7 +1268,7 @@ export function LiveAttendanceView() {
               >
                 {recentSessions.map((rs) => (
                   <option key={rs.id} value={rs.id}>
-                    {formatSessionChipDate(rs)} — {rs.topic?.slice(0, 28) || 'Session'} ({rs.present_count} P)
+                    {formatSessionChipDate(rs)} [{rs.slot_label || 'Slot 1'}] — {rs.topic?.slice(0, 22) || 'Session'} ({rs.present_count} P)
                   </option>
                 ))}
               </select>
@@ -1246,7 +1278,7 @@ export function LiveAttendanceView() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <p className="text-[11px] text-[#475D7D]">
-            1 session per internship per day — switch dates above to inspect Yesterday or Last Week&apos;s absent students &amp; reasons.
+            Students mark once per day (either Slot 1 or Slot 2) — Slot 1 Present students won&apos;t receive the Slot 2 popup or be marked Absent.
           </p>
         </div>
 
@@ -1296,6 +1328,11 @@ export function LiveAttendanceView() {
                               )}
                               {st.attendance_mode === 'Online' ? 'Online' : 'Offline'}
                             </span>
+                            {st.attended_slot && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0062E6] border border-blue-200">
+                                {st.attended_slot}
+                              </span>
+                            )}
                           </>
                         ) : st.attendance_status === 'Leave' ? (
                           <StatusBadge status="Leave" />
@@ -1419,7 +1456,12 @@ export function LiveAttendanceView() {
           <tbody className="divide-y divide-slate-100">
             {sessionsPag.pagedItems.map((s) => (
               <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
-                <td className="py-3 pr-4 font-semibold text-[#07152E] whitespace-nowrap">{s.session_date}</td>
+                <td className="py-3 pr-4 font-semibold text-[#07152E] whitespace-nowrap">
+                  <span>{s.session_date}</span>
+                  <span className="ml-2 px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6] border border-blue-200 text-[10px] font-bold">
+                    {s.slot_label || 'Slot 1'}
+                  </span>
+                </td>
                 <td className="py-3 pr-4 font-bold text-[#0062E6]">{s.batch_name}</td>
                 <td className="py-3 pr-4 text-xs text-[#07152E]">
                   <p className="font-semibold">{s.topic}</p>

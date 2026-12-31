@@ -135,6 +135,7 @@ const CREATE_STATEMENTS = [
     open_from DATETIME NOT NULL,
     open_to DATETIME NOT NULL,
     topic VARCHAR(200) NULL,
+    slot_label VARCHAR(40) NOT NULL DEFAULT 'Slot 1',
     is_active TINYINT(1) NOT NULL DEFAULT 1,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_att_sess_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE,
@@ -438,6 +439,7 @@ const MIGRATIONS = [
   ['support_queries', 'deleted_at', 'ALTER TABLE support_queries ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
   ['attendance_records', 'mode', "ALTER TABLE attendance_records ADD COLUMN mode ENUM('Online','Offline') NOT NULL DEFAULT 'Offline'"],
   ['attendance_records', 'reason', 'ALTER TABLE attendance_records ADD COLUMN reason VARCHAR(500) NULL'],
+  ['attendance_sessions', 'slot_label', "ALTER TABLE attendance_sessions ADD COLUMN slot_label VARCHAR(40) NOT NULL DEFAULT 'Slot 1'"],
 ];
 
 const INDEX_MIGRATIONS = [

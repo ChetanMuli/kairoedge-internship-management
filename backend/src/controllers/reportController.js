@@ -332,7 +332,7 @@ function getMonthInfo(dateStr) {
 }
 
 async function fetchAttendanceReportData(req) {
-  const { batch_id, domain_id, college, from_date, to_date, mode = 'student-wise', present_mode = '' } = req.query;
+  const { batch_id, domain_id, college, from_date, to_date, mode = 'student-wise', present_mode = '', slot_label = '' } = req.query;
   let sql = `
     SELECT DATE_FORMAT(s.session_date, '%Y-%m-%d') AS session_date,
            b.name AS batch_name,
@@ -340,10 +340,20 @@ async function fetchAttendanceReportData(req) {
            u.id AS student_id, u.name AS student_name, u.mobile AS student_mobile, u.email AS student_email,
            COALESCE(NULLIF(TRIM(sp.college), ''), 'Unspecified College') AS college,
            sp.course,
-           COALESCE(ar.status, IF(s.open_to <= NOW(), 'Absent', 'Pending')) AS status,
-           IF(ar.status = 'Present', COALESCE(ar.mode, 'Offline'), '-') AS att_mode,
-           COALESCE(NULLIF(TRIM(ar.reason), ''), '-') AS absent_reason,
-           s.topic
+           CASE
+             WHEN SUM(CASE WHEN ar.status = 'Present' THEN 1 ELSE 0 END) > 0 THEN 'Present'
+             WHEN SUM(CASE WHEN ar.status = 'Leave' THEN 1 ELSE 0 END) > 0 THEN 'Leave'
+             WHEN MAX(s.open_to) <= NOW() THEN 'Absent'
+             ELSE 'Pending'
+           END AS status,
+           CASE
+             WHEN SUM(CASE WHEN ar.status = 'Present' AND ar.mode = 'Online' THEN 1 ELSE 0 END) > 0 THEN 'Online'
+             WHEN SUM(CASE WHEN ar.status = 'Present' THEN 1 ELSE 0 END) > 0 THEN 'Offline'
+             ELSE '-'
+           END AS att_mode,
+           COALESCE(MAX(CASE WHEN ar.status = 'Present' THEN COALESCE(s.slot_label, 'Slot 1') ELSE NULL END), '-') AS slot_label,
+           COALESCE(NULLIF(TRIM(MAX(NULLIF(TRIM(ar.reason), ''))), ''), '-') AS absent_reason,
+           GROUP_CONCAT(DISTINCT s.topic ORDER BY s.id SEPARATOR ' / ') AS topic
     FROM attendance_sessions s
     JOIN batches b ON b.id = s.batch_id AND b.deleted_at IS NULL
     JOIN student_profiles sp ON sp.batch_id = b.id
@@ -379,13 +389,18 @@ async function fetchAttendanceReportData(req) {
     sql += ' AND s.session_date <= ?';
     params.push(to_date);
   }
-  if (present_mode === 'Online') {
-    sql += " AND ar.status = 'Present' AND ar.mode = 'Online'";
-  } else if (present_mode === 'Offline') {
-    sql += " AND ar.status = 'Present' AND COALESCE(ar.mode, 'Offline') != 'Online'";
-  }
+  sql += ` GROUP BY s.session_date, b.id, b.name, COALESCE(d.name, pd.name, 'N/A'),
+                    u.id, u.name, u.mobile, u.email, COALESCE(NULLIF(TRIM(sp.college), ''), 'Unspecified College'), sp.course`;
   sql += ' ORDER BY s.session_date DESC, u.name ASC';
-  const raw = await query(sql, params);
+  let raw = await query(sql, params);
+  if (present_mode === 'Online') {
+    raw = raw.filter((r) => r.status === 'Present' && r.att_mode === 'Online');
+  } else if (present_mode === 'Offline') {
+    raw = raw.filter((r) => r.status === 'Present' && r.att_mode !== 'Online');
+  }
+  if (slot_label) {
+    raw = raw.filter((r) => r.slot_label === slot_label);
+  }
 
   const tallyStats = (target, r) => {
     target.total += 1;
@@ -424,20 +439,22 @@ async function fetchAttendanceReportData(req) {
 
   if (mode === 'daily') {
     const columns = [
-      { label: 'Date', key: 'session_date', width: 12 },
-      { label: 'Student Name', key: 'student_name', width: 20 },
+      { label: 'Date', key: 'session_date', width: 11 },
+      { label: 'Student Name', key: 'student_name', width: 19 },
       { label: 'Mobile', key: 'student_mobile', width: 12 },
-      { label: 'College', key: 'college', width: 22 },
-      { label: 'Internship', key: 'batch_name', width: 17 },
-      { label: 'Topic', key: 'topic', width: 20 },
-      { label: 'Mode', key: 'att_mode', width: 11 },
-      { label: 'Status', key: 'status', width: 11 },
-      { label: 'Absence Reason', key: 'absent_reason', width: 25 },
+      { label: 'College', key: 'college', width: 21 },
+      { label: 'Internship', key: 'batch_name', width: 16 },
+      { label: 'Slot', key: 'slot_label', width: 9 },
+      { label: 'Mode', key: 'att_mode', width: 10 },
+      { label: 'Status', key: 'status', width: 10 },
+      { label: 'Absence Reason', key: 'absent_reason', width: 24 },
     ];
     let rowsOut = raw;
     if (raw.length > 0) {
       const onlineC = raw.filter((r) => r.status === 'Present' && r.att_mode === 'Online').length;
       const offlineC = raw.filter((r) => r.status === 'Present' && r.att_mode !== 'Online').length;
+      const slot1C = raw.filter((r) => r.status === 'Present' && r.slot_label === 'Slot 1').length;
+      const slot2C = raw.filter((r) => r.status === 'Present' && r.slot_label === 'Slot 2').length;
       const leaveC = raw.filter((r) => r.status === 'Leave').length;
       const absentC = raw.filter((r) => r.status === 'Absent').length;
       const reasonC = raw.filter((r) => r.absent_reason && r.absent_reason !== '-').length;
@@ -449,7 +466,7 @@ async function fetchAttendanceReportData(req) {
           student_mobile: '',
           college: `Leave: ${leaveC} | Absent: ${absentC}`,
           batch_name: '',
-          topic: '',
+          slot_label: `S1:${slot1C} S2:${slot2C}`,
           att_mode: `On:${onlineC} Off:${offlineC}`,
           status: `${onlineC + offlineC} Present`,
           absent_reason: reasonC > 0 ? `${reasonC} Reason(s)` : '-',

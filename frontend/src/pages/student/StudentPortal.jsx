@@ -70,7 +70,7 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
             </div>
             <div className="min-w-0">
               <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full">
-                Live Attendance Window Open
+                {openSessions[0].slot_label || 'Live'} Attendance Window Open
               </span>
               <h3 className="text-base sm:text-lg font-display font-bold mt-1 leading-snug">
                 {openSessions[0].topic || 'Daily Internship Attendance'}
@@ -628,7 +628,7 @@ function StudentAttendanceView() {
         >
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full">
-              Attendance Session Open Now
+              {os.slot_label || 'Attendance'} Session Open Now
             </span>
             <h3 className="text-lg font-display font-bold mt-1">{os.topic || 'Daily Session'}</h3>
             <p className="text-xs text-blue-50">
@@ -715,15 +715,22 @@ function StudentAttendanceView() {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475D7D] pt-1 border-t border-blue-600/10">
                     <span>Mentor: <strong className="text-[#07152E]">{s.teacher_name || 'Mentor'}</strong></span>
                     {s.effective_status === 'Present' ? (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                          s.attendance_mode === 'Online'
-                            ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
-                            : 'bg-white text-[#07152E] border border-slate-200'
-                        }`}
-                      >
-                        {s.attendance_mode || 'Offline'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            s.attendance_mode === 'Online'
+                              ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                              : 'bg-white text-[#07152E] border border-slate-200'
+                          }`}
+                        >
+                          {s.attendance_mode || 'Offline'}
+                        </span>
+                        {s.slot_label && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0062E6] border border-blue-200">
+                            {s.slot_label}
+                          </span>
+                        )}
+                      </div>
                     ) : (s.effective_status === 'Absent' || s.effective_status === 'Leave') && (
                       <button
                         type="button"
@@ -774,15 +781,22 @@ function StudentAttendanceView() {
                       <td className="py-3 pr-4 text-[#475D7D]">{s.teacher_name}</td>
                       <td className="py-3 pr-4">
                         {s.effective_status === 'Present' ? (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              s.attendance_mode === 'Online'
-                                ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
-                                : 'bg-slate-100 text-[#07152E] border border-slate-200'
-                            }`}
-                          >
-                            {s.attendance_mode === 'Online' ? 'Online' : 'Offline'}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                s.attendance_mode === 'Online'
+                                  ? 'bg-cyan-50 text-cyan-700 border border-cyan-200'
+                                  : 'bg-slate-100 text-[#07152E] border border-slate-200'
+                              }`}
+                            >
+                              {s.attendance_mode === 'Online' ? 'Online' : 'Offline'}
+                            </span>
+                            {s.slot_label && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0062E6] border border-blue-200">
+                                {s.slot_label}
+                              </span>
+                            )}
+                          </div>
                         ) : (
                           <div className="space-y-1">
                             {s.absence_reason && (
@@ -1119,7 +1133,7 @@ export default function StudentPortal() {
           setDismissedSessionKey(getSessionPopupKey(livePopup));
           setLivePopup(null);
         }}
-        title="Live Attendance Open Now!"
+        title={`${livePopup?.slot_label || 'Live'} Attendance Open Now!`}
         subtitle={`${livePopup?.batch_name || 'Your Internship'} • Opened by ${livePopup?.teacher_name || 'Mentor'}`}
         maxWidth="max-w-md"
       >

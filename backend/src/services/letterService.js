@@ -35,8 +35,8 @@ async function getStudentAttendanceStats(studentId, batchId) {
   if (!batchId) return { present: 0, total: 0, percentage: 0 };
   const rows = await query(
     `SELECT
-       COUNT(DISTINCT s.id) AS total_sessions,
-       COUNT(DISTINCT CASE WHEN ar.status = 'Present' THEN s.id END) AS present_count
+       COUNT(DISTINCT s.session_date) AS total_sessions,
+       COUNT(DISTINCT CASE WHEN ar.status = 'Present' THEN s.session_date END) AS present_count
      FROM attendance_sessions s
      LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = ?
      WHERE s.batch_id = ? AND (s.open_to <= NOW() OR ar.id IS NOT NULL)`,

@@ -3077,6 +3077,7 @@ export function AdminReportsView() {
     type: '',
     att_mode: 'student-wise',
     present_mode: '',
+    slot_label: '',
     task_mode: 'detailed',
     from_date: '',
     to_date: '',
@@ -3162,6 +3163,7 @@ export function AdminReportsView() {
       type: '',
       att_mode: 'student-wise',
       present_mode: '',
+      slot_label: '',
       task_mode: 'detailed',
       from_date: '',
       to_date: '',
@@ -3392,6 +3394,18 @@ export function AdminReportsView() {
                     { value: '', label: 'All Modes (On + Off)' },
                     { value: 'Offline', label: 'Offline Only' },
                     { value: 'Online', label: 'Online Only' },
+                  ]}
+                />
+              </div>
+              <div className="w-full sm:w-36">
+                <CustomSelect
+                  compact
+                  value={filters.slot_label}
+                  onChange={(val) => setFilters({ ...filters, slot_label: val })}
+                  options={[
+                    { value: '', label: 'All Slots' },
+                    { value: 'Slot 1', label: 'Slot 1' },
+                    { value: 'Slot 2', label: 'Slot 2' },
                   ]}
                 />
               </div>

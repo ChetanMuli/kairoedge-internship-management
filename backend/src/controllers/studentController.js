@@ -14,7 +14,8 @@ async function getStudentDashboard(req, res) {
 
     if (prof.batch_id) {
       const sessions = await query(
-        `SELECT s.*, u.name AS teacher_name, ar.status AS my_status, ar.mode AS attendance_mode, ar.marked_at,
+        `SELECT s.*, DATE_FORMAT(s.session_date, '%Y-%m-%d') AS session_date_str,
+                u.name AS teacher_name, ar.status AS my_status, ar.mode AS attendance_mode, ar.marked_at,
                 TIMESTAMPDIFF(SECOND, NOW(), s.open_to) AS seconds_remaining
          FROM attendance_sessions s
          LEFT JOIN users u ON u.id = s.teacher_id
@@ -25,24 +26,39 @@ async function getStudentDashboard(req, res) {
       );
 
       const now = new Date();
+      const byDate = new Map();
+      for (const s of sessions) {
+        const dKey = s.session_date_str || String(s.session_date).slice(0, 10);
+        if (!byDate.has(dKey)) byDate.set(dKey, []);
+        byDate.get(dKey).push(s);
+      }
+
       let present = 0;
       let leave = 0;
       let absent = 0;
 
-      for (const s of sessions) {
-        const from = new Date(s.open_from.replace(' ', 'T'));
-        const to = new Date(s.open_to.replace(' ', 'T'));
-        const isOpen = Boolean(s.is_active) && now >= from && now <= to;
-        if (isOpen) {
+      for (const dayList of byDate.values()) {
+        const presentRec = dayList.find((x) => x.my_status === 'Present');
+        const leaveRec = dayList.find((x) => x.my_status === 'Leave');
+        const openRec = dayList.find((x) => {
+          const from = new Date(x.open_from.replace(' ', 'T'));
+          const to = new Date(x.open_to.replace(' ', 'T'));
+          return Boolean(x.is_active) && now >= from && now <= to;
+        });
+
+        if (openRec) {
           openSessions.push({
-            ...s,
-            already_marked: s.my_status === 'Present',
-            seconds_remaining: Math.max(0, Number(s.seconds_remaining || 0)),
+            ...openRec,
+            already_marked: Boolean(presentRec),
+            attendance_mode: presentRec?.attendance_mode || openRec.attendance_mode,
+            attended_slot: presentRec?.slot_label || openRec.slot_label,
+            seconds_remaining: Math.max(0, Number(openRec.seconds_remaining || 0)),
           });
         }
-        if (s.my_status === 'Present') present += 1;
-        else if (s.my_status === 'Leave') leave += 1;
-        else if (!s.is_active || now > to || s.my_status === 'Absent') absent += 1;
+
+        if (presentRec) present += 1;
+        else if (leaveRec) leave += 1;
+        else if (!openRec) absent += 1;
       }
 
       const countedTotal = present + leave + absent;
@@ -261,7 +277,8 @@ async function getStudentAttendance(req, res) {
     }
 
     const sessions = await query(
-      `SELECT s.*, u.name AS teacher_name, ar.status AS record_status, ar.mode AS attendance_mode, ar.reason AS absence_reason, ar.marked_at,
+      `SELECT s.*, DATE_FORMAT(s.session_date, '%Y-%m-%d') AS session_date_str,
+              u.name AS teacher_name, ar.status AS record_status, ar.mode AS attendance_mode, ar.reason AS absence_reason, ar.marked_at,
               TIMESTAMPDIFF(SECOND, NOW(), s.open_to) AS seconds_remaining
        FROM attendance_sessions s
        LEFT JOIN users u ON u.id = s.teacher_id
@@ -272,39 +289,69 @@ async function getStudentAttendance(req, res) {
     );
 
     const now = new Date();
+    const byDate = new Map();
+    for (const s of sessions) {
+      const dKey = s.session_date_str || String(s.session_date).slice(0, 10);
+      if (!byDate.has(dKey)) byDate.set(dKey, []);
+      byDate.get(dKey).push(s);
+    }
+
     let present = 0;
     let leave = 0;
     let absent = 0;
     const openSessions = [];
+    const consolidatedDays = [];
 
-    const enriched = sessions.map((s) => {
-      const from = new Date(s.open_from.replace(' ', 'T'));
-      const to = new Date(s.open_to.replace(' ', 'T'));
-      const isOpen = Boolean(s.is_active) && now >= from && now <= to;
-      let effectiveStatus = s.record_status || (!s.is_active || now > to ? 'Absent' : 'Open');
-      if (effectiveStatus === 'Present') present += 1;
-      else if (effectiveStatus === 'Leave') leave += 1;
-      else if (effectiveStatus === 'Absent') absent += 1;
+    for (const dayList of byDate.values()) {
+      const presentRec = dayList.find((x) => x.record_status === 'Present');
+      const leaveRec = dayList.find((x) => x.record_status === 'Leave');
+      const openRec = dayList.find((x) => {
+        const from = new Date(x.open_from.replace(' ', 'T'));
+        const to = new Date(x.open_to.replace(' ', 'T'));
+        return Boolean(x.is_active) && now >= from && now <= to;
+      });
+      const reasonRec = dayList.find((x) => x.absence_reason && String(x.absence_reason).trim());
 
-      if (isOpen) {
+      if (openRec) {
         openSessions.push({
-          ...s,
-          already_marked: s.record_status === 'Present',
-          seconds_remaining: Math.max(0, Number(s.seconds_remaining || 0)),
+          ...openRec,
+          already_marked: Boolean(presentRec),
+          attendance_mode: presentRec?.attendance_mode || openRec.attendance_mode,
+          attended_slot: presentRec?.slot_label || openRec.slot_label,
+          seconds_remaining: Math.max(0, Number(openRec.seconds_remaining || 0)),
         });
       }
-      return {
-        ...s,
-        is_open: isOpen,
+
+      const rep = presentRec || openRec || leaveRec || dayList[0];
+      let effectiveStatus;
+      if (presentRec) {
+        effectiveStatus = 'Present';
+        present += 1;
+      } else if (leaveRec) {
+        effectiveStatus = 'Leave';
+        leave += 1;
+      } else if (openRec) {
+        effectiveStatus = 'Open';
+      } else {
+        effectiveStatus = 'Absent';
+        absent += 1;
+      }
+
+      consolidatedDays.push({
+        ...rep,
+        session_date: rep.session_date_str || rep.session_date,
+        is_open: Boolean(openRec),
         effective_status: effectiveStatus,
-      };
-    });
+        absence_reason: reasonRec?.absence_reason || rep.absence_reason || null,
+        slots_summary: dayList.map((d) => d.slot_label || 'Slot 1').join(' / '),
+      });
+    }
 
     const total = present + leave + absent;
     const percentage = total > 0 ? Math.round((present / total) * 100) : 0;
 
     res.json({
-      sessions: enriched,
+      sessions: consolidatedDays,
       openSessions,
       summary: {
         totalSessions: total,
@@ -343,6 +390,24 @@ async function markStudentAttendance(req, res) {
       return res.status(400).json({ error: 'Attendance window is currently closed for this session' });
     }
 
+    // 1-Day = 1-Presenty Rule across slots: prevent duplicate marking if student already marked Present in another slot today
+    const alreadySameDay = await query(
+      `SELECT s2.id, s2.slot_label
+       FROM attendance_records ar2
+       JOIN attendance_sessions s2 ON s2.id = ar2.session_id
+       WHERE ar2.student_id = ?
+         AND s2.batch_id = ?
+         AND s2.session_date = ?
+         AND ar2.status = 'Present'
+       LIMIT 1`,
+      [req.user.id, batchId, sess.session_date]
+    );
+    if (alreadySameDay.length) {
+      return res.status(400).json({
+        error: `You have already marked Present today (${alreadySameDay[0].slot_label || 'Earlier Slot'}). Only 1 check-in per day is needed.`,
+      });
+    }
+
     await query(
       `INSERT INTO attendance_records (session_id, student_id, status, mode, reason, marked_by, marked_at)
        VALUES (?, ?, 'Present', ?, NULL, ?, NOW())
@@ -355,11 +420,11 @@ async function markStudentAttendance(req, res) {
       action: 'ATTENDANCE_MARKED_SELF',
       entityType: 'attendance_session',
       entityId: sessionId,
-      details: { date: sess.session_date, mode },
+      details: { date: sess.session_date, slot_label: sess.slot_label, mode },
       req,
     });
 
-    res.json({ message: `Attendance marked Present (${mode})!`, mode });
+    res.json({ message: `${sess.slot_label || 'Attendance'} marked Present (${mode})!`, mode, slot_label: sess.slot_label });
   } catch (err) {
     console.error('markStudentAttendance error:', err);
     res.status(500).json({ error: 'Failed to mark attendance' });
@@ -414,8 +479,16 @@ async function getLiveOpenAttendance(req, res) {
        LEFT JOIN users u ON u.id = s.teacher_id
        LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = ?
        WHERE s.batch_id = ? AND s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to
+         AND NOT EXISTS (
+           SELECT 1 FROM attendance_records ar2
+           JOIN attendance_sessions s2 ON s2.id = ar2.session_id
+           WHERE ar2.student_id = ?
+             AND s2.batch_id = s.batch_id
+             AND s2.session_date = s.session_date
+             AND ar2.status = 'Present'
+         )
        ORDER BY s.created_at DESC LIMIT 1`,
-      [req.user.id, batchId]
+      [req.user.id, batchId, req.user.id]
     );
     if (!rows.length || rows[0].my_status === 'Present') {
       return res.json({ activeSession: null });
@@ -448,6 +521,18 @@ async function submitAbsenceReason(req, res) {
     ]);
     if (!sessions.length) {
       return res.status(404).json({ error: 'Attendance session not found for your batch' });
+    }
+
+    const presentSameDay = await query(
+      `SELECT s2.id
+       FROM attendance_records ar2
+       JOIN attendance_sessions s2 ON s2.id = ar2.session_id
+       WHERE ar2.student_id = ? AND s2.batch_id = ? AND s2.session_date = ? AND ar2.status = 'Present'
+       LIMIT 1`,
+      [req.user.id, batchId, sessions[0].session_date]
+    );
+    if (presentSameDay.length) {
+      return res.status(400).json({ error: 'You are already marked Present on this date' });
     }
 
     const existing = await query(
