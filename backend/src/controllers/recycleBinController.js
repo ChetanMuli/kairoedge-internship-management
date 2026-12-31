@@ -72,11 +72,11 @@ async function listRecycleBin(req, res) {
     const batchSql = isTeacher
       ? `SELECT b.id, b.name AS title, CONCAT(COALESCE(d.name, ''), ' • ', b.type, ' (', b.duration_label, ')') AS subtitle, b.deleted_at
          FROM batches b LEFT JOIN domains d ON d.id = b.domain_id
-         WHERE b.deleted_at IS NOT NULL AND b.teacher_id = ?`
+         WHERE b.deleted_at IS NOT NULL AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))`
       : `SELECT b.id, b.name AS title, CONCAT(COALESCE(d.name, ''), ' • ', b.type, ' (', b.duration_label, ')') AS subtitle, b.deleted_at
          FROM batches b LEFT JOIN domains d ON d.id = b.domain_id
          WHERE b.deleted_at IS NOT NULL`;
-    const batches = await query(batchSql, isTeacher ? [req.user.id] : []);
+    const batches = await query(batchSql, isTeacher ? [req.user.id, req.user.id] : []);
     for (const b of batches) items.push({ ...b, entity: 'internship', label: 'Internship' });
 
     // Tasks
@@ -92,20 +92,20 @@ async function listRecycleBin(req, res) {
     const projSql = isTeacher
       ? `SELECT p.id, p.title, CONCAT('Status: ', p.status, COALESCE(CONCAT(' • Due: ', p.deadline), '')) AS subtitle, p.deleted_at
          FROM projects p LEFT JOIN batches b ON b.id = p.batch_id
-         WHERE p.deleted_at IS NOT NULL AND (p.created_by = ? OR b.teacher_id = ?)`
+         WHERE p.deleted_at IS NOT NULL AND (p.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))`
       : `SELECT p.id, p.title, CONCAT('Status: ', p.status, COALESCE(CONCAT(' • Due: ', p.deadline), '')) AS subtitle, p.deleted_at
          FROM projects p WHERE p.deleted_at IS NOT NULL`;
-    const projects = await query(projSql, isTeacher ? [req.user.id, req.user.id] : []);
+    const projects = await query(projSql, isTeacher ? [req.user.id, req.user.id, req.user.id] : []);
     for (const pj of projects) items.push({ ...pj, entity: 'project', label: 'Project' });
 
     // Teams
     const teamSql = isTeacher
       ? `SELECT tm.id, tm.name AS title, CONCAT('Internship: ', COALESCE(b.name, 'General')) AS subtitle, tm.deleted_at
          FROM teams tm LEFT JOIN batches b ON b.id = tm.batch_id
-         WHERE tm.deleted_at IS NOT NULL AND (tm.created_by = ? OR b.teacher_id = ?)`
+         WHERE tm.deleted_at IS NOT NULL AND (tm.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))`
       : `SELECT tm.id, tm.name AS title, CONCAT('Internship: ', COALESCE(b.name, 'General')) AS subtitle, tm.deleted_at
          FROM teams tm LEFT JOIN batches b ON b.id = tm.batch_id WHERE tm.deleted_at IS NOT NULL`;
-    const teams = await query(teamSql, isTeacher ? [req.user.id, req.user.id] : []);
+    const teams = await query(teamSql, isTeacher ? [req.user.id, req.user.id, req.user.id] : []);
     for (const tm of teams) items.push({ ...tm, entity: 'team', label: 'Team' });
 
     items.sort((a, b) => new Date(b.deleted_at) - new Date(a.deleted_at));

@@ -366,8 +366,8 @@ async function fetchAttendanceReportData(req) {
   const params = [];
 
   if (req.user.role === 'teacher') {
-    sql += ' AND b.teacher_id = ?';
-    params.push(req.user.id);
+    sql += ' AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+    params.push(req.user.id, req.user.id);
   }
   if (batch_id) {
     sql += ' AND b.id = ?';
@@ -717,8 +717,8 @@ async function fetchTaskReportData(req) {
   const params = [];
 
   if (req.user.role === 'teacher') {
-    sql += ' AND t.created_by = ?';
-    params.push(req.user.id);
+    sql += ' AND (t.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+    params.push(req.user.id, req.user.id, req.user.id);
   }
   if (batch_id) {
     sql += ' AND (t.batch_id = ? OR sp.batch_id = ?)';
@@ -1221,8 +1221,8 @@ async function fetchProjectsReportData(req) {
   `;
   const params = [];
   if (req.user.role === 'teacher') {
-    sql += ' AND (p.created_by = ? OR b.teacher_id = ?)';
-    params.push(req.user.id, req.user.id);
+    sql += ' AND (p.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+    params.push(req.user.id, req.user.id, req.user.id);
   }
   if (batch_id) {
     sql += ' AND p.batch_id = ?';

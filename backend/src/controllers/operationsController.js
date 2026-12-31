@@ -59,6 +59,17 @@ async function assertTeacherPerm(user, permKey) {
   return true;
 }
 
+async function teacherOwnsBatch(teacherId, batchId) {
+  const rows = await query(
+    `SELECT b.id
+     FROM batches b
+     WHERE b.id = ?
+       AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))`,
+    [Number(batchId), Number(teacherId), Number(teacherId)]
+  );
+  return rows.length > 0;
+}
+
 async function listOpsContext(req, res) {
   try {
     let batches;
@@ -67,17 +78,20 @@ async function listOpsContext(req, res) {
       batches = await query(
         `SELECT b.*, d.name AS domain_name FROM batches b
          LEFT JOIN domains d ON d.id = b.domain_id
-         WHERE b.teacher_id = ? AND b.deleted_at IS NULL ORDER BY b.created_at DESC`,
-        [req.user.id]
+         WHERE (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
+           AND b.deleted_at IS NULL
+         ORDER BY b.created_at DESC`,
+        [req.user.id, req.user.id]
       );
       students = await query(
         `SELECT u.id, u.name, u.email, sp.batch_id, b.name AS batch_name
          FROM users u
          JOIN student_profiles sp ON sp.user_id = u.id
          JOIN batches b ON b.id = sp.batch_id
-         WHERE b.teacher_id = ? AND u.deleted_at IS NULL AND b.deleted_at IS NULL AND u.status IN ('approved','active','completed')
+         WHERE (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
+           AND u.deleted_at IS NULL AND b.deleted_at IS NULL AND u.status IN ('approved','active','completed')
          ORDER BY u.name ASC`,
-        [req.user.id]
+        [req.user.id, req.user.id]
       );
     } else {
       batches = await query(
@@ -127,8 +141,8 @@ async function listTasks(req, res) {
     `;
     const params = [];
     if (req.user.role === 'teacher') {
-      sql += ' AND (t.created_by = ? OR b.teacher_id = ?)';
-      params.push(req.user.id, req.user.id);
+      sql += ' AND (t.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+      params.push(req.user.id, req.user.id, req.user.id);
     }
     sql += ' ORDER BY t.created_at DESC';
     const tasks = await query(sql, params);
@@ -151,11 +165,7 @@ async function createTask(req, res) {
     }
 
     if (req.user.role === 'teacher' && batch_id) {
-      const own = await query('SELECT id FROM batches WHERE id = ? AND teacher_id = ?', [
-        Number(batch_id),
-        req.user.id,
-      ]);
-      if (!own.length) {
+      if (!(await teacherOwnsBatch(req.user.id, batch_id))) {
         return res.status(403).json({ error: 'You can only assign tasks to your assigned batches' });
       }
     }
@@ -300,8 +310,8 @@ async function listPendingVerifications(req, res) {
     `;
     const params = [];
     if (req.user.role === 'teacher') {
-      sql += ' AND (t.created_by = ? OR b.teacher_id = ?)';
-      params.push(req.user.id, req.user.id);
+      sql += ' AND (t.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+      params.push(req.user.id, req.user.id, req.user.id);
     }
     sql += " ORDER BY FIELD(ts.status, 'Submitted', 'Reviewed'), ts.submitted_at DESC";
     const submissions = await query(sql, params);
@@ -347,17 +357,18 @@ async function reviewSubmission(req, res) {
     const { marks, remark } = req.body;
 
     const subs = await query(
-      `SELECT ts.*, t.title AS task_title, t.max_marks, t.created_by, b.teacher_id
+      `SELECT ts.*, t.title AS task_title, t.max_marks, t.created_by, COALESCE(t.batch_id, sp.batch_id) AS eff_batch_id, b.teacher_id
        FROM task_submissions ts
        JOIN tasks t ON t.id = ts.task_id
-       LEFT JOIN batches b ON b.id = t.batch_id
+       LEFT JOIN student_profiles sp ON sp.user_id = ts.student_id
+       LEFT JOIN batches b ON b.id = COALESCE(t.batch_id, sp.batch_id)
        WHERE ts.id = ?`,
       [submissionId]
     );
     if (!subs.length) return res.status(404).json({ error: 'Submission not found' });
     const sub = subs[0];
 
-    if (req.user.role === 'teacher' && sub.created_by !== req.user.id && sub.teacher_id !== req.user.id) {
+    if (req.user.role === 'teacher' && sub.created_by !== req.user.id && !(sub.eff_batch_id && (await teacherOwnsBatch(req.user.id, sub.eff_batch_id)))) {
       return res.status(403).json({ error: 'Not authorized to verify this submission' });
     }
 
@@ -416,8 +427,8 @@ async function listAttendanceSessions(req, res) {
     `;
     const params = [];
     if (req.user.role === 'teacher') {
-      sql += ' AND (b.teacher_id = ? OR s.teacher_id = ?)';
-      params.push(req.user.id, req.user.id);
+      sql += ' AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?) OR s.teacher_id = ?)';
+      params.push(req.user.id, req.user.id, req.user.id);
     }
     sql += ' ORDER BY s.created_at DESC';
     const sessions = await query(sql, params);
@@ -438,7 +449,7 @@ async function startLiveAttendance(req, res) {
     const cleanSlot = String(slot_label || 'Slot 1').trim().slice(0, 40) || 'Slot 1';
     const batchRows = await query('SELECT id, name, teacher_id FROM batches WHERE id = ?', [Number(batch_id)]);
     if (!batchRows.length) return res.status(404).json({ error: 'Batch not found' });
-    if (req.user.role === 'teacher' && batchRows[0].teacher_id !== req.user.id) {
+    if (req.user.role === 'teacher' && !(await teacherOwnsBatch(req.user.id, batch_id))) {
       return res.status(403).json({ error: 'Batch is not assigned to you' });
     }
 
@@ -540,7 +551,7 @@ async function toggleAttendanceSession(req, res) {
       [sessionId]
     );
     if (!rows.length) return res.status(404).json({ error: 'Session not found' });
-    if (req.user.role === 'teacher' && rows[0].batch_teacher_id !== req.user.id && rows[0].teacher_id !== req.user.id) {
+    if (req.user.role === 'teacher' && rows[0].teacher_id !== req.user.id && !(await teacherOwnsBatch(req.user.id, rows[0].batch_id))) {
       return res.status(403).json({ error: 'Not authorized' });
     }
 
@@ -613,7 +624,7 @@ async function getSessionRoster(req, res) {
     );
     if (!sessions.length) return res.status(404).json({ error: 'Session not found' });
     const sess = sessions[0];
-    if (req.user.role === 'teacher' && sess.batch_teacher_id !== req.user.id && sess.teacher_id !== req.user.id) {
+    if (req.user.role === 'teacher' && sess.teacher_id !== req.user.id && !(await teacherOwnsBatch(req.user.id, sess.batch_id))) {
       return res.status(403).json({ error: 'Not authorized' });
     }
 
@@ -648,14 +659,14 @@ async function overrideAttendance(req, res) {
     }
 
     const sessions = await query(
-      `SELECT s.id, s.teacher_id, b.teacher_id AS batch_teacher_id
+      `SELECT s.id, s.batch_id, s.teacher_id, b.teacher_id AS batch_teacher_id
        FROM attendance_sessions s
        JOIN batches b ON b.id = s.batch_id
        WHERE s.id = ?`,
       [sessionId]
     );
     if (!sessions.length) return res.status(404).json({ error: 'Session not found' });
-    if (req.user.role === 'teacher' && sessions[0].batch_teacher_id !== req.user.id && sessions[0].teacher_id !== req.user.id) {
+    if (req.user.role === 'teacher' && sessions[0].teacher_id !== req.user.id && !(await teacherOwnsBatch(req.user.id, sessions[0].batch_id))) {
       return res.status(403).json({ error: 'Not authorized' });
     }
 
@@ -707,7 +718,7 @@ async function getBatchLiveState(req, res) {
     if (!batches.length) return res.status(404).json({ error: 'Internship not found' });
     const batch = batches[0];
 
-    if (req.user.role === 'teacher' && batch.teacher_id !== req.user.id) {
+    if (req.user.role === 'teacher' && !(await teacherOwnsBatch(req.user.id, batchId))) {
       return res.status(403).json({ error: 'Not authorized for this internship' });
     }
 

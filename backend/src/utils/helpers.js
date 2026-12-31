@@ -77,6 +77,10 @@ function parseTeacherPermissions(raw) {
 
 let lastExpiredSyncMs = 0;
 
+function teacherBatchClause(alias = 'b') {
+  return `(${alias}.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = ${alias}.id AND bt.teacher_id = ?))`;
+}
+
 module.exports = {
   DURATION_OPTIONS,
   durationLabelToMonths,
@@ -86,6 +90,7 @@ module.exports = {
   sanitizeFilename,
   DEFAULT_TEACHER_PERMISSIONS,
   parseTeacherPermissions,
+  teacherBatchClause,
   async syncExpiredBatches(queryFn, force = false) {
     const now = Date.now();
     if (!force && now - lastExpiredSyncMs < 60000) return;

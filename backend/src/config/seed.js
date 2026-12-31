@@ -57,9 +57,12 @@ async function seedDatabase() {
   await initSchema();
   const pool = getPool();
 
-  // Backfill multi-domain bridge table from existing batches cleanly
+  // Backfill multi-domain & multi-teacher bridge tables from existing batches cleanly
   await pool.query(
     'INSERT IGNORE INTO batch_domains (batch_id, domain_id) SELECT id, domain_id FROM batches WHERE domain_id IS NOT NULL'
+  );
+  await pool.query(
+    'INSERT IGNORE INTO batch_teachers (batch_id, teacher_id) SELECT id, teacher_id FROM batches WHERE teacher_id IS NOT NULL'
   );
 
   // Backfill Pune & Ahilyanagar Colleges directory if empty

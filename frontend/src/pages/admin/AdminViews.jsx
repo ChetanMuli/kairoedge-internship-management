@@ -1429,6 +1429,7 @@ export function AdminBatchesView() {
     start_date: new Date().toISOString().slice(0, 10),
     end_date: '',
     teacher_id: '',
+    teacher_ids: [],
     registration_open: true,
     default_fee: '',
     description: '',
@@ -1535,6 +1536,7 @@ export function AdminBatchesView() {
                 start_date: new Date().toISOString().slice(0, 10),
                 end_date: '',
                 teacher_id: '',
+                teacher_ids: [],
                 registration_open: true,
                 description: '',
                 status: 'active',
@@ -1582,7 +1584,7 @@ export function AdminBatchesView() {
               <div className="mt-3 space-y-1 text-xs text-[#475D7D]">
                 <p>Type: <strong className="text-[#07152E]">{b.type} ({b.duration_label || `${b.duration_months} Months`})</strong></p>
                 <p>Dates: <strong className="text-[#07152E]">{b.start_date} → {b.end_date}</strong></p>
-                <p>Mentor: <strong className="text-[#07152E]">{b.teacher_name || 'Unassigned'}</strong></p>
+                <p>Mentors: <strong className="text-[#07152E]">{b.teacher_names || b.teacher_name || 'Unassigned'}</strong></p>
                 <p>
                   Internship Fee:{' '}
                   {Number(b.original_fee || 0) > Number(b.default_fee || 0) && (
@@ -1627,6 +1629,7 @@ export function AdminBatchesView() {
                 onClick={() => {
                   setEditing(b);
                   const dIds = b.domain_ids?.length ? b.domain_ids : b.domain_id ? [b.domain_id] : [];
+                  const tIds = b.teacher_ids?.length ? b.teacher_ids : b.teacher_id ? [b.teacher_id] : [];
                   setForm({
                     name: b.name,
                     domain_id: String(dIds[0] || b.domain_id || ''),
@@ -1635,7 +1638,8 @@ export function AdminBatchesView() {
                     duration_label: b.duration_label || `${b.duration_months} Months`,
                     start_date: b.start_date,
                     end_date: b.end_date || '',
-                    teacher_id: b.teacher_id ? String(b.teacher_id) : '',
+                    teacher_id: tIds[0] ? String(tIds[0]) : '',
+                    teacher_ids: tIds,
                     registration_open: Boolean(b.registration_open),
                     original_fee: b.original_fee !== undefined && b.original_fee !== null ? String(b.original_fee) : '',
                     default_fee: b.default_fee !== undefined && b.default_fee !== null ? String(b.default_fee) : '',
@@ -1733,22 +1737,47 @@ export function AdminBatchesView() {
               })}
             </div>
           </div>
-          <div className="grid sm:grid-cols-3 gap-3">
-            <div>
-              <label className="kairo-label">Assign Mentor</label>
-              <select
-                className="kairo-input"
-                value={form.teacher_id}
-                onChange={(e) => setForm({ ...form, teacher_id: e.target.value })}
-              >
-                <option value="">— Select Teacher —</option>
-                {teachers.filter((t) => t.status === 'active').map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+          <div>
+            <label className="kairo-label">
+              Assign Mentors / Teachers ({form.teacher_ids?.length || 0} selected — multiple mentors supported)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-32 overflow-y-auto p-2.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
+              {teachers.filter((t) => t.status === 'active').length === 0 ? (
+                <p className="text-xs text-[#475D7D] col-span-2 py-1">No active teachers yet.</p>
+              ) : (
+                teachers.filter((t) => t.status === 'active').map((t) => {
+                  const checked = (form.teacher_ids || []).includes(t.id);
+                  return (
+                    <label
+                      key={t.id}
+                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer border transition-all ${
+                        checked
+                          ? 'bg-[#EFF6FF] border-[#0062E6] text-[#07152E] font-semibold'
+                          : 'bg-white border-transparent text-[#475D7D]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const nextIds = e.target.checked
+                            ? [...(form.teacher_ids || []), t.id]
+                            : (form.teacher_ids || []).filter((id) => id !== t.id);
+                          setForm({
+                            ...form,
+                            teacher_ids: nextIds,
+                            teacher_id: nextIds[0] ? String(nextIds[0]) : '',
+                          });
+                        }}
+                      />
+                      <span className="truncate">{t.name}</span>
+                    </label>
+                  );
+                })
+              )}
             </div>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
             <div>
               <label className="kairo-label">Program Fee MRP (₹)</label>
               <input
@@ -1918,6 +1947,7 @@ export function AdminBatchesView() {
 export function AdminDomainsAndMentorsView() {
   const [domains, setDomains] = useState([]);
   const [teachers, setTeachers] = useState([]);
+  const [batches, setBatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [domForm, setDomForm] = useState({ name: '', description: '' });
   const [tForm, setTForm] = useState({
@@ -1927,6 +1957,7 @@ export function AdminDomainsAndMentorsView() {
     password: '',
     designation: 'Technical Mentor',
     department: 'Engineering & Training',
+    batch_ids: [],
     permissions: {
       can_create_batch: true,
       can_assign_letters: true,
@@ -1939,15 +1970,18 @@ export function AdminDomainsAndMentorsView() {
   });
   const [permModal, setPermModal] = useState(null);
   const [permEdit, setPermEdit] = useState({});
+  const [batchEdit, setBatchEdit] = useState([]);
 
   const loadAll = async () => {
     try {
-      const [dRes, tRes] = await Promise.all([
+      const [dRes, tRes, bRes] = await Promise.all([
         api.get('/admin/domains'),
         api.get('/admin/teachers'),
+        api.get('/admin/batches'),
       ]);
       setDomains(dRes.data.domains || []);
       setTeachers(tRes.data.teachers || []);
+      setBatches(bRes.data.batches || []);
     } catch {
       toast.error('Failed to load master data');
     } finally {
@@ -1985,7 +2019,7 @@ export function AdminDomainsAndMentorsView() {
     e.preventDefault();
     try {
       await api.post('/admin/teachers', tForm);
-      toast.success('Teacher account created with permissions');
+      toast.success('Teacher account created & assigned to internships');
       setTForm({
         name: '',
         email: '',
@@ -1993,6 +2027,7 @@ export function AdminDomainsAndMentorsView() {
         password: '',
         designation: 'Technical Mentor',
         department: 'Engineering & Training',
+        batch_ids: [],
         permissions: {
           can_create_batch: true,
           can_assign_letters: true,
@@ -2014,8 +2049,9 @@ export function AdminDomainsAndMentorsView() {
     try {
       await api.put(`/admin/teachers/${permModal.id}/permissions`, {
         permissions: permEdit,
+        batch_ids: batchEdit,
       });
-      toast.success('Teacher permissions updated!');
+      toast.success('Teacher permissions & internship assignments updated!');
       setPermModal(null);
       loadAll();
     } catch {
@@ -2165,6 +2201,45 @@ export function AdminDomainsAndMentorsView() {
             />
           </div>
 
+          {batches.length > 0 && (
+            <div className="pt-2 border-t border-blue-600/10">
+              <p className="text-[11px] font-bold uppercase text-[#475D7D] mb-2">
+                Assign Internships to This Teacher ({tForm.batch_ids?.length || 0} selected)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {batches.map((b) => {
+                  const checked = (tForm.batch_ids || []).includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer border transition-all ${
+                        checked
+                          ? 'bg-[#0062E6] text-white border-[#0062E6] shadow-xs'
+                          : 'bg-white text-[#07152E] border-blue-600/15 hover:bg-blue-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="sr-only"
+                        checked={checked}
+                        onChange={(e) => {
+                          const next = e.target.checked
+                            ? [...(tForm.batch_ids || []), b.id]
+                            : (tForm.batch_ids || []).filter((id) => id !== b.id);
+                          setTForm({ ...tForm, batch_ids: next });
+                        }}
+                      />
+                      <span>{b.name}</span>
+                      <span className={`text-[10px] ${checked ? 'text-blue-100' : 'text-[#475D7D]'}`}>
+                        ({b.student_count || 0})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-blue-600/10">
             <div className="flex flex-wrap gap-3">
               {PERMISSION_LABELS.map(([key, label]) => (
@@ -2199,8 +2274,24 @@ export function AdminDomainsAndMentorsView() {
                 <div>
                   <p className="font-bold text-sm text-[#07152E]">{t.name}</p>
                   <p className="text-xs text-[#475D7D]">
-                    {t.designation || 'Mentor'} • {t.email} • {t.batch_count} batches
+                    {t.designation || 'Mentor'} • {t.email} • {t.batch_count} internship{t.batch_count === 1 ? '' : 's'}
                   </p>
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {t.assigned_batches?.length ? (
+                      t.assigned_batches.map((b) => (
+                        <span
+                          key={b.id}
+                          className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EFF6FF] text-[#0062E6] border border-blue-600/15"
+                        >
+                          {b.name}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                        No internship assigned yet — click Edit to assign
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <StatusBadge status={t.status} />
               </div>
@@ -2224,10 +2315,11 @@ export function AdminDomainsAndMentorsView() {
                   onClick={() => {
                     setPermModal(t);
                     setPermEdit(t.permissions || {});
+                    setBatchEdit(t.batch_ids || []);
                   }}
                   className="kairo-btn-secondary text-xs py-1.5 px-3"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#0062E6]" /> Edit Permissions
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0062E6]" /> Internships &amp; Permissions
                 </button>
                 <button
                   type="button"
@@ -2261,29 +2353,65 @@ export function AdminDomainsAndMentorsView() {
       <Modal
         open={Boolean(permModal)}
         onClose={() => setPermModal(null)}
-        title={`Configure Permissions: ${permModal?.name || ''}`}
-        maxWidth="max-w-md"
+        title={`Configure Internships & Permissions: ${permModal?.name || ''}`}
+        maxWidth="max-w-lg"
       >
-        <form onSubmit={savePermissions} className="space-y-3">
-          {PERMISSION_LABELS.map(([key, label]) => (
-            <label
-              key={key}
-              className="flex items-center justify-between p-3 rounded-xl bg-[#F4F8FD] border border-blue-600/10 text-sm font-semibold text-[#07152E] cursor-pointer"
-            >
-              <span>{label}</span>
-              <input
-                type="checkbox"
-                checked={Boolean(permEdit[key])}
-                onChange={(e) => setPermEdit({ ...permEdit, [key]: e.target.checked })}
-              />
-            </label>
-          ))}
-          <div className="flex justify-end gap-2 pt-3">
+        <form onSubmit={savePermissions} className="space-y-4">
+          <div>
+            <p className="kairo-label">Assigned Internships ({batchEdit.length} selected)</p>
+            {batches.length === 0 ? (
+              <p className="text-xs text-[#475D7D]">No internships created yet.</p>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
+                {batches.map((b) => {
+                  const checked = batchEdit.includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs cursor-pointer border transition-all ${
+                        checked
+                          ? 'bg-[#EFF6FF] border-[#0062E6] text-[#07152E] font-bold'
+                          : 'bg-white border-transparent text-[#475D7D]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setBatchEdit((prev) =>
+                            e.target.checked ? [...prev, b.id] : prev.filter((id) => id !== b.id)
+                          )
+                        }
+                      />
+                      <span className="truncate">{b.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <div className="space-y-2">
+            <p className="kairo-label">Portal Permissions</p>
+            {PERMISSION_LABELS.map(([key, label]) => (
+              <label
+                key={key}
+                className="flex items-center justify-between p-2.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 text-xs font-semibold text-[#07152E] cursor-pointer"
+              >
+                <span>{label}</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(permEdit[key])}
+                  onChange={(e) => setPermEdit({ ...permEdit, [key]: e.target.checked })}
+                />
+              </label>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setPermModal(null)} className="kairo-btn-secondary">
               Cancel
             </button>
             <button type="submit" className="kairo-btn-primary">
-              Save Permissions
+              Save Assignments &amp; Permissions
             </button>
           </div>
         </form>

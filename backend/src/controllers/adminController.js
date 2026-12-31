@@ -656,6 +656,76 @@ async function attachDomainsToBatches(batches) {
   });
 }
 
+async function syncBatchTeachers(batchId, teacherIds, primaryTeacherId) {
+  const cleanIds = Array.from(
+    new Set(
+      (Array.isArray(teacherIds) ? teacherIds : primaryTeacherId ? [primaryTeacherId] : [])
+        .map((x) => Number(x))
+        .filter((x) => Number.isFinite(x) && x > 0)
+    )
+  );
+  await query('DELETE FROM batch_teachers WHERE batch_id = ?', [batchId]);
+  for (const tId of cleanIds) {
+    await query('INSERT IGNORE INTO batch_teachers (batch_id, teacher_id) VALUES (?, ?)', [batchId, tId]);
+  }
+  const firstId = cleanIds[0] || null;
+  await query('UPDATE batches SET teacher_id = ? WHERE id = ?', [firstId, batchId]);
+}
+
+async function syncTeacherBatches(teacherId, batchIds) {
+  if (!Array.isArray(batchIds)) return;
+  const cleanBatchIds = Array.from(
+    new Set(batchIds.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0))
+  );
+  await query('DELETE FROM batch_teachers WHERE teacher_id = ?', [teacherId]);
+  for (const bId of cleanBatchIds) {
+    await query('INSERT IGNORE INTO batch_teachers (batch_id, teacher_id) VALUES (?, ?)', [bId, teacherId]);
+    await query('UPDATE batches SET teacher_id = COALESCE(teacher_id, ?) WHERE id = ?', [teacherId, bId]);
+  }
+  if (cleanBatchIds.length) {
+    const ph = cleanBatchIds.map(() => '?').join(',');
+    await query(
+      `UPDATE batches SET teacher_id = NULL WHERE teacher_id = ? AND id NOT IN (${ph})`,
+      [teacherId, ...cleanBatchIds]
+    );
+  } else {
+    await query('UPDATE batches SET teacher_id = NULL WHERE teacher_id = ?', [teacherId]);
+  }
+}
+
+async function attachTeachersToBatches(batches) {
+  if (!batches.length) return [];
+  const ids = batches.map((b) => b.id);
+  const placeholders = ids.map(() => '?').join(',');
+  const btRows = await query(
+    `SELECT bt.batch_id, u.id, u.name, u.email
+     FROM batch_teachers bt
+     JOIN users u ON u.id = bt.teacher_id
+     WHERE bt.batch_id IN (${placeholders}) AND u.role = 'teacher' AND u.deleted_at IS NULL
+     ORDER BY u.name ASC`,
+    ids
+  );
+  const map = {};
+  for (const r of btRows) {
+    if (!map[r.batch_id]) map[r.batch_id] = [];
+    map[r.batch_id].push({ id: r.id, name: r.name, email: r.email });
+  }
+  return batches.map((b) => {
+    const list = map[b.id]?.length
+      ? map[b.id]
+      : b.teacher_id && b.teacher_name
+      ? [{ id: b.teacher_id, name: b.teacher_name, email: b.teacher_email || '' }]
+      : [];
+    return {
+      ...b,
+      teachers: list,
+      teacher_ids: list.map((x) => x.id),
+      teacher_names: list.map((x) => x.name).join(', '),
+      teacher_name: list.length ? list.map((x) => x.name).join(', ') : b.teacher_name || null,
+    };
+  });
+}
+
 async function listBatches(req, res) {
   try {
     await syncExpiredBatches(query);
@@ -669,7 +739,8 @@ async function listBatches(req, res) {
       WHERE b.deleted_at IS NULL
       ORDER BY b.created_at DESC
     `);
-    const batches = await attachDomainsToBatches(raw);
+    const withDomains = await attachDomainsToBatches(raw);
+    const batches = await attachTeachersToBatches(withDomains);
     res.json({ batches });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load internships' });
@@ -732,7 +803,14 @@ async function getBatchWorkspace(req, res) {
 
 async function createBatch(req, res) {
   try {
-    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, original_fee, default_fee, description } = req.body;
+    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, teacher_ids, status, registration_open, original_fee, default_fee, description } = req.body;
+    const hasTeacherArray = Array.isArray(teacher_ids);
+    const pickedTeacherIds = hasTeacherArray
+      ? teacher_ids.map(Number).filter(Boolean)
+      : teacher_id
+      ? [Number(teacher_id)]
+      : [];
+    const primaryTeacherId = pickedTeacherIds[0] || (teacher_id ? Number(teacher_id) : null);
     const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
       ? domain_ids.map(Number).filter(Boolean)
       : domain_id
@@ -761,7 +839,7 @@ async function createBatch(req, res) {
         label,
         start_date,
         computedEnd,
-        teacher_id ? Number(teacher_id) : null,
+        primaryTeacherId,
         regOpen,
         parsedOriginal,
         parsedPayable,
@@ -770,6 +848,7 @@ async function createBatch(req, res) {
       ]
     );
     await syncBatchDomains(resIns.insertId, pickedDomainIds, primaryDomainId);
+    await syncBatchTeachers(resIns.insertId, pickedTeacherIds, primaryTeacherId);
 
     await logAudit({
       user: req.user,
@@ -790,7 +869,14 @@ async function createBatch(req, res) {
 async function updateBatch(req, res) {
   try {
     const batchId = Number(req.params.id);
-    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, status, registration_open, original_fee, default_fee, description } = req.body;
+    const { name, domain_id, domain_ids, type, duration_label, duration_months, start_date, end_date, teacher_id, teacher_ids, status, registration_open, original_fee, default_fee, description } = req.body;
+    const hasTeacherArray = Array.isArray(teacher_ids);
+    const pickedTeacherIds = hasTeacherArray
+      ? teacher_ids.map(Number).filter(Boolean)
+      : teacher_id
+      ? [Number(teacher_id)]
+      : [];
+    const primaryTeacherId = pickedTeacherIds[0] || (teacher_id ? Number(teacher_id) : null);
     const pickedDomainIds = Array.isArray(domain_ids) && domain_ids.length
       ? domain_ids.map(Number).filter(Boolean)
       : domain_id
@@ -833,7 +919,7 @@ async function updateBatch(req, res) {
         label,
         start_date || null,
         computedEnd,
-        teacher_id ? Number(teacher_id) : null,
+        primaryTeacherId,
         registration_open !== undefined ? (registration_open ? 1 : 0) : null,
         parsedOrig,
         parsedFee,
@@ -844,6 +930,9 @@ async function updateBatch(req, res) {
     );
     if (pickedDomainIds) {
       await syncBatchDomains(batchId, pickedDomainIds, primaryDomainId);
+    }
+    if (hasTeacherArray || teacher_id !== undefined) {
+      await syncBatchTeachers(batchId, pickedTeacherIds, primaryTeacherId);
     }
 
     // Keep allocated students in sync when batch start/end dates or duration change
@@ -907,26 +996,53 @@ async function moveStudentBatch(req, res) {
 async function listTeachers(req, res) {
   try {
     const teachers = await query(`
-      SELECT u.id, u.name, u.email, u.mobile, u.status, u.designation, u.department, u.permissions, u.created_at,
-             (SELECT COUNT(*) FROM batches b WHERE b.teacher_id = u.id) AS batch_count
+      SELECT u.id, u.name, u.email, u.mobile, u.status, u.designation, u.department, u.permissions, u.created_at
       FROM users u
       WHERE u.role = 'teacher' AND u.deleted_at IS NULL
       ORDER BY u.name ASC
     `);
+    const ids = teachers.map((t) => t.id);
+    const batchMap = {};
+    if (ids.length) {
+      const ph = ids.map(() => '?').join(',');
+      const assignedRows = await query(
+        `SELECT DISTINCT u_id AS teacher_id, b.id, b.name, b.type
+         FROM (
+           SELECT teacher_id AS u_id, id AS batch_id FROM batches WHERE deleted_at IS NULL AND teacher_id IN (${ph})
+           UNION
+           SELECT bt.teacher_id AS u_id, bt.batch_id FROM batch_teachers bt JOIN batches b2 ON b2.id = bt.batch_id WHERE b2.deleted_at IS NULL AND bt.teacher_id IN (${ph})
+         ) m
+         JOIN batches b ON b.id = m.batch_id
+         ORDER BY b.name ASC`,
+        [...ids, ...ids]
+      );
+      for (const r of assignedRows) {
+        if (!batchMap[r.teacher_id]) batchMap[r.teacher_id] = [];
+        batchMap[r.teacher_id].push({ id: r.id, name: r.name, type: r.type });
+      }
+    }
     res.json({
-      teachers: teachers.map((t) => ({
-        ...t,
-        permissions: parseTeacherPermissions(t.permissions),
-      })),
+      teachers: teachers.map((t) => {
+        const bList = batchMap[t.id] || [];
+        return {
+          ...t,
+          permissions: parseTeacherPermissions(t.permissions),
+          assigned_batches: bList,
+          batch_ids: bList.map((b) => b.id),
+          batch_names: bList.map((b) => b.name).join(', '),
+          batch_count: bList.length,
+        };
+      }),
     });
   } catch (err) {
+    console.error('listTeachers error:', err);
     res.status(500).json({ error: 'Failed to load teachers' });
   }
 }
 
 async function createTeacher(req, res) {
   try {
-    const { name, email, mobile, password, designation, department, permissions } = req.body;
+    const { name, email, mobile, password, designation, department, permissions, batch_ids } = req.body;
     if (!name || !email || !mobile || !password || password.length < 8) {
       return res.status(400).json({ error: 'Name, email, 10-digit mobile, and password (min 8 chars) are required' });
     }
@@ -949,15 +1065,18 @@ async function createTeacher(req, res) {
         JSON.stringify(perms),
       ]
     );
+    if (Array.isArray(batch_ids) && batch_ids.length) {
+      await syncTeacherBatches(resIns.insertId, batch_ids);
+    }
     await logAudit({
       user: req.user,
       action: 'CREATE_TEACHER',
       entityType: 'user',
       entityId: resIns.insertId,
-      details: { email: email.trim().toLowerCase(), permissions: perms },
+      details: { email: email.trim().toLowerCase(), permissions: perms, batch_ids: batch_ids || [] },
       req,
     });
-    res.status(201).json({ id: resIns.insertId, message: 'Teacher/Mentor account created with configured permissions' });
+    res.status(201).json({ id: resIns.insertId, message: 'Teacher/Mentor account created & assigned to selected internships!' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ error: 'Email or mobile already registered' });
@@ -969,7 +1088,7 @@ async function createTeacher(req, res) {
 async function updateTeacherPermissions(req, res) {
   try {
     const id = Number(req.params.id);
-    const { permissions, designation, department, status } = req.body;
+    const { permissions, designation, department, status, batch_ids } = req.body;
     const rows = await query("SELECT permissions FROM users WHERE id = ? AND role = 'teacher'", [id]);
     if (!rows.length) return res.status(404).json({ error: 'Teacher not found' });
 
@@ -987,12 +1106,16 @@ async function updateTeacherPermissions(req, res) {
       [merged, designation ?? null, department ?? null, status || null, id]
     );
 
+    if (Array.isArray(batch_ids)) {
+      await syncTeacherBatches(id, batch_ids);
+    }
+
     await logAudit({
       user: req.user,
       action: 'UPDATE_TEACHER_PERMISSIONS',
       entityType: 'user',
       entityId: id,
-      details: { permissions, status },
+      details: { permissions, status, batch_ids },
       req,
     });
     res.json({ message: 'Teacher permissions updated' });

@@ -33,8 +33,9 @@ async function assertTeacherCanAssign(user, studentIds = null) {
       `SELECT sp.user_id
        FROM student_profiles sp
        JOIN batches b ON b.id = sp.batch_id
-       WHERE b.teacher_id = ? AND sp.user_id IN (${placeholders})`,
-      [user.id, ...studentIds]
+       WHERE (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
+         AND sp.user_id IN (${placeholders})`,
+      [user.id, user.id, ...studentIds]
     );
     const allowedSet = new Set(allowed.map((r) => r.user_id));
     return studentIds.filter((id) => allowedSet.has(id));
@@ -69,8 +70,8 @@ async function listLettersRegister(req, res) {
     const params = [];
 
     if (req.user.role === 'teacher') {
-      sql += ' AND b.teacher_id = ?';
-      params.push(req.user.id);
+      sql += ' AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+      params.push(req.user.id, req.user.id);
     }
     if (type) {
       sql += ' AND l.type = ?';
@@ -228,8 +229,10 @@ async function toggleLetterAssignment(req, res) {
         `SELECT l.id FROM letters l
          JOIN student_profiles sp ON sp.user_id = l.student_id
          JOIN batches b ON b.id = sp.batch_id
-         WHERE l.id = ? AND b.teacher_id = ? AND l.deleted_at IS NULL`,
-        [letterId, req.user.id]
+         WHERE l.id = ?
+           AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
+           AND l.deleted_at IS NULL`,
+        [letterId, req.user.id, req.user.id]
       );
       if (!owned.length) {
         return res.status(403).json({ error: 'You can only manage letters for your own batch students' });

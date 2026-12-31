@@ -13,17 +13,29 @@ async function getTeacherPerms(userId) {
   return parseTeacherPermissions(rows[0]?.permissions);
 }
 
+async function teacherOwnsBatch(teacherId, batchId) {
+  const rows = await query(
+    `SELECT b.id
+     FROM batches b
+     WHERE b.id = ?
+       AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))`,
+    [Number(batchId), Number(teacherId), Number(teacherId)]
+  );
+  return rows.length > 0;
+}
+
 async function getTeacherDashboard(req, res) {
   try {
     const teacherId = req.user.id;
     const batches = await query(
       `SELECT b.*, d.name AS domain_name,
-              (SELECT COUNT(*) FROM student_profiles sp WHERE sp.batch_id = b.id) AS student_count
+              (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.batch_id = b.id AND su.deleted_at IS NULL) AS student_count
        FROM batches b
        LEFT JOIN domains d ON d.id = b.domain_id
-       WHERE b.teacher_id = ? AND b.deleted_at IS NULL
+       WHERE (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
+         AND b.deleted_at IS NULL
        ORDER BY b.created_at DESC`,
-      [teacherId]
+      [teacherId, teacherId]
     );
 
     const batchIds = batches.map((b) => b.id);
@@ -40,8 +52,8 @@ async function getTeacherDashboard(req, res) {
           `SELECT COUNT(*) AS cnt
            FROM task_submissions ts
            JOIN tasks t ON t.id = ts.task_id
-           WHERE t.created_by = ? AND ts.status = 'Submitted'`,
-          [teacherId]
+           WHERE (t.created_by = ? OR t.batch_id IN (${placeholders})) AND ts.status = 'Submitted'`,
+          [teacherId, ...batchIds]
         ),
       ];
       pendingReviews = revCnt;
@@ -73,9 +85,9 @@ async function getTeacherDashboard(req, res) {
        JOIN tasks t ON t.id = ts.task_id
        JOIN users u ON u.id = ts.student_id
        LEFT JOIN batches b ON b.id = t.batch_id
-       WHERE t.created_by = ?
+       WHERE (t.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
        ORDER BY ts.submitted_at DESC LIMIT 8`,
-      [teacherId]
+      [teacherId, teacherId, teacherId]
     );
 
     const announcements = await query(
@@ -118,9 +130,10 @@ async function getTeacherBatchesAndStudents(req, res) {
               (SELECT id FROM attendance_sessions s WHERE s.batch_id = b.id AND s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to ORDER BY s.created_at DESC LIMIT 1) AS live_session_id
        FROM batches b
        LEFT JOIN domains d ON d.id = b.domain_id
-       WHERE b.teacher_id = ? AND b.deleted_at IS NULL
+       WHERE (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
+         AND b.deleted_at IS NULL
        ORDER BY b.created_at DESC`,
-      [teacherId]
+      [teacherId, teacherId]
     );
     const bIds = batchesRaw.map((b) => b.id);
     const bdMap = {};
@@ -156,9 +169,10 @@ async function getTeacherBatchesAndStudents(req, res) {
       JOIN student_profiles sp ON sp.user_id = u.id
       JOIN batches b ON b.id = sp.batch_id
       LEFT JOIN domains d ON d.id = sp.domain_id
-      WHERE b.teacher_id = ? AND b.deleted_at IS NULL AND u.deleted_at IS NULL
+      WHERE (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
+        AND b.deleted_at IS NULL AND u.deleted_at IS NULL
     `;
-    const params = [teacherId];
+    const params = [teacherId, teacherId];
 
     if (batch_id) {
       sql += ' AND sp.batch_id = ?';
@@ -229,6 +243,7 @@ async function createTeacherBatch(req, res) {
     for (const dId of Array.from(new Set(pickedDomainIds))) {
       await query('INSERT IGNORE INTO batch_domains (batch_id, domain_id) VALUES (?, ?)', [resIns.insertId, dId]);
     }
+    await query('INSERT IGNORE INTO batch_teachers (batch_id, teacher_id) VALUES (?, ?)', [resIns.insertId, req.user.id]);
     await logAudit({
       user: req.user,
       action: 'TEACHER_CREATED_BATCH',
@@ -254,8 +269,8 @@ async function getTeacherBatchWorkspace(req, res) {
        FROM batches b
        LEFT JOIN domains d ON d.id = b.domain_id
        LEFT JOIN users u ON u.id = b.teacher_id
-       WHERE b.id = ? AND b.teacher_id = ?`,
-      [batchId, req.user.id]
+       WHERE b.id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))`,
+      [batchId, req.user.id, req.user.id]
     );
     if (!bRows.length) return res.status(404).json({ error: 'Batch not found or not assigned to you' });
 
@@ -324,7 +339,7 @@ async function updateTeacherBatch(req, res) {
            status = COALESCE(?, status),
            registration_open = COALESCE(?, registration_open),
            default_fee = COALESCE(?, default_fee)
-       WHERE id = ? AND teacher_id = ?`,
+       WHERE id = ? AND (teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = batches.id AND bt.teacher_id = ?))`,
       [
         name?.trim() || null,
         pickedDomainIds ? pickedDomainIds[0] : null,
@@ -334,6 +349,7 @@ async function updateTeacherBatch(req, res) {
         registration_open !== undefined ? (registration_open ? 1 : 0) : null,
         parsedFee,
         batchId,
+        req.user.id,
         req.user.id,
       ]
     );
@@ -373,8 +389,8 @@ async function getTeacherStudentDetail(req, res) {
        LEFT JOIN domains d ON d.id = sp.domain_id
        LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
        LEFT JOIN users t ON t.id = b.teacher_id
-       WHERE u.id = ? AND b.teacher_id = ?`,
-      [studentId, req.user.id]
+       WHERE u.id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))`,
+      [studentId, req.user.id, req.user.id]
     );
     if (!rows.length) return res.status(404).json({ error: 'Student not found in your batches' });
     const student = rows[0];
@@ -399,8 +415,12 @@ async function getTeacherStudentDetail(req, res) {
     const letters = await query('SELECT * FROM letters WHERE student_id = ? AND deleted_at IS NULL ORDER BY generated_at DESC', [studentId]);
     const activeDomains = await query('SELECT id, name FROM domains WHERE active = 1 AND deleted_at IS NULL ORDER BY name ASC');
     const batches = await query(
-      'SELECT id, name, type, duration_label, duration_months, start_date, end_date, domain_id FROM batches WHERE teacher_id = ? AND deleted_at IS NULL ORDER BY start_date DESC, name ASC',
-      [req.user.id]
+      `SELECT id, name, type, duration_label, duration_months, start_date, end_date, domain_id
+       FROM batches
+       WHERE (teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = batches.id AND bt.teacher_id = ?))
+         AND deleted_at IS NULL
+       ORDER BY start_date DESC, name ASC`,
+      [req.user.id, req.user.id]
     );
 
     res.json({ student, attendanceRows, submissions, demos, letters, activeDomains, batches });
@@ -416,8 +436,8 @@ async function updateTeacherStudent(req, res) {
       `SELECT u.id FROM users u
        JOIN student_profiles sp ON sp.user_id = u.id
        JOIN batches b ON b.id = sp.batch_id
-       WHERE u.id = ? AND b.teacher_id = ? AND u.deleted_at IS NULL`,
-      [studentId, req.user.id]
+       WHERE u.id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?)) AND u.deleted_at IS NULL`,
+      [studentId, req.user.id, req.user.id]
     );
     if (!owned.length) {
       return res.status(403).json({ error: 'You can only edit students enrolled in your assigned internships' });
@@ -489,10 +509,11 @@ async function updateTeacherStudent(req, res) {
     const hasBatchField = batch_id !== undefined && batch_id !== '' && batch_id !== null;
     let batchRow = null;
     if (hasBatchField) {
-      const bRows = await query('SELECT * FROM batches WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL', [
-        Number(batch_id),
-        req.user.id,
-      ]);
+      const bRows = await query(
+        `SELECT b.* FROM batches b
+         WHERE b.id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?)) AND b.deleted_at IS NULL`,
+        [Number(batch_id), req.user.id, req.user.id]
+      );
       if (!bRows.length) {
         return res.status(403).json({ error: 'Target internship does not belong to you' });
       }
@@ -593,10 +614,11 @@ async function createTask(req, res) {
     }
 
     if (batch_id) {
-      const own = await query('SELECT id, domain_id FROM batches WHERE id = ? AND teacher_id = ?', [
-        Number(batch_id),
-        req.user.id,
-      ]);
+      const own = await query(
+        `SELECT b.id, b.domain_id FROM batches b
+         WHERE b.id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))`,
+        [Number(batch_id), req.user.id, req.user.id]
+      );
       if (!own.length && req.user.role === 'teacher') {
         return res.status(403).json({ error: 'You can only assign tasks to your own batches' });
       }
@@ -771,9 +793,9 @@ async function getAttendanceSessions(req, res) {
        FROM attendance_sessions s
        JOIN batches b ON b.id = s.batch_id
        LEFT JOIN domains d ON d.id = b.domain_id
-       WHERE b.teacher_id = ?
+       WHERE (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
        ORDER BY s.session_date DESC, s.open_from DESC`,
-      [req.user.id]
+      [req.user.id, req.user.id]
     );
     res.json({ sessions });
   } catch (err) {
@@ -787,10 +809,11 @@ async function createAttendanceSession(req, res) {
     if (!batch_id || !session_date || !open_from || !open_to) {
       return res.status(400).json({ error: 'Batch, date, open_from, and open_to are required' });
     }
-    const batchRows = await query('SELECT id, name FROM batches WHERE id = ? AND teacher_id = ?', [
-      Number(batch_id),
-      req.user.id,
-    ]);
+    const batchRows = await query(
+      `SELECT b.id, b.name FROM batches b
+       WHERE b.id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))`,
+      [Number(batch_id), req.user.id, req.user.id]
+    );
     if (!batchRows.length) {
       return res.status(403).json({ error: 'Batch not assigned to you' });
     }
@@ -844,7 +867,7 @@ async function getSessionRoster(req, res) {
     );
     if (!sessions.length) return res.status(404).json({ error: 'Session not found' });
     const sess = sessions[0];
-    if (sess.teacher_id !== req.user.id && req.user.role === 'teacher') {
+    if (req.user.role === 'teacher' && !(await teacherOwnsBatch(req.user.id, sess.batch_id))) {
       return res.status(403).json({ error: 'Not authorized' });
     }
 
@@ -874,14 +897,14 @@ async function overrideAttendance(req, res) {
     }
 
     const sessions = await query(
-      `SELECT s.id, b.teacher_id
+      `SELECT s.id, s.batch_id, b.teacher_id
        FROM attendance_sessions s
        JOIN batches b ON b.id = s.batch_id
        WHERE s.id = ?`,
       [sessionId]
     );
     if (!sessions.length) return res.status(404).json({ error: 'Session not found' });
-    if (sessions[0].teacher_id !== req.user.id && req.user.role === 'teacher') {
+    if (req.user.role === 'teacher' && !(await teacherOwnsBatch(req.user.id, sessions[0].batch_id))) {
       return res.status(403).json({ error: 'Not authorized' });
     }
 
@@ -1020,10 +1043,11 @@ async function softDeleteTeacherBatch(req, res) {
       return res.status(403).json({ error: 'You do not have permission to delete internships' });
     }
     const batchId = Number(req.params.id);
-    const rows = await query('SELECT id, name FROM batches WHERE id = ? AND teacher_id = ? AND deleted_at IS NULL', [
-      batchId,
-      req.user.id,
-    ]);
+    const rows = await query(
+      `SELECT id, name FROM batches b
+       WHERE b.id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?)) AND b.deleted_at IS NULL`,
+      [batchId, req.user.id, req.user.id]
+    );
     if (!rows.length) return res.status(404).json({ error: 'Internship not found' });
     await query('UPDATE batches SET deleted_at = NOW() WHERE id = ?', [batchId]);
     await logAudit({

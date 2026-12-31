@@ -95,8 +95,8 @@ async function listTeams(req, res) {
       sql += ' AND EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = t.id AND tm.student_id = ?)';
       params.push(req.user.id);
     } else if (req.user.role === 'teacher') {
-      sql += ' AND (t.created_by = ? OR b.teacher_id = ?)';
-      params.push(req.user.id, req.user.id);
+      sql += ' AND (t.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+      params.push(req.user.id, req.user.id, req.user.id);
     }
     if (batch_id) {
       sql += ' AND t.batch_id = ?';
@@ -180,8 +180,11 @@ async function updateTeam(req, res) {
     if (!existing.length) return res.status(404).json({ error: 'Team not found' });
 
     if (req.user.role === 'teacher' && existing[0].created_by !== req.user.id) {
-      const [b] = await conn.query('SELECT teacher_id FROM batches WHERE id = ?', [existing[0].batch_id || -1]);
-      if (b[0]?.teacher_id !== req.user.id) {
+      const [b] = await conn.query(
+        'SELECT id FROM batches b WHERE id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))',
+        [existing[0].batch_id || -1, req.user.id, req.user.id]
+      );
+      if (!b.length) {
         return res.status(403).json({ error: 'Not authorized to edit this team' });
       }
     }
@@ -264,8 +267,8 @@ async function listProjects(req, res) {
       )`;
       params.push(req.user.id, req.user.id);
     } else if (req.user.role === 'teacher') {
-      sql += ' AND (p.created_by = ? OR b.teacher_id = ?)';
-      params.push(req.user.id, req.user.id);
+      sql += ' AND (p.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+      params.push(req.user.id, req.user.id, req.user.id);
     }
     if (batch_id) {
       sql += ' AND p.batch_id = ?';
@@ -364,8 +367,11 @@ async function updateProject(req, res) {
     const [existing] = await conn.query('SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL', [projectId]);
     if (!existing.length) return res.status(404).json({ error: 'Project not found' });
     if (req.user.role === 'teacher' && existing[0].created_by !== req.user.id) {
-      const [b] = await conn.query('SELECT teacher_id FROM batches WHERE id = ?', [existing[0].batch_id || -1]);
-      if (b[0]?.teacher_id !== req.user.id) {
+      const [b] = await conn.query(
+        'SELECT id FROM batches b WHERE id = ? AND (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))',
+        [existing[0].batch_id || -1, req.user.id, req.user.id]
+      );
+      if (!b.length) {
         return res.status(403).json({ error: 'Not authorized to edit this project' });
       }
     }

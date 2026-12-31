@@ -639,8 +639,8 @@ async function globalSearch(req, res) {
       let teacherBatchIds = null;
       if (role === 'teacher') {
         const tb = await query(
-          'SELECT id FROM batches WHERE teacher_id = ? AND deleted_at IS NULL',
-          [req.user.id]
+          'SELECT id FROM batches b WHERE (b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?)) AND b.deleted_at IS NULL',
+          [req.user.id, req.user.id]
         );
         teacherBatchIds = tb.map((b) => b.id);
       }
@@ -688,8 +688,8 @@ async function globalSearch(req, res) {
       `;
       const batchParams = [like, like];
       if (role === 'teacher') {
-        batchSql += ' AND teacher_id = ?';
-        batchParams.push(req.user.id);
+        batchSql += ' AND (teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = batches.id AND bt.teacher_id = ?))';
+        batchParams.push(req.user.id, req.user.id);
       }
       batchSql += ' ORDER BY created_at DESC LIMIT 5';
       const batches = await query(batchSql, batchParams);
@@ -713,8 +713,8 @@ async function globalSearch(req, res) {
       `;
       const projParams = [like, like];
       if (role === 'teacher') {
-        projSql += ' AND (p.created_by = ? OR b.teacher_id = ?)';
-        projParams.push(req.user.id, req.user.id);
+        projSql += ' AND (p.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+        projParams.push(req.user.id, req.user.id, req.user.id);
       }
       projSql += ' ORDER BY p.created_at DESC LIMIT 5';
       const projects = await query(projSql, projParams);
@@ -738,8 +738,8 @@ async function globalSearch(req, res) {
       `;
       const taskParams = [like];
       if (role === 'teacher') {
-        taskSql += ' AND (t.created_by = ? OR b.teacher_id = ?)';
-        taskParams.push(req.user.id, req.user.id);
+        taskSql += ' AND (t.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))';
+        taskParams.push(req.user.id, req.user.id, req.user.id);
       }
       taskSql += ' ORDER BY t.created_at DESC LIMIT 5';
       const tasks = await query(taskSql, taskParams);
