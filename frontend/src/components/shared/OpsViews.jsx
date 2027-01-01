@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   Building2,
+  Calendar,
   CalendarCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   ClipboardList,
   Download,
@@ -810,6 +813,14 @@ export function LiveAttendanceView() {
   const [batches, setBatches] = useState([]);
   const [selectedBatchId, setSelectedBatchId] = useState('');
   const [selectedSessionId, setSelectedSessionId] = useState('');
+  const [selectedDateFilter, setSelectedDateFilter] = useState('');
+  const [viewScope, setViewScope] = useState('day'); // 'day' | 'slot'
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [calMonth, setCalMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [calPickedDate, setCalPickedDate] = useState('');
   const [liveState, setLiveState] = useState(null);
   const [loading, setLoading] = useState(true);
   const [rosterModal, setRosterModal] = useState(null);
@@ -826,12 +837,17 @@ export function LiveAttendanceView() {
     slot_label: 'Slot 1',
   });
 
-  const loadBatchLive = async (bId, sessId = selectedSessionId) => {
+  const loadBatchLive = async (
+    bId,
+    { sessId = selectedSessionId, dateStr = selectedDateFilter, scope = viewScope } = {}
+  ) => {
     if (!bId) return;
     try {
-      const res = await api.get(`/ops/attendance/batch-live/${bId}`, {
-        params: sessId ? { session_id: sessId } : undefined,
-      });
+      const params = {};
+      if (sessId) params.session_id = sessId;
+      if (dateStr) params.date = dateStr;
+      if (scope) params.scope = scope;
+      const res = await api.get(`/ops/attendance/batch-live/${bId}`, { params });
       setLiveState(res.data);
       setLastSyncAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     } catch {
@@ -839,7 +855,7 @@ export function LiveAttendanceView() {
     }
   };
 
-  const loadAll = async (targetBatchId, targetSessId = selectedSessionId) => {
+  const loadAll = async (targetBatchId, opts = {}) => {
     try {
       const [sRes, cRes] = await Promise.all([
         api.get('/ops/attendance/sessions'),
@@ -851,7 +867,7 @@ export function LiveAttendanceView() {
       const chosenId = targetBatchId || selectedBatchId || (bList[0] ? String(bList[0].id) : '');
       if (chosenId) {
         if (!selectedBatchId) setSelectedBatchId(chosenId);
-        await loadBatchLive(chosenId, targetSessId);
+        await loadBatchLive(chosenId, opts);
       }
     } catch {
       toast.error('Failed to load attendance data');
@@ -866,12 +882,13 @@ export function LiveAttendanceView() {
 
   useEffect(() => {
     if (!selectedBatchId) return undefined;
-    loadBatchLive(selectedBatchId, selectedSessionId);
+    const opts = { sessId: selectedSessionId, dateStr: selectedDateFilter, scope: viewScope };
+    loadBatchLive(selectedBatchId, opts);
     const timer = setInterval(() => {
-      loadBatchLive(selectedBatchId, selectedSessionId);
+      loadBatchLive(selectedBatchId, opts);
     }, 4000);
     return () => clearInterval(timer);
-  }, [selectedBatchId, selectedSessionId]);
+  }, [selectedBatchId, selectedSessionId, selectedDateFilter, viewScope]);
 
   const handleStartLive = async (e) => {
     e.preventDefault();
@@ -889,7 +906,9 @@ export function LiveAttendanceView() {
       toast.success(res.data.message);
       setForm((p) => ({ ...p, topic: '' }));
       setSelectedSessionId('');
-      loadAll(selectedBatchId, '');
+      setSelectedDateFilter('');
+      setViewScope('day');
+      loadAll(selectedBatchId, { sessId: '', dateStr: '', scope: 'day' });
     } catch (err) {
       toast.error(err.response?.data?.error || 'Could not start attendance');
     }
@@ -918,8 +937,8 @@ export function LiveAttendanceView() {
         reason,
       });
       toast.success(status === 'Present' ? `Marked Present (${mode})` : `Updated to ${status}`);
-      loadBatchLive(selectedBatchId, selectedSessionId);
-      loadAll(selectedBatchId, selectedSessionId);
+      loadBatchLive(selectedBatchId);
+      loadAll(selectedBatchId);
     } catch {
       toast.error('Failed to update attendance');
     }
@@ -970,7 +989,7 @@ export function LiveAttendanceView() {
   const slot2Count = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attended_slot === 'Slot 2').length;
   const offlineCount = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode !== 'Online').length;
   const onlineCount = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode === 'Online').length;
-  const pendingCount = liveStudents.filter((st) => st.attendance_status !== 'Present' && st.attendance_status !== 'Leave').length;
+  const pendingCount = liveStudents.filter((st) => st.attendance_status !== 'Present' && st.attendance_status !== 'OtherSlot').length;
   const reasonCount = liveStudents.filter((st) => Boolean(st.absence_reason && st.absence_reason.trim())).length;
   const rosterSearchTrim = rosterSearch.trim().toLowerCase();
   const rosterSearchDigits = rosterSearchTrim.replace(/\D/g, '');
@@ -979,7 +998,7 @@ export function LiveAttendanceView() {
     if (rosterFilter === 'Slot2' && !(st.attendance_status === 'Present' && st.attended_slot === 'Slot 2')) return false;
     if (rosterFilter === 'Online' && !(st.attendance_status === 'Present' && st.attendance_mode === 'Online')) return false;
     if (rosterFilter === 'Offline' && !(st.attendance_status === 'Present' && st.attendance_mode !== 'Online')) return false;
-    if (rosterFilter === 'Pending' && st.attendance_status === 'Present') return false;
+    if (rosterFilter === 'Pending' && (st.attendance_status === 'Present' || st.attendance_status === 'OtherSlot')) return false;
     if (rosterFilter === 'WithReason' && !Boolean(st.absence_reason && st.absence_reason.trim())) return false;
     if (rosterSearchTrim) {
       const hay = [st.name, st.mobile, st.email, st.college].filter(Boolean).join(' ').toLowerCase();
@@ -1002,18 +1021,46 @@ export function LiveAttendanceView() {
   if (loading) return <LoadingSpinner />;
 
   const activeSession = liveState?.activeSession;
-  const trackSession = liveState?.trackSession || activeSession || liveState?.latestSession;
+  const trackSession = liveState?.trackSession;
   const recentSessions = liveState?.recentSessions || [];
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const yesterdayDt = new Date();
-  yesterdayDt.setDate(yesterdayDt.getDate() - 1);
-  const yesterdayStr = yesterdayDt.toISOString().slice(0, 10);
+  const daySessions = liveState?.daySessions || [];
+  const todayStr = liveState?.todayStr || new Date().toISOString().slice(0, 10);
+  const yesterdayStr = liveState?.yesterdayStr || (() => {
+    const dt = new Date();
+    dt.setDate(dt.getDate() - 1);
+    return dt.toISOString().slice(0, 10);
+  })();
+  const activeTrackDate = liveState?.trackDate || selectedDateFilter || todayStr;
+  const activeViewScope = liveState?.viewScope || viewScope;
   const formatSessionChipDate = (s) => {
     const d = s.session_date_str || String(s.session_date).slice(0, 10);
     if (d === todayStr) return `Today (${d.slice(5)})`;
     if (d === yesterdayStr) return `Yesterday (${d.slice(5)})`;
     return d;
   };
+  const visibleChips = selectedDateFilter
+    ? recentSessions.filter((rs) => (rs.session_date_str || String(rs.session_date).slice(0, 10)) === selectedDateFilter)
+    : recentSessions.slice(0, 10);
+
+  // Topics Calendar helpers
+  const sessionsByCalDate = {};
+  for (const rs of recentSessions) {
+    const dk = rs.session_date_str || String(rs.session_date).slice(0, 10);
+    if (!sessionsByCalDate[dk]) sessionsByCalDate[dk] = [];
+    sessionsByCalDate[dk].push(rs);
+  }
+  const calYear = calMonth.getFullYear();
+  const calMonIdx = calMonth.getMonth();
+  const daysInCalMonth = new Date(calYear, calMonIdx + 1, 0).getDate();
+  const startCalDay = new Date(calYear, calMonIdx, 1).getDay();
+  const calCells = [];
+  for (let i = 0; i < startCalDay; i++) calCells.push(null);
+  for (let d = 1; d <= daysInCalMonth; d++) {
+    const dateStr = `${calYear}-${String(calMonIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    calCells.push({ day: d, dateStr, list: sessionsByCalDate[dateStr] || [] });
+  }
+  const inspectedCalDate = calPickedDate || activeTrackDate;
+  const inspectedCalTopics = sessionsByCalDate[inspectedCalDate] || [];
 
   return (
     <div className="space-y-6">
@@ -1042,7 +1089,10 @@ export function LiveAttendanceView() {
               onChange={(e) => {
                 setSelectedBatchId(e.target.value);
                 setSelectedSessionId('');
+                setSelectedDateFilter('');
+                setViewScope('day');
                 setRosterFilter('All');
+                setRosterSearch('');
               }}
             >
               {batches.map((b) => (
@@ -1066,7 +1116,10 @@ export function LiveAttendanceView() {
                   onClick={() => {
                     setSelectedBatchId(String(b.id));
                     setSelectedSessionId('');
+                    setSelectedDateFilter('');
+                    setViewScope('day');
                     setRosterFilter('All');
+                    setRosterSearch('');
                   }}
                   className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all border ${
                     selected
@@ -1245,7 +1298,7 @@ export function LiveAttendanceView() {
               { key: 'Slot2', label: `Slot 2 (${slot2Count})` },
               { key: 'Offline', label: `Offline (${offlineCount})` },
               { key: 'Online', label: `Online (${onlineCount})` },
-              { key: 'Pending', label: `Pending / Absent (${liveStudents.length - presentCount})` },
+              { key: 'Pending', label: `Pending / Absent (${pendingCount})` },
               { key: 'WithReason', label: `With Reason (${reasonCount})` },
             ].map((tab) => (
               <button
@@ -1267,59 +1320,303 @@ export function LiveAttendanceView() {
           </div>
         </div>
 
-        {/* Date / Session History Switcher (Today, Yesterday, Last Week with Slot labels) */}
-        {recentSessions.length > 0 && (
-          <div className="mb-4 p-3 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 flex flex-wrap items-center justify-between gap-2.5">
+        {/* Date Quick Filters (Today / Yesterday / Custom Date / Topics Calendar) + Slot Filter Chips */}
+        <div className="mb-4 p-3.5 rounded-2xl bg-[#F4F8FD] border border-blue-600/10 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-bold uppercase text-[#475D7D] mr-1">
-                View Date / Slot:
-              </span>
-              {recentSessions.slice(0, 8).map((rs) => {
-                const active = trackSession && rs.id === trackSession.id;
+              <span className="text-[11px] font-bold uppercase text-[#475D7D] mr-1">Date Filter:</span>
+              {[
+                { label: 'Latest', val: '' },
+                { label: `Today (${todayStr.slice(5)})`, val: todayStr },
+                { label: `Yesterday (${yesterdayStr.slice(5)})`, val: yesterdayStr },
+              ].map((df) => {
+                const isActive = selectedDateFilter === df.val;
                 return (
                   <button
-                    key={rs.id}
+                    key={df.label}
                     type="button"
                     onClick={() => {
-                      setSelectedSessionId(String(rs.id));
+                      setSelectedDateFilter(df.val);
+                      setSelectedSessionId('');
+                      setViewScope('day');
+                      setRosterFilter('All');
                       liveRosterPag.setPage(1);
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all inline-flex items-center gap-1.5 ${
-                      active
-                        ? 'bg-[#07152E] text-white border-[#07152E] shadow-xs'
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                      isActive
+                        ? 'bg-[#0062E6] text-white border-[#0062E6] shadow-xs'
                         : 'bg-white text-[#07152E] border-blue-600/15 hover:bg-blue-50'
                     }`}
-                    title={`${rs.slot_label || 'Slot 1'} — ${rs.topic || 'Session'} (${rs.present_count} Present, ${rs.reason_count || 0} Reasons)`}
                   >
-                    {Boolean(rs.is_currently_live) && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    )}
-                    <span>{formatSessionChipDate(rs)} • {rs.slot_label || 'Slot 1'}</span>
-                    <span className={`text-[10px] ${active ? 'text-cyan-300' : 'text-[#475D7D]'}`}>
-                      ({rs.present_count})
-                    </span>
+                    {df.label}
                   </button>
                 );
               })}
-            </div>
-            {recentSessions.length > 1 && (
-              <select
-                className="kairo-input w-full sm:w-64 text-xs py-1.5 bg-white"
-                value={trackSession?.id || ''}
+              <input
+                type="date"
+                className="kairo-input py-1 px-2.5 text-xs bg-white w-auto"
+                title="Jump to specific date"
+                value={selectedDateFilter}
                 onChange={(e) => {
-                  setSelectedSessionId(e.target.value);
+                  const val = e.target.value;
+                  setSelectedDateFilter(val);
+                  setSelectedSessionId('');
+                  setViewScope('day');
+                  setRosterFilter('All');
                   liveRosterPag.setPage(1);
                 }}
-              >
-                {recentSessions.map((rs) => (
-                  <option key={rs.id} value={rs.id}>
-                    {formatSessionChipDate(rs)} [{rs.slot_label || 'Slot 1'}] — {rs.topic?.slice(0, 22) || 'Session'} ({rs.present_count} P)
-                  </option>
-                ))}
-              </select>
-            )}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowCalendar((p) => !p)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-all ${
+                showCalendar
+                  ? 'bg-[#07152E] text-white border-[#07152E]'
+                  : 'bg-white text-[#0062E6] border-blue-600/20 hover:bg-blue-50'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              {showCalendar ? 'Hide Topics Calendar' : 'Topics Calendar'}
+            </button>
           </div>
-        )}
+
+          {/* Topics Calendar View */}
+          {showCalendar && (
+            <div className="p-4 rounded-2xl bg-white border border-blue-600/15 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-display font-bold text-sm text-[#07152E]">
+                    {calMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })} — Teaching Topics Calendar
+                  </h4>
+                  <p className="text-[11px] text-[#475D7D]">
+                    Click any highlighted date to see all taught topics and load that date&apos;s attendance
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCalMonth(new Date(calYear, calMonIdx - 1, 1))}
+                    className="p-1.5 rounded-lg border border-blue-600/15 hover:bg-[#F4F8FD]"
+                    title="Previous Month"
+                  >
+                    <ChevronLeft className="w-4 h-4 text-[#07152E]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const n = new Date();
+                      setCalMonth(new Date(n.getFullYear(), n.getMonth(), 1));
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#F4F8FD] text-[#0062E6] hover:bg-blue-100"
+                  >
+                    This Month
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalMonth(new Date(calYear, calMonIdx + 1, 1))}
+                    className="p-1.5 rounded-lg border border-blue-600/15 hover:bg-[#F4F8FD]"
+                    title="Next Month"
+                  >
+                    <ChevronRight className="w-4 h-4 text-[#07152E]" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-extrabold uppercase text-[#475D7D]">
+                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                  <div key={d} className="py-1">{d}</div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {calCells.map((cell, idx) =>
+                  !cell ? (
+                    <div key={`empty-${idx}`} className="min-h-[64px] rounded-xl bg-slate-50/60" />
+                  ) : (
+                    <button
+                      key={cell.dateStr}
+                      type="button"
+                      onClick={() => {
+                        setCalPickedDate(cell.dateStr);
+                        setSelectedDateFilter(cell.dateStr);
+                        setSelectedSessionId('');
+                        setViewScope('day');
+                        setRosterFilter('All');
+                        liveRosterPag.setPage(1);
+                      }}
+                      className={`min-h-[64px] p-1.5 rounded-xl border text-left flex flex-col justify-between transition-all ${
+                        inspectedCalDate === cell.dateStr
+                          ? 'bg-[#EFF6FF] border-[#0062E6] ring-2 ring-[#0062E6]/25'
+                          : cell.list.length > 0
+                          ? 'bg-[#F4F8FD] border-blue-600/20 hover:border-[#0062E6]/60'
+                          : 'bg-white border-slate-100 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span
+                          className={`text-[11px] font-bold ${
+                            cell.dateStr === todayStr ? 'text-[#0062E6]' : 'text-[#07152E]'
+                          }`}
+                        >
+                          {cell.day}
+                        </span>
+                        {cell.list.length > 0 && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-700">
+                            {cell.list.reduce((s, r) => s + Number(r.present_count || 0), 0)} P
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-0.5 w-full mt-1">
+                        {cell.list.slice(0, 2).map((sess) => (
+                          <p
+                            key={sess.id}
+                            className="text-[9px] leading-tight font-semibold text-[#0062E6] truncate"
+                            title={`${sess.slot_label || 'Slot 1'}: ${sess.topic || 'Session'}`}
+                          >
+                            {sess.slot_label === 'Slot 2' ? 'S2' : 'S1'}: {sess.topic || 'Session'}
+                          </p>
+                        ))}
+                        {cell.list.length > 2 && (
+                          <p className="text-[8px] font-bold text-[#475D7D]">+{cell.list.length - 2} more</p>
+                        )}
+                      </div>
+                    </button>
+                  )
+                )}
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
+                <p className="text-[11px] font-bold uppercase text-[#0062E6] mb-1.5">
+                  Topics Taught on {inspectedCalDate}
+                </p>
+                {inspectedCalTopics.length === 0 ? (
+                  <p className="text-xs text-[#475D7D]">No attendance/teaching topic logged on this date.</p>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    {inspectedCalTopics.map((sess) => (
+                      <div
+                        key={sess.id}
+                        onClick={() => {
+                          setSelectedDateFilter(inspectedCalDate);
+                          setSelectedSessionId(String(sess.id));
+                          setViewScope('slot');
+                          setRosterFilter('All');
+                          liveRosterPag.setPage(1);
+                        }}
+                        className="p-2.5 rounded-xl bg-white border border-blue-600/15 hover:border-[#0062E6] cursor-pointer flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EFF6FF] text-[#0062E6]">
+                              {sess.slot_label || 'Slot 1'}
+                            </span>
+                            <span className="text-[10px] font-mono text-[#475D7D]">
+                              {sess.open_from?.slice(11, 16)} – {sess.open_to?.slice(11, 16)}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-[#07152E] mt-1 truncate">
+                            {sess.topic || 'Daily Session'}
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-bold text-emerald-700 shrink-0">
+                          {sess.present_count} Present →
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Slot / Date Chips Bar */}
+          {(visibleChips.length > 0 || selectedDateFilter) && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-blue-600/10">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold uppercase text-[#475D7D] mr-1">
+                  View Date / Slot:
+                </span>
+                {daySessions.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSessionId('');
+                      setSelectedDateFilter(activeTrackDate);
+                      setViewScope('day');
+                      setRosterFilter('All');
+                      liveRosterPag.setPage(1);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all inline-flex items-center gap-1.5 ${
+                      activeViewScope === 'day'
+                        ? 'bg-[#0062E6] text-white border-[#0062E6] shadow-xs'
+                        : 'bg-white text-[#0062E6] border-blue-600/20 hover:bg-blue-50'
+                    }`}
+                  >
+                    Combined {activeTrackDate === todayStr ? 'Today' : activeTrackDate === yesterdayStr ? 'Yesterday' : activeTrackDate} ({daySessions.reduce((sum, s) => sum + Number(s.present_count || 0), 0)})
+                  </button>
+                )}
+                {visibleChips.length === 0 ? (
+                  <span className="text-xs text-[#475D7D] italic">
+                    No attendance sessions logged on {selectedDateFilter}
+                  </span>
+                ) : (
+                  visibleChips.map((rs) => {
+                    const active = activeViewScope === 'slot' && trackSession && rs.id === trackSession.id;
+                    return (
+                      <button
+                        key={rs.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDateFilter(rs.session_date_str || String(rs.session_date).slice(0, 10));
+                          setSelectedSessionId(String(rs.id));
+                          setViewScope('slot');
+                          setRosterFilter('All');
+                          liveRosterPag.setPage(1);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all inline-flex items-center gap-1.5 ${
+                          active
+                            ? 'bg-[#07152E] text-white border-[#07152E] shadow-xs'
+                            : 'bg-white text-[#07152E] border-blue-600/15 hover:bg-blue-50'
+                        }`}
+                        title={`${rs.slot_label || 'Slot 1'} — ${rs.topic || 'Session'} (${rs.present_count} Present, ${rs.reason_count || 0} Reasons)`}
+                      >
+                        {Boolean(rs.is_currently_live) && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        )}
+                        <span>{formatSessionChipDate(rs)} • {rs.slot_label || 'Slot 1'}</span>
+                        <span className={`text-[10px] ${active ? 'text-cyan-300' : 'text-[#475D7D]'}`}>
+                          ({rs.present_count})
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+              {recentSessions.length > 1 && (
+                <select
+                  className="kairo-input w-full sm:w-64 text-xs py-1.5 bg-white"
+                  value={trackSession?.id || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const match = recentSessions.find((r) => String(r.id) === val);
+                    if (match) setSelectedDateFilter(match.session_date_str || '');
+                    setSelectedSessionId(val);
+                    setViewScope('slot');
+                    setRosterFilter('All');
+                    liveRosterPag.setPage(1);
+                  }}
+                >
+                  {recentSessions.map((rs) => (
+                    <option key={rs.id} value={rs.id}>
+                      {formatSessionChipDate(rs)} [{rs.slot_label || 'Slot 1'}] — {rs.topic?.slice(0, 22) || 'Session'} ({rs.present_count} P)
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <p className="text-[11px] text-[#475D7D]">
@@ -1388,6 +1685,10 @@ export function LiveAttendanceView() {
                           </>
                         ) : st.attendance_status === 'Leave' ? (
                           <StatusBadge status="Leave" />
+                        ) : st.attendance_status === 'OtherSlot' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-[#0062E6] border border-blue-200">
+                            Present ({st.other_slot_label || 'Other Slot'})
+                          </span>
                         ) : st.attendance_status === 'Waiting' ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
                             <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" /> Waiting Check-In

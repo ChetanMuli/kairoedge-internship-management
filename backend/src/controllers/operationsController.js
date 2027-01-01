@@ -715,6 +715,7 @@ async function getBatchLiveState(req, res) {
     const batchId = Number(req.params.batchId);
     const requestedSessionId = req.query.session_id ? Number(req.query.session_id) : null;
     const requestedDate = req.query.date ? String(req.query.date).slice(0, 10) : null;
+    const requestedScope = req.query.scope ? String(req.query.scope).toLowerCase() : null;
 
     const batches = await query(
       `SELECT b.*, d.name AS domain_name, u.name AS teacher_name
@@ -741,25 +742,34 @@ async function getBatchLiveState(req, res) {
        FROM attendance_sessions s
        WHERE s.batch_id = ?
        ORDER BY s.session_date DESC, s.created_at DESC
-       LIMIT 28`,
+       LIMIT 120`,
       [batchId]
     );
 
+    const todayRows = await query(
+      "SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today_str, DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 DAY), '%Y-%m-%d') AS yesterday_str"
+    );
+    const todayStr = todayRows[0]?.today_str || new Date().toISOString().slice(0, 10);
+    const yesterdayStr = todayRows[0]?.yesterday_str || todayStr;
+
     const activeSession = recentSessions.find((s) => Boolean(s.is_currently_live)) || null;
     const latestSession = activeSession || recentSessions[0] || null;
+
     let trackSession = latestSession;
+    let trackDate = trackSession?.session_date_str || todayStr;
     if (requestedSessionId) {
       trackSession = recentSessions.find((s) => s.id === requestedSessionId) || latestSession;
+      trackDate = trackSession?.session_date_str || requestedDate || todayStr;
     } else if (requestedDate) {
+      trackDate = requestedDate;
       trackSession =
         recentSessions.find((s) => s.session_date_str === requestedDate && Boolean(s.is_currently_live)) ||
         recentSessions.find((s) => s.session_date_str === requestedDate) ||
-        latestSession;
+        null;
     }
 
-    const todayRows = await query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today_str");
-    const todayStr = todayRows[0]?.today_str || new Date().toISOString().slice(0, 10);
-    const trackDate = trackSession?.session_date_str || todayStr;
+    // If user clicked a specific Slot chip (session_id sent & scope !== 'day'), scope roster to that slot
+    const viewScope = requestedScope === 'day' ? 'day' : requestedSessionId ? 'slot' : 'day';
     const daySessions = recentSessions.filter((s) => s.session_date_str === trackDate);
     const daySessionIds = daySessions.map((s) => s.id);
     const isTrackLive = Boolean(trackSession?.is_currently_live);
@@ -778,6 +788,7 @@ async function getBatchLiveState(req, res) {
     );
 
     const dayRecordMap = new Map();
+    const otherSlotPresentMap = new Map();
     if (daySessionIds.length) {
       const ph = daySessionIds.map(() => '?').join(',');
       const recRows = await query(
@@ -789,6 +800,14 @@ async function getBatchLiveState(req, res) {
         daySessionIds
       );
       for (const r of recRows) {
+        if (viewScope === 'slot' && trackSession) {
+          if (r.session_id === trackSession.id) {
+            dayRecordMap.set(r.student_id, r);
+          } else if (r.record_status === 'Present') {
+            otherSlotPresentMap.set(r.student_id, r.slot_label || 'Other Slot');
+          }
+          continue;
+        }
         const prev = dayRecordMap.get(r.student_id);
         if (!prev) {
           dayRecordMap.set(r.student_id, r);
@@ -810,7 +829,10 @@ async function getBatchLiveState(req, res) {
 
     const enrichedStudents = baseStudents.map((st) => {
       const rec = dayRecordMap.get(st.student_id);
-      const fallbackStatus = isTrackLive
+      const otherSlotLabel = viewScope === 'slot' ? otherSlotPresentMap.get(st.student_id) || null : null;
+      const fallbackStatus = otherSlotLabel
+        ? 'OtherSlot'
+        : isTrackLive
         ? 'Waiting'
         : trackSession
         ? !isPastDate && !hasSecondSlotOnDay
@@ -822,6 +844,7 @@ async function getBatchLiveState(req, res) {
         record_status: rec?.record_status || null,
         attendance_mode: rec?.attendance_mode || null,
         attended_slot: rec?.record_status === 'Present' ? rec.slot_label || 'Slot 1' : null,
+        other_slot_label: otherSlotLabel,
         absence_reason: rec?.absence_reason || null,
         marked_at: rec?.marked_at || null,
         attendance_status: rec?.record_status || fallbackStatus,
@@ -833,11 +856,14 @@ async function getBatchLiveState(req, res) {
       present: enrichedStudents.filter((st) => st.attendance_status === 'Present').length,
       slot1Present: enrichedStudents.filter((st) => st.attendance_status === 'Present' && st.attended_slot === 'Slot 1').length,
       slot2Present: enrichedStudents.filter((st) => st.attendance_status === 'Present' && st.attended_slot === 'Slot 2').length,
+      otherSlotCount: enrichedStudents.filter((st) => st.attendance_status === 'OtherSlot').length,
       online: enrichedStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode === 'Online').length,
       offline: enrichedStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode !== 'Online').length,
       leave: enrichedStudents.filter((st) => st.attendance_status === 'Leave').length,
       absent: enrichedStudents.filter((st) => st.attendance_status === 'Absent').length,
-      pending: enrichedStudents.filter((st) => st.attendance_status !== 'Present' && st.attendance_status !== 'Leave').length,
+      pending: enrichedStudents.filter(
+        (st) => st.attendance_status !== 'Present' && st.attendance_status !== 'Leave' && st.attendance_status !== 'OtherSlot'
+      ).length,
       withReason: enrichedStudents.filter((st) => Boolean(st.absence_reason && st.absence_reason.trim())).length,
     };
 
@@ -846,6 +872,10 @@ async function getBatchLiveState(req, res) {
       activeSession,
       latestSession,
       trackSession,
+      trackDate,
+      viewScope,
+      todayStr,
+      yesterdayStr,
       daySessions,
       recentSessions,
       counts,

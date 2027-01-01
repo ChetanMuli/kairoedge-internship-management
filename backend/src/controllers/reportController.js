@@ -121,7 +121,7 @@ function toPDFBuffer(title, subtitle, columns, rows) {
     const doc = new PDFDocument({
       size: pageSize,
       layout: 'landscape',
-      margin,
+      margins: { top: margin, bottom: 32, left: margin, right: margin },
       bufferPages: true,
     });
     const chunks = [];
@@ -170,6 +170,9 @@ function toPDFBuffer(title, subtitle, columns, rows) {
           .fillColor('#07152E')
           .text(safePdfText(`KairoEdge Technologies — ${title}`), tLeft, 15, {
             width: usableWidth - 60,
+            height: 18,
+            ellipsis: true,
+            lineBreak: false,
           });
         doc
           .font('Helvetica')
@@ -179,7 +182,7 @@ function toPDFBuffer(title, subtitle, columns, rows) {
             safePdfText(`${subtitle}  |  Generated: ${new Date().toLocaleString('en-IN')}`),
             tLeft,
             34,
-            { width: usableWidth - 60 }
+            { width: usableWidth - 60, height: 14, ellipsis: true, lineBreak: false }
           );
         doc.y = 70;
       } else {
@@ -187,7 +190,12 @@ function toPDFBuffer(title, subtitle, columns, rows) {
           .font('Helvetica-Bold')
           .fontSize(9)
           .fillColor('#475D7D')
-          .text(safePdfText(`KairoEdge — ${title} (Continued)`), margin, 14, { width: usableWidth });
+          .text(safePdfText(`KairoEdge — ${title} (Continued)`), margin, 14, {
+            width: usableWidth,
+            height: 14,
+            ellipsis: true,
+            lineBreak: false,
+          });
         doc.y = 30;
       }
     };
@@ -246,10 +254,14 @@ function toPDFBuffer(title, subtitle, columns, rows) {
           if (h > maxCellH) maxCellH = h;
           return txt;
         });
-        const rowH = Math.max(19, Math.min(95, Math.ceil(maxCellH) + 9));
+        const rowH = Math.max(19, Math.min(120, Math.ceil(maxCellH) + 9));
 
-        if (doc.y + rowH > pageHeight - 36) {
-          doc.addPage({ size: pageSize, layout: 'landscape', margin });
+        if (doc.y + rowH > pageHeight - 40) {
+          doc.addPage({
+            size: pageSize,
+            layout: 'landscape',
+            margins: { top: margin, bottom: 32, left: margin, right: margin },
+          });
           drawPageBanner(false);
           drawTableHeader();
         }
@@ -282,6 +294,8 @@ function toPDFBuffer(title, subtitle, columns, rows) {
             .fillColor(summary ? '#07152E' : '#0F172A')
             .text(cellTexts[idx], colXs[idx] + 4, y + 4.5, {
               width: Math.max(12, colWidths[idx] - 8),
+              height: Math.max(12, rowH - 7),
+              ellipsis: true,
               align: c.align || (isNumeric && !summary ? 'right' : 'left'),
             });
         });
@@ -289,10 +303,12 @@ function toPDFBuffer(title, subtitle, columns, rows) {
       });
     }
 
-    // Add Page X of Y Footer across all buffered pages
+    // Add Page X of Y Footer across all buffered pages (temporarily disable bottom margin so PDFKit never spawns blank pages)
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i++) {
       doc.switchToPage(i);
+      const prevBottomMargin = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
       doc
         .font('Helvetica')
         .fontSize(7.5)
@@ -301,8 +317,9 @@ function toPDFBuffer(title, subtitle, columns, rows) {
           `KairoEdge Technologies Private Limited  •  Page ${i + 1} of ${range.count}`,
           margin,
           pageHeight - 20,
-          { width: usableWidth, align: 'center' }
+          { width: usableWidth, align: 'center', lineBreak: false }
         );
+      doc.page.margins.bottom = prevBottomMargin;
     }
 
     doc.end();
