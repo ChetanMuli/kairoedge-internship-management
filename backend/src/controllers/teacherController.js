@@ -873,10 +873,20 @@ async function getSessionRoster(req, res) {
 
     const roster = await query(
       `SELECT u.id AS student_id, u.name, u.email, u.mobile,
-              COALESCE(ar.status, 'Absent') AS status, ar.marked_at
+              COALESCE(
+                ar.status,
+                IF(s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to,
+                  'Waiting',
+                  IF(s.session_date >= CURDATE() AND (SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(s2.slot_label), ''), 'Slot 1')) FROM attendance_sessions s2 WHERE s2.batch_id = s.batch_id AND s2.session_date = s.session_date) < 2,
+                    'Pending',
+                    'Absent'
+                  )
+                )
+              ) AS status, ar.marked_at
        FROM users u
+       JOIN attendance_sessions s ON s.id = ?
        JOIN student_profiles sp ON sp.user_id = u.id
-       LEFT JOIN attendance_records ar ON ar.session_id = ? AND ar.student_id = u.id
+       LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = u.id
        WHERE sp.batch_id = ? AND u.status IN ('approved','active','completed')
        ORDER BY u.name ASC`,
       [sessionId, sess.batch_id]

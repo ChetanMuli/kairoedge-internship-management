@@ -19,6 +19,7 @@ import {
   Search,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/client';
@@ -814,6 +815,8 @@ export function LiveAttendanceView() {
   const [rosterModal, setRosterModal] = useState(null);
   const [roster, setRoster] = useState([]);
   const [rosterFilter, setRosterFilter] = useState('All');
+  const [rosterSearch, setRosterSearch] = useState('');
+  const [modalSearch, setModalSearch] = useState('');
   const [reasonModal, setReasonModal] = useState({ open: false, student: null, sessionId: null, status: 'Absent', reason: '' });
   const [lastSyncAt, setLastSyncAt] = useState('');
 
@@ -939,6 +942,7 @@ export function LiveAttendanceView() {
     try {
       const res = await api.get(`/ops/attendance/sessions/${sess.id}/roster`);
       setRoster(res.data.roster || []);
+      setModalSearch('');
       setRosterModal(sess);
     } catch {
       toast.error('Failed to load session roster');
@@ -968,17 +972,32 @@ export function LiveAttendanceView() {
   const onlineCount = liveStudents.filter((st) => st.attendance_status === 'Present' && st.attendance_mode === 'Online').length;
   const pendingCount = liveStudents.filter((st) => st.attendance_status !== 'Present' && st.attendance_status !== 'Leave').length;
   const reasonCount = liveStudents.filter((st) => Boolean(st.absence_reason && st.absence_reason.trim())).length;
+  const rosterSearchTrim = rosterSearch.trim().toLowerCase();
+  const rosterSearchDigits = rosterSearchTrim.replace(/\D/g, '');
   const filteredLiveStudents = liveStudents.filter((st) => {
-    if (rosterFilter === 'Slot1') return st.attendance_status === 'Present' && (st.attended_slot || 'Slot 1') === 'Slot 1';
-    if (rosterFilter === 'Slot2') return st.attendance_status === 'Present' && st.attended_slot === 'Slot 2';
-    if (rosterFilter === 'Online') return st.attendance_status === 'Present' && st.attendance_mode === 'Online';
-    if (rosterFilter === 'Offline') return st.attendance_status === 'Present' && st.attendance_mode !== 'Online';
-    if (rosterFilter === 'Pending') return st.attendance_status !== 'Present';
-    if (rosterFilter === 'WithReason') return Boolean(st.absence_reason && st.absence_reason.trim());
+    if (rosterFilter === 'Slot1' && !(st.attendance_status === 'Present' && (st.attended_slot || 'Slot 1') === 'Slot 1')) return false;
+    if (rosterFilter === 'Slot2' && !(st.attendance_status === 'Present' && st.attended_slot === 'Slot 2')) return false;
+    if (rosterFilter === 'Online' && !(st.attendance_status === 'Present' && st.attendance_mode === 'Online')) return false;
+    if (rosterFilter === 'Offline' && !(st.attendance_status === 'Present' && st.attendance_mode !== 'Online')) return false;
+    if (rosterFilter === 'Pending' && st.attendance_status === 'Present') return false;
+    if (rosterFilter === 'WithReason' && !Boolean(st.absence_reason && st.absence_reason.trim())) return false;
+    if (rosterSearchTrim) {
+      const hay = [st.name, st.mobile, st.email, st.college].filter(Boolean).join(' ').toLowerCase();
+      const digitHit = rosterSearchDigits && String(st.mobile || '').includes(rosterSearchDigits);
+      if (!hay.includes(rosterSearchTrim) && !digitHit) return false;
+    }
     return true;
   });
   const liveRosterPag = usePagination(filteredLiveStudents, 10);
   const sessionsPag = usePagination(sessions, 10);
+
+  const modalSearchTrim = modalSearch.trim().toLowerCase();
+  const modalSearchDigits = modalSearchTrim.replace(/\D/g, '');
+  const filteredModalRoster = roster.filter((r) => {
+    if (!modalSearchTrim) return true;
+    const hay = [r.name, r.mobile, r.email].filter(Boolean).join(' ').toLowerCase();
+    return hay.includes(modalSearchTrim) || (modalSearchDigits && String(r.mobile || '').includes(modalSearchDigits));
+  });
 
   if (loading) return <LoadingSpinner />;
 
@@ -1193,14 +1212,40 @@ export function LiveAttendanceView() {
               <RefreshCw className="w-3.5 h-3.5" /> Refresh
             </button>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full">
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search name or mobile no. to mark..."
+                className="kairo-input pl-9 pr-8 py-1.5 text-xs w-full bg-white"
+                value={rosterSearch}
+                onChange={(e) => {
+                  setRosterSearch(e.target.value);
+                  liveRosterPag.setPage(1);
+                }}
+              />
+              {rosterSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRosterSearch('');
+                    liveRosterPag.setPage(1);
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             {[
               { key: 'All', label: `All (${liveStudents.length})` },
               { key: 'Slot1', label: `Slot 1 (${slot1Count})` },
               { key: 'Slot2', label: `Slot 2 (${slot2Count})` },
               { key: 'Offline', label: `Offline (${offlineCount})` },
               { key: 'Online', label: `Online (${onlineCount})` },
-              { key: 'Pending', label: `Absent / Leave (${liveStudents.length - presentCount})` },
+              { key: 'Pending', label: `Pending / Absent (${liveStudents.length - presentCount})` },
               { key: 'WithReason', label: `With Reason (${reasonCount})` },
             ].map((tab) => (
               <button
@@ -1283,7 +1328,14 @@ export function LiveAttendanceView() {
         </div>
 
         {filteredLiveStudents.length === 0 ? (
-          <EmptyState icon={Users} title="No approved/active students enrolled in this internship yet" />
+          <EmptyState
+            icon={Users}
+            title={
+              liveStudents.length > 0
+                ? 'No interns match your search or selected filter'
+                : 'No approved/active students enrolled in this internship yet'
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -1339,6 +1391,10 @@ export function LiveAttendanceView() {
                         ) : st.attendance_status === 'Waiting' ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
                             <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" /> Waiting Check-In
+                          </span>
+                        ) : st.attendance_status === 'Pending' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                            Pending (Slot 2)
                           </span>
                         ) : (
                           <StatusBadge status={st.attendance_status === 'Absent' ? 'Absent' : 'pending'} label={st.attendance_status} />
@@ -1522,8 +1578,28 @@ export function LiveAttendanceView() {
         title={`Roster: ${rosterModal?.batch_name || ''} (${rosterModal?.session_date || ''})`}
         maxWidth="max-w-2xl"
       >
+        <div className="mb-3 relative">
+          <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Search student by name or mobile number..."
+            className="kairo-input pl-9 pr-8 py-2 text-xs w-full"
+            value={modalSearch}
+            onChange={(e) => setModalSearch(e.target.value)}
+          />
+          {modalSearch && (
+            <button
+              type="button"
+              onClick={() => setModalSearch('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
         <div className="space-y-2.5">
-          {roster.map((r) => (
+          {filteredModalRoster.map((r) => (
             <div
               key={r.student_id}
               className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 flex flex-wrap items-center justify-between gap-3"

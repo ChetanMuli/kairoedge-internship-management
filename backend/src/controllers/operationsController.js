@@ -630,7 +630,16 @@ async function getSessionRoster(req, res) {
 
     const roster = await query(
       `SELECT u.id AS student_id, u.name, u.email, u.mobile,
-              COALESCE(ar.status, IF(s.open_to <= NOW() AND s.is_active = 0, 'Absent', 'Absent')) AS status,
+              COALESCE(
+                ar.status,
+                IF(s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to,
+                  'Waiting',
+                  IF(s.session_date >= CURDATE() AND (SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(s2.slot_label), ''), 'Slot 1')) FROM attendance_sessions s2 WHERE s2.batch_id = s.batch_id AND s2.session_date = s.session_date) < 2,
+                    'Pending',
+                    'Absent'
+                  )
+                )
+              ) AS status,
               ar.mode AS attendance_mode, ar.reason AS absence_reason, ar.marked_at
        FROM users u
        JOIN attendance_sessions s ON s.id = ?
@@ -748,10 +757,16 @@ async function getBatchLiveState(req, res) {
         latestSession;
     }
 
-    const trackDate = trackSession?.session_date_str || new Date().toISOString().slice(0, 10);
+    const todayRows = await query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today_str");
+    const todayStr = todayRows[0]?.today_str || new Date().toISOString().slice(0, 10);
+    const trackDate = trackSession?.session_date_str || todayStr;
     const daySessions = recentSessions.filter((s) => s.session_date_str === trackDate);
     const daySessionIds = daySessions.map((s) => s.id);
     const isTrackLive = Boolean(trackSession?.is_currently_live);
+    const isPastDate = trackDate < todayStr;
+    const hasSecondSlotOnDay =
+      daySessions.some((s) => String(s.slot_label || '').toLowerCase().includes('2')) ||
+      daySessions.length >= 2;
 
     const baseStudents = await query(
       `SELECT u.id AS student_id, u.name, u.email, u.mobile, sp.college
@@ -795,6 +810,13 @@ async function getBatchLiveState(req, res) {
 
     const enrichedStudents = baseStudents.map((st) => {
       const rec = dayRecordMap.get(st.student_id);
+      const fallbackStatus = isTrackLive
+        ? 'Waiting'
+        : trackSession
+        ? !isPastDate && !hasSecondSlotOnDay
+          ? 'Pending'
+          : 'Absent'
+        : 'Not Marked';
       return {
         ...st,
         record_status: rec?.record_status || null,
@@ -802,7 +824,7 @@ async function getBatchLiveState(req, res) {
         attended_slot: rec?.record_status === 'Present' ? rec.slot_label || 'Slot 1' : null,
         absence_reason: rec?.absence_reason || null,
         marked_at: rec?.marked_at || null,
-        attendance_status: rec?.record_status || (isTrackLive ? 'Waiting' : trackSession ? 'Absent' : 'Not Marked'),
+        attendance_status: rec?.record_status || fallbackStatus,
       };
     });
 

@@ -2,6 +2,89 @@ const { query } = require('../config/db');
 const { logAudit, createNotification } = require('../utils/audit');
 const { buildUserPayload } = require('./authController');
 
+function consolidateStudentAttendance(sessions) {
+  const byDate = new Map();
+  for (const s of sessions) {
+    const dKey = s.session_date_str || String(s.session_date).slice(0, 10);
+    if (!byDate.has(dKey)) byDate.set(dKey, []);
+    byDate.get(dKey).push(s);
+  }
+
+  let present = 0;
+  let leave = 0;
+  let absent = 0;
+  const openSessions = [];
+  const consolidatedDays = [];
+
+  for (const dayList of byDate.values()) {
+    const presentRec = dayList.find((x) => (x.record_status || x.my_status) === 'Present');
+    const leaveRec = dayList.find((x) => (x.record_status || x.my_status) === 'Leave');
+    const explicitAbsentRec = dayList.find((x) => (x.record_status || x.my_status) === 'Absent');
+    const openRec = dayList.find((x) => Boolean(x.is_currently_live));
+    const reasonRec = dayList.find((x) => x.absence_reason && String(x.absence_reason).trim());
+
+    const isPastDate = Boolean(Number(dayList[0]?.is_past_date));
+    const hasSecondSlot =
+      dayList.some((x) => String(x.slot_label || '').toLowerCase().includes('2')) ||
+      dayList.length >= 2;
+
+    if (openRec) {
+      openSessions.push({
+        ...openRec,
+        already_marked: Boolean(presentRec),
+        attendance_mode: presentRec?.attendance_mode || openRec.attendance_mode,
+        attended_slot: presentRec?.slot_label || openRec.slot_label,
+        seconds_remaining: Math.max(0, Number(openRec.seconds_remaining || 0)),
+      });
+    }
+
+    const rep = presentRec || openRec || leaveRec || explicitAbsentRec || dayList[0];
+    let effectiveStatus;
+    if (presentRec) {
+      effectiveStatus = 'Present';
+      present += 1;
+    } else if (leaveRec) {
+      effectiveStatus = 'Leave';
+      leave += 1;
+    } else if (openRec) {
+      effectiveStatus = 'Open';
+    } else if (explicitAbsentRec) {
+      effectiveStatus = 'Absent';
+      absent += 1;
+    } else if (!isPastDate && !hasSecondSlot) {
+      // Only Slot 1 closed today and Slot 2 has not run yet — do NOT mark Slot 2 students Absent prematurely
+      effectiveStatus = 'Pending';
+    } else {
+      effectiveStatus = 'Absent';
+      absent += 1;
+    }
+
+    consolidatedDays.push({
+      ...rep,
+      session_date: rep.session_date_str || rep.session_date,
+      is_open: Boolean(openRec),
+      effective_status: effectiveStatus,
+      absence_reason: reasonRec?.absence_reason || rep.absence_reason || null,
+      slots_summary: dayList.map((d) => d.slot_label || 'Slot 1').join(' / '),
+    });
+  }
+
+  const countedTotal = present + leave + absent;
+  const percentage = countedTotal > 0 ? Math.round((present / countedTotal) * 100) : 0;
+
+  return {
+    consolidatedDays,
+    openSessions,
+    summary: {
+      totalSessions: countedTotal,
+      presentCount: present,
+      leaveCount: leave,
+      absentCount: absent,
+      percentage,
+    },
+  };
+}
+
 async function getStudentDashboard(req, res) {
   try {
     const studentId = req.user.id;
@@ -15,7 +98,9 @@ async function getStudentDashboard(req, res) {
     if (prof.batch_id) {
       const sessions = await query(
         `SELECT s.*, DATE_FORMAT(s.session_date, '%Y-%m-%d') AS session_date_str,
-                u.name AS teacher_name, ar.status AS my_status, ar.mode AS attendance_mode, ar.marked_at,
+                (s.session_date < CURDATE()) AS is_past_date,
+                (s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to) AS is_currently_live,
+                u.name AS teacher_name, ar.status AS record_status, ar.mode AS attendance_mode, ar.reason AS absence_reason, ar.marked_at,
                 TIMESTAMPDIFF(SECOND, NOW(), s.open_to) AS seconds_remaining
          FROM attendance_sessions s
          LEFT JOIN users u ON u.id = s.teacher_id
@@ -25,51 +110,9 @@ async function getStudentDashboard(req, res) {
         [studentId, prof.batch_id]
       );
 
-      const now = new Date();
-      const byDate = new Map();
-      for (const s of sessions) {
-        const dKey = s.session_date_str || String(s.session_date).slice(0, 10);
-        if (!byDate.has(dKey)) byDate.set(dKey, []);
-        byDate.get(dKey).push(s);
-      }
-
-      let present = 0;
-      let leave = 0;
-      let absent = 0;
-
-      for (const dayList of byDate.values()) {
-        const presentRec = dayList.find((x) => x.my_status === 'Present');
-        const leaveRec = dayList.find((x) => x.my_status === 'Leave');
-        const openRec = dayList.find((x) => {
-          const from = new Date(x.open_from.replace(' ', 'T'));
-          const to = new Date(x.open_to.replace(' ', 'T'));
-          return Boolean(x.is_active) && now >= from && now <= to;
-        });
-
-        if (openRec) {
-          openSessions.push({
-            ...openRec,
-            already_marked: Boolean(presentRec),
-            attendance_mode: presentRec?.attendance_mode || openRec.attendance_mode,
-            attended_slot: presentRec?.slot_label || openRec.slot_label,
-            seconds_remaining: Math.max(0, Number(openRec.seconds_remaining || 0)),
-          });
-        }
-
-        if (presentRec) present += 1;
-        else if (leaveRec) leave += 1;
-        else if (!openRec) absent += 1;
-      }
-
-      const countedTotal = present + leave + absent;
-      const pct = countedTotal > 0 ? Math.round((present / countedTotal) * 100) : 0;
-      attendanceSummary = {
-        totalSessions: countedTotal,
-        presentCount: present,
-        leaveCount: leave,
-        absentCount: absent,
-        percentage: pct,
-      };
+      const consolidated = consolidateStudentAttendance(sessions);
+      attendanceSummary = consolidated.summary;
+      openSessions = consolidated.openSessions;
     }
 
     // Tasks summary
@@ -278,6 +321,8 @@ async function getStudentAttendance(req, res) {
 
     const sessions = await query(
       `SELECT s.*, DATE_FORMAT(s.session_date, '%Y-%m-%d') AS session_date_str,
+              (s.session_date < CURDATE()) AS is_past_date,
+              (s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to) AS is_currently_live,
               u.name AS teacher_name, ar.status AS record_status, ar.mode AS attendance_mode, ar.reason AS absence_reason, ar.marked_at,
               TIMESTAMPDIFF(SECOND, NOW(), s.open_to) AS seconds_remaining
        FROM attendance_sessions s
@@ -288,78 +333,12 @@ async function getStudentAttendance(req, res) {
       [req.user.id, batchId]
     );
 
-    const now = new Date();
-    const byDate = new Map();
-    for (const s of sessions) {
-      const dKey = s.session_date_str || String(s.session_date).slice(0, 10);
-      if (!byDate.has(dKey)) byDate.set(dKey, []);
-      byDate.get(dKey).push(s);
-    }
-
-    let present = 0;
-    let leave = 0;
-    let absent = 0;
-    const openSessions = [];
-    const consolidatedDays = [];
-
-    for (const dayList of byDate.values()) {
-      const presentRec = dayList.find((x) => x.record_status === 'Present');
-      const leaveRec = dayList.find((x) => x.record_status === 'Leave');
-      const openRec = dayList.find((x) => {
-        const from = new Date(x.open_from.replace(' ', 'T'));
-        const to = new Date(x.open_to.replace(' ', 'T'));
-        return Boolean(x.is_active) && now >= from && now <= to;
-      });
-      const reasonRec = dayList.find((x) => x.absence_reason && String(x.absence_reason).trim());
-
-      if (openRec) {
-        openSessions.push({
-          ...openRec,
-          already_marked: Boolean(presentRec),
-          attendance_mode: presentRec?.attendance_mode || openRec.attendance_mode,
-          attended_slot: presentRec?.slot_label || openRec.slot_label,
-          seconds_remaining: Math.max(0, Number(openRec.seconds_remaining || 0)),
-        });
-      }
-
-      const rep = presentRec || openRec || leaveRec || dayList[0];
-      let effectiveStatus;
-      if (presentRec) {
-        effectiveStatus = 'Present';
-        present += 1;
-      } else if (leaveRec) {
-        effectiveStatus = 'Leave';
-        leave += 1;
-      } else if (openRec) {
-        effectiveStatus = 'Open';
-      } else {
-        effectiveStatus = 'Absent';
-        absent += 1;
-      }
-
-      consolidatedDays.push({
-        ...rep,
-        session_date: rep.session_date_str || rep.session_date,
-        is_open: Boolean(openRec),
-        effective_status: effectiveStatus,
-        absence_reason: reasonRec?.absence_reason || rep.absence_reason || null,
-        slots_summary: dayList.map((d) => d.slot_label || 'Slot 1').join(' / '),
-      });
-    }
-
-    const total = present + leave + absent;
-    const percentage = total > 0 ? Math.round((present / total) * 100) : 0;
+    const { consolidatedDays, openSessions, summary } = consolidateStudentAttendance(sessions);
 
     res.json({
       sessions: consolidatedDays,
       openSessions,
-      summary: {
-        totalSessions: total,
-        presentCount: present,
-        leaveCount: leave,
-        absentCount: absent,
-        percentage,
-      },
+      summary,
     });
   } catch (err) {
     console.error('getStudentAttendance error:', err);

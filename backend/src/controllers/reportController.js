@@ -343,7 +343,8 @@ async function fetchAttendanceReportData(req) {
            CASE
              WHEN SUM(CASE WHEN ar.status = 'Present' THEN 1 ELSE 0 END) > 0 THEN 'Present'
              WHEN SUM(CASE WHEN ar.status = 'Leave' THEN 1 ELSE 0 END) > 0 THEN 'Leave'
-             WHEN MAX(s.open_to) <= NOW() THEN 'Absent'
+             WHEN SUM(CASE WHEN ar.status = 'Absent' THEN 1 ELSE 0 END) > 0 THEN 'Absent'
+             WHEN MAX(s.open_to) <= NOW() AND (s.session_date < CURDATE() OR COUNT(DISTINCT COALESCE(NULLIF(TRIM(s.slot_label), ''), 'Slot 1')) >= 2) THEN 'Absent'
              ELSE 'Pending'
            END AS status,
            CASE

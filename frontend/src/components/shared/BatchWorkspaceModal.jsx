@@ -6,7 +6,9 @@ import {
   ChevronRight,
   Eye,
   Power,
+  Search,
   Users,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/client';
@@ -31,6 +33,7 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
   const [selectedDateStr, setSelectedDateStr] = useState(null);
   const [dayRoster, setDayRoster] = useState([]);
   const [rosterSession, setRosterSession] = useState(null);
+  const [rosterSearch, setRosterSearch] = useState('');
 
   const loadWorkspace = async () => {
     if (!batchId) return;
@@ -416,8 +419,40 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
                       </button>
                     </div>
 
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder="Search intern name or mobile number..."
+                        className="kairo-input pl-8 pr-7 py-1.5 text-xs bg-white w-full"
+                        value={rosterSearch}
+                        onChange={(e) => setRosterSearch(e.target.value)}
+                      />
+                      {rosterSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setRosterSearch('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D]"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+
                     <div className="grid sm:grid-cols-2 gap-2">
-                      {dayRoster.map((r) => (
+                      {dayRoster
+                        .filter((r) => {
+                          const q = rosterSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          const d = q.replace(/\D/g, '');
+                          return (
+                            String(r.name || '').toLowerCase().includes(q) ||
+                            String(r.email || '').toLowerCase().includes(q) ||
+                            String(r.mobile || '').includes(q) ||
+                            (d && String(r.mobile || '').includes(d))
+                          );
+                        })
+                        .map((r) => (
                         <div
                           key={r.student_id}
                           className="p-2.5 rounded-xl bg-white border border-blue-600/10 flex items-center justify-between gap-2"
