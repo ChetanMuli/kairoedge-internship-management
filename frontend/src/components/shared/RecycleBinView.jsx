@@ -104,7 +104,7 @@ export default function RecycleBinView() {
     return true;
   });
 
-  const binPag = usePagination(visible, 10);
+  const binPag = usePagination(visible, 10, `${filterCat}|${q}`);
 
   if (loading) return <LoadingSpinner />;
 

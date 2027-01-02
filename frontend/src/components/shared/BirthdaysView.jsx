@@ -138,7 +138,7 @@ export default function BirthdaysView({ role = 'admin', globalSearch = '' }) {
     loadBirthdays();
   }, [filter, batchId, month, effectiveSearch]);
 
-  const pag = usePagination(data.records || [], 12);
+  const pag = usePagination(data.records || [], 12, `${filter}|${batchId}|${month}|${effectiveSearch}`);
 
   useEffect(() => {
     pag.setPage(1);

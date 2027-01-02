@@ -203,8 +203,9 @@ export function TasksAndVerifyView() {
     return true;
   });
 
-  const tasksPag = usePagination(filteredTasks, 8);
-  const queuePag = usePagination(filteredQueue, 10);
+  const taskResetKey = `${taskFilters.batch_id}|${taskFilters.domain_id}|${taskFilters.status}|${qLower}`;
+  const tasksPag = usePagination(filteredTasks, 8, taskResetKey);
+  const queuePag = usePagination(filteredQueue, 10, taskResetKey);
 
   if (loading) return <LoadingSpinner />;
 
@@ -1007,8 +1008,12 @@ export function LiveAttendanceView() {
     }
     return true;
   });
-  const liveRosterPag = usePagination(filteredLiveStudents, 10);
-  const sessionsPag = usePagination(sessions, 10);
+  const liveRosterPag = usePagination(
+    filteredLiveStudents,
+    10,
+    `${selectedBatchId}|${selectedDateFilter}|${selectedSessionId}|${rosterFilter}|${rosterSearchTrim}`
+  );
+  const sessionsPag = usePagination(sessions, 10, selectedBatchId);
 
   const modalSearchTrim = modalSearch.trim().toLowerCase();
   const modalSearchDigits = modalSearchTrim.replace(/\D/g, '');

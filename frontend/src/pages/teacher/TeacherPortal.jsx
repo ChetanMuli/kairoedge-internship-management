@@ -684,7 +684,13 @@ function TeacherBatchesOnlyView({ globalSearch }) {
 
 function TeacherStudentsOnlyView({ globalSearch }) {
   const [data, setData] = useState({ batches: [], students: [], domains: [] });
-  const [filters, setFilters] = useState({ batch_id: '', domain_id: '' });
+  const [filters, setFilters] = useState({
+    batch_id: '',
+    domain_id: '',
+    college: '',
+    course: '',
+    status: '',
+  });
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedStudentId, setSelectedStudentId] = useState(null);
@@ -692,9 +698,7 @@ function TeacherStudentsOnlyView({ globalSearch }) {
 
   const load = async () => {
     try {
-      const res = await api.get('/teacher/batches', {
-        params: { ...filters },
-      });
+      const res = await api.get('/teacher/batches');
       setData(res.data);
     } catch {
       toast.error('Failed to load students');
@@ -705,15 +709,47 @@ function TeacherStudentsOnlyView({ globalSearch }) {
 
   useEffect(() => {
     load();
-  }, [filters.batch_id, filters.domain_id]);
+  }, []);
+
+  const allStudents = data.students || [];
+
+  const collegeStats = useMemo(() => {
+    const map = new Map();
+    allStudents.forEach((s) => {
+      const c = String(s.college || '').trim() || 'Unspecified College';
+      map.set(c, (map.get(c) || 0) + 1);
+    });
+    return Array.from(map.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [allStudents]);
+
+  const courseStats = useMemo(() => {
+    const map = new Map();
+    allStudents.forEach((s) => {
+      const c = String(s.course || '').trim();
+      if (c) map.set(c, (map.get(c) || 0) + 1);
+    });
+    return Array.from(map.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [allStudents]);
 
   const combinedSearch = (searchText || globalSearch || '').trim().toLowerCase();
   const filteredStudents = useMemo(() => {
-    const list = data.students || [];
-    if (!combinedSearch) return list;
     const digitsOnly = combinedSearch.replace(/\D/g, '');
-    return list.filter((s) => {
-      const haystack = [s.name, s.email, s.mobile, s.college, s.domain_name, s.batch_name]
+    const norm = (v) => String(v || '').trim().toLowerCase();
+    return allStudents.filter((s) => {
+      if (filters.batch_id && String(s.batch_id || '') !== String(filters.batch_id)) return false;
+      if (filters.domain_id && String(s.domain_id || '') !== String(filters.domain_id)) return false;
+      if (filters.status && norm(s.status) !== norm(filters.status)) return false;
+      if (filters.course && norm(s.course) !== norm(filters.course)) return false;
+      if (filters.college) {
+        const stuCollege = String(s.college || '').trim() || 'Unspecified College';
+        if (stuCollege.toLowerCase() !== filters.college.trim().toLowerCase()) return false;
+      }
+      if (!combinedSearch) return true;
+      const haystack = [s.name, s.email, s.mobile, s.college, s.course, s.domain_name, s.batch_name]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -721,70 +757,123 @@ function TeacherStudentsOnlyView({ globalSearch }) {
       if (digitsOnly && String(s.mobile || '').includes(digitsOnly)) return true;
       return false;
     });
-  }, [data.students, combinedSearch]);
+  }, [allStudents, filters, combinedSearch]);
 
-  const stuPag = usePagination(filteredStudents, 10);
-
-  useEffect(() => {
-    stuPag.setPage(1);
-  }, [combinedSearch, filters.batch_id, filters.domain_id]);
+  const hasActiveFilters = Object.values(filters).some(Boolean) || Boolean(searchText) || Boolean(globalSearch);
+  const stuPag = usePagination(filteredStudents, 10, `${combinedSearch}|${JSON.stringify(filters)}`);
 
   if (loading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-6">
-      <div className="kairo-card p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div className="kairo-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-display font-bold text-[#07152E]">Assigned Students</h2>
             <p className="text-xs text-[#475D7D]">
               Click any student row to inspect their complete profile and uploaded documents
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
-            <div className="relative w-full sm:w-56">
-              <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Search name, mobile, email..."
-                className="kairo-input pl-9 pr-8 w-full"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-              />
-              {searchText && (
-                <button
-                  type="button"
-                  onClick={() => setSearchText('')}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            <div className="w-full sm:w-48">
-              <CustomSelect
-                compact
-                value={filters.batch_id}
-                onChange={(val) => setFilters({ ...filters, batch_id: val })}
-                options={[
-                  { value: '', label: 'All My Internships' },
-                  ...data.batches.map((b) => ({ value: String(b.id), label: b.name })),
-                ]}
-              />
-            </div>
-            <div className="w-full sm:w-48">
-              <CustomSelect
-                compact
-                searchable={data.domains.length > 6}
-                value={filters.domain_id}
-                onChange={(val) => setFilters({ ...filters, domain_id: val })}
-                options={[
-                  { value: '', label: 'All Domains' },
-                  ...data.domains.map((d) => ({ value: String(d.id), label: d.name })),
-                ]}
-              />
-            </div>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#EFF6FF] text-[#0062E6] border border-blue-600/15 text-xs font-bold">
+              Showing {filteredStudents.length} of {allStudents.length}
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters({ batch_id: '', domain_id: '', college: '', course: '', status: '' });
+                  setSearchText('');
+                }}
+                className="text-xs font-bold text-[#0062E6] hover:underline px-2 py-1"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 relative z-20 p-3.5 rounded-2xl bg-[#F4F8FD] border border-blue-600/10">
+          <div className="relative w-full sm:w-56">
+            <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search name, mobile, email..."
+              className="kairo-input pl-9 pr-8 w-full bg-white py-2 text-xs"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+            />
+            {searchText && (
+              <button
+                type="button"
+                onClick={() => setSearchText('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="w-full sm:w-56">
+            <CustomSelect
+              compact
+              searchable
+              value={filters.college}
+              onChange={(val) => setFilters({ ...filters, college: val })}
+              options={[
+                { value: '', label: `All Colleges (${allStudents.length})` },
+                ...collegeStats.map((c) => ({ value: c.name, label: `${c.name} (${c.count})` })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-48">
+            <CustomSelect
+              compact
+              value={filters.batch_id}
+              onChange={(val) => setFilters({ ...filters, batch_id: val })}
+              options={[
+                { value: '', label: 'All My Internships' },
+                ...data.batches.map((b) => ({ value: String(b.id), label: b.name })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-44">
+            <CustomSelect
+              compact
+              searchable={data.domains.length > 6}
+              value={filters.domain_id}
+              onChange={(val) => setFilters({ ...filters, domain_id: val })}
+              options={[
+                { value: '', label: 'All Domains' },
+                ...data.domains.map((d) => ({ value: String(d.id), label: d.name })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-36">
+            <CustomSelect
+              compact
+              searchable={courseStats.length > 6}
+              value={filters.course}
+              onChange={(val) => setFilters({ ...filters, course: val })}
+              options={[
+                { value: '', label: 'All Courses' },
+                ...courseStats.map((c) => ({ value: c.name, label: `${c.name} (${c.count})` })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-36">
+            <CustomSelect
+              compact
+              value={filters.status}
+              onChange={(val) => setFilters({ ...filters, status: val })}
+              options={[
+                { value: '', label: 'All Statuses' },
+                { value: 'approved', label: 'Approved' },
+                { value: 'active', label: 'Active' },
+                { value: 'completed', label: 'Completed' },
+                { value: 'disabled', label: 'Disabled' },
+              ]}
+            />
           </div>
         </div>
 
@@ -893,12 +982,16 @@ function TeacherStudentsOnlyView({ globalSearch }) {
   );
 }
 
-function TeacherLettersView() {
+function TeacherLettersView({ globalSearch = '' }) {
   const [batches, setBatches] = useState([]);
   const [students, setStudents] = useState([]);
   const [register, setRegister] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
   const [filterBatch, setFilterBatch] = useState('');
+  const [stuSearch, setStuSearch] = useState('');
+  const [stuStatus, setStuStatus] = useState('');
+  const [regSearch, setRegSearch] = useState('');
+  const [regFilterType, setRegFilterType] = useState('');
   const [letterType, setLetterType] = useState('offer');
   const [manualPrintMode, setManualPrintMode] = useState(false);
   const [assignAlert, setAssignAlert] = useState(null);
@@ -989,8 +1082,36 @@ function TeacherLettersView() {
     }
   };
 
-  const stuPag = usePagination(students, 10);
-  const regPag = usePagination(register, 10);
+  const effStuQ = (stuSearch || globalSearch || '').trim().toLowerCase();
+  const effStuDigits = effStuQ.replace(/\D/g, '');
+  const filteredLetterStudents = useMemo(() => {
+    return students.filter((s) => {
+      if (stuStatus && s.status !== stuStatus) return false;
+      if (!effStuQ) return true;
+      const hay = [s.name, s.email, s.mobile, s.college, s.batch_name, s.domain_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(effStuQ) || (effStuDigits && String(s.mobile || '').includes(effStuDigits));
+    });
+  }, [students, stuStatus, effStuQ, effStuDigits]);
+
+  const effRegQ = (regSearch || globalSearch || '').trim().toLowerCase();
+  const effRegDigits = effRegQ.replace(/\D/g, '');
+  const filteredRegister = useMemo(() => {
+    return register.filter((l) => {
+      if (regFilterType && l.type !== regFilterType) return false;
+      if (!effRegQ) return true;
+      const hay = [l.ref_no, l.type, l.student_name, l.student_email, l.student_mobile, l.domain_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(effRegQ) || (effRegDigits && String(l.student_mobile || '').includes(effRegDigits));
+    });
+  }, [register, regFilterType, effRegQ, effRegDigits]);
+
+  const stuPag = usePagination(filteredLetterStudents, 10, `${filterBatch}|${stuStatus}|${effStuQ}`);
+  const regPag = usePagination(filteredRegister, 10, `${regFilterType}|${effRegQ}`);
 
   if (loading) return <LoadingSpinner />;
 
@@ -1018,7 +1139,38 @@ function TeacherLettersView() {
               Students can download letters only after assignment. All PDFs use your KairoEdge letterhead &amp; QR code.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+            <div className="relative w-full sm:w-56">
+              <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search student name, mobile..."
+                className="kairo-input pl-9 pr-8 w-full"
+                value={stuSearch}
+                onChange={(e) => setStuSearch(e.target.value)}
+              />
+              {stuSearch && (
+                <button
+                  type="button"
+                  onClick={() => setStuSearch('')}
+                  aria-label="Clear student search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <select
+              className="kairo-input w-auto"
+              value={stuStatus}
+              onChange={(e) => setStuStatus(e.target.value)}
+            >
+              <option value="">All Statuses</option>
+              <option value="approved">Approved</option>
+              <option value="active">Active</option>
+              <option value="completed">Completed</option>
+              <option value="pending">Pending</option>
+            </select>
             <select
               className="kairo-input w-auto"
               value={filterBatch}
@@ -1112,8 +1264,13 @@ function TeacherLettersView() {
                 <th className="py-2.5 pr-3">
                   <input
                     type="checkbox"
-                    checked={selectedIds.length > 0 && selectedIds.length === students.length}
-                    onChange={(e) => setSelectedIds(e.target.checked ? students.map((s) => s.id) : [])}
+                    checked={
+                      filteredLetterStudents.length > 0 &&
+                      filteredLetterStudents.every((s) => selectedIds.includes(s.id))
+                    }
+                    onChange={(e) =>
+                      setSelectedIds(e.target.checked ? filteredLetterStudents.map((s) => s.id) : [])
+                    }
                   />
                 </th>
                 <th className="py-2.5 pr-4">Student</th>
@@ -1186,8 +1343,42 @@ function TeacherLettersView() {
         />
       </div>
 
-      <div className="kairo-card p-6 overflow-x-auto">
-        <h3 className="text-base font-display font-bold text-[#07152E] mb-3">Assigned Letters in My Internships</h3>
+      <div className="kairo-card p-6 space-y-4 overflow-x-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-base font-display font-bold text-[#07152E]">Assigned Letters in My Internships</h3>
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+            <div className="relative w-full sm:w-56">
+              <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search Ref No. or student..."
+                className="kairo-input pl-9 pr-8 w-full"
+                value={regSearch}
+                onChange={(e) => setRegSearch(e.target.value)}
+              />
+              {regSearch && (
+                <button
+                  type="button"
+                  onClick={() => setRegSearch('')}
+                  aria-label="Clear register search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <select
+              className="kairo-input w-full sm:w-auto"
+              value={regFilterType}
+              onChange={(e) => setRegFilterType(e.target.value)}
+            >
+              <option value="">All Letter Types</option>
+              <option value="offer">Offer Letters</option>
+              <option value="joining">Joining Letters</option>
+              <option value="completion">Completion Certificates</option>
+            </select>
+          </div>
+        </div>
         <table className="w-full text-xs">
           <thead>
             <tr className="text-left uppercase text-[#475D7D] border-b border-blue-600/10">
@@ -1493,7 +1684,7 @@ export default function TeacherPortal() {
           <Route path="students" element={<TeacherStudentsOnlyView globalSearch={globalSearch} />} />
           <Route path="tasks" element={<TasksAndVerifyView />} />
           <Route path="attendance" element={<LiveAttendanceView />} />
-          <Route path="letters" element={<TeacherLettersView />} />
+          <Route path="letters" element={<TeacherLettersView globalSearch={globalSearch} />} />
           <Route
             path="fees"
             element={

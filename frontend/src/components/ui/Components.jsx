@@ -183,12 +183,21 @@ export function LoadingSpinner({ label = 'Loading KairoEdge IMS...' }) {
   );
 }
 
-export function usePagination(items = [], defaultPageSize = 10) {
+export function usePagination(items = [], defaultPageSize = 10, resetKey = null) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
+  const isFirstResetRef = useRef(true);
   const totalItems = items.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
+
+  useEffect(() => {
+    if (isFirstResetRef.current) {
+      isFirstResetRef.current = false;
+      return;
+    }
+    setPage(1);
+  }, [resetKey]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -199,10 +208,14 @@ export function usePagination(items = [], defaultPageSize = 10) {
 
   return {
     page: safePage,
-    setPage,
+    setPage: (next) => {
+      const raw = typeof next === 'function' ? next(safePage) : Number(next);
+      const clamped = Math.min(Math.max(1, Number.isFinite(raw) ? raw : 1), totalPages);
+      setPage(clamped);
+    },
     pageSize,
     setPageSize: (nextSize) => {
-      setPageSize(nextSize);
+      setPageSize(Number(nextSize) || defaultPageSize);
       setPage(1);
     },
     totalPages,
@@ -337,7 +350,8 @@ export function CustomSelect({
                   <button
                     key={`${opt.value}__${opt.label}`}
                     type="button"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       onChange?.(opt.value);
                       setOpen(false);
                     }}
@@ -373,29 +387,34 @@ export function CustomSelect({
 }
 
 export function Pagination({ page, totalPages, totalItems, pageSize, onPageChange, onPageSizeChange }) {
-  if (totalItems === 0) return null;
-  const start = (page - 1) * pageSize + 1;
-  const end = Math.min(totalItems, page * pageSize);
+  if (!totalItems || totalItems === 0) return null;
+  const safeTotalPages = Math.max(1, totalPages || 1);
+  const safePage = Math.min(Math.max(1, page || 1), safeTotalPages);
+  const start = (safePage - 1) * pageSize + 1;
+  const end = Math.min(totalItems, safePage * pageSize);
 
   const pages = [];
-  const winStart = Math.max(1, page - 2);
-  const winEnd = Math.min(totalPages, winStart + 4);
+  const winStart = Math.max(1, safePage - 2);
+  const winEnd = Math.min(safeTotalPages, winStart + 4);
   for (let p = Math.max(1, winEnd - 4); p <= winEnd; p++) pages.push(p);
+
+  const sizeOptions = Array.from(new Set([Number(pageSize) || 10, 10, 20, 50, 100])).sort((a, b) => a - b);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-4 border-t border-blue-600/10 text-xs">
-      <div className="flex items-center gap-3 text-[#475D7D]">
+      <div className="flex flex-wrap items-center gap-2.5 text-[#475D7D]">
         <span>
           Showing <strong className="text-[#07152E]">{start}–{end}</strong> of{' '}
           <strong className="text-[#07152E]">{totalItems}</strong>
         </span>
         {onPageSizeChange && (
           <select
-            className="kairo-input w-auto py-1 px-2 text-xs"
+            aria-label="Items per page"
+            className="w-auto bg-white text-[#07152E] border border-blue-600/15 rounded-lg py-1.5 px-2.5 text-xs font-semibold outline-none focus:border-[#0062E6] cursor-pointer"
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
           >
-            {[8, 10, 20, 50].map((n) => (
+            {sizeOptions.map((n) => (
               <option key={n} value={n}>
                 {n} / page
               </option>
@@ -404,40 +423,72 @@ export function Pagination({ page, totalPages, totalItems, pageSize, onPageChang
         )}
       </div>
 
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
-          className="p-1.5 rounded-lg border border-blue-600/15 bg-white text-[#07152E] disabled:opacity-40 hover:bg-[#EFF6FF]"
-          aria-label="Previous page"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        {pages.map((p) => (
+      {safeTotalPages > 1 && (
+        <div className="flex flex-wrap items-center gap-1">
           <button
-            key={p}
             type="button"
-            onClick={() => onPageChange(p)}
-            className={`min-w-[28px] h-7 px-2 rounded-lg font-bold transition-colors ${
-              p === page
-                ? 'bg-[#0062E6] text-white shadow-sm'
-                : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-[#EFF6FF]'
-            }`}
+            disabled={safePage <= 1}
+            onClick={() => onPageChange(safePage - 1)}
+            className="p-1.5 rounded-lg border border-blue-600/15 bg-white text-[#07152E] disabled:opacity-40 hover:bg-[#EFF6FF]"
+            aria-label="Previous page"
           >
-            {p}
+            <ChevronLeft className="w-4 h-4" />
           </button>
-        ))}
-        <button
-          type="button"
-          disabled={page >= totalPages}
-          onClick={() => onPageChange(page + 1)}
-          className="p-1.5 rounded-lg border border-blue-600/15 bg-white text-[#07152E] disabled:opacity-40 hover:bg-[#EFF6FF]"
-          aria-label="Next page"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </div>
+
+          {pages[0] > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => onPageChange(1)}
+                className="min-w-[28px] h-7 px-2 rounded-lg font-bold bg-white text-[#475D7D] border border-blue-600/15 hover:bg-[#EFF6FF]"
+              >
+                1
+              </button>
+              {pages[0] > 2 && <span className="px-1 text-[#475D7D]">...</span>}
+            </>
+          )}
+
+          {pages.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => onPageChange(p)}
+              className={`min-w-[28px] h-7 px-2 rounded-lg font-bold transition-colors ${
+                p === safePage
+                  ? 'bg-[#0062E6] text-white shadow-sm'
+                  : 'bg-white text-[#475D7D] border border-blue-600/15 hover:bg-[#EFF6FF]'
+              }`}
+            >
+              {p}
+            </button>
+          ))}
+
+          {pages[pages.length - 1] < safeTotalPages && (
+            <>
+              {pages[pages.length - 1] < safeTotalPages - 1 && (
+                <span className="px-1 text-[#475D7D]">...</span>
+              )}
+              <button
+                type="button"
+                onClick={() => onPageChange(safeTotalPages)}
+                className="min-w-[28px] h-7 px-2 rounded-lg font-bold bg-white text-[#475D7D] border border-blue-600/15 hover:bg-[#EFF6FF]"
+              >
+                {safeTotalPages}
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            disabled={safePage >= safeTotalPages}
+            onClick={() => onPageChange(safePage + 1)}
+            className="p-1.5 rounded-lg border border-blue-600/15 bg-white text-[#07152E] disabled:opacity-40 hover:bg-[#EFF6FF]"
+            aria-label="Next page"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

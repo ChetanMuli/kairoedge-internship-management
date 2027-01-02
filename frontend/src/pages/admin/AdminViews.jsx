@@ -527,17 +527,24 @@ export function AdminStudentsView({ globalSearch }) {
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [students]);
 
-  const distinctCourses = useMemo(() => {
-    const set = new Set(COURSE_OPTIONS);
+  const courseStats = useMemo(() => {
+    const counts = new Map();
     students.forEach((s) => {
-      if (s.course) set.add(s.course);
+      const c = String(s.course || '').trim();
+      if (c) counts.set(c, (counts.get(c) || 0) + 1);
     });
-    return Array.from(set);
+    COURSE_OPTIONS.forEach((c) => {
+      if (!counts.has(c)) counts.set(c, 0);
+    });
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [students]);
 
   const combinedSearch = (searchText || globalSearch || '').trim().toLowerCase();
   const filteredStudents = useMemo(() => {
     const digitsOnly = combinedSearch.replace(/\D/g, '');
+    const norm = (v) => String(v || '').trim().toLowerCase();
     return students.filter((s) => {
       if (filters.batch_id) {
         const stuBatch = String(s.batch_id || s.requested_batch_id || '');
@@ -547,13 +554,16 @@ export function AdminStudentsView({ globalSearch }) {
         const stuDom = String(s.domain_id || s.preferred_domain_id || '');
         if (stuDom !== String(filters.domain_id)) return false;
       }
-      if (filters.internship_type && s.internship_type !== filters.internship_type) return false;
-      if (filters.duration_label && s.duration_label !== filters.duration_label) return false;
-      if (filters.status && s.status !== filters.status) return false;
-      if (filters.course && s.course !== filters.course) return false;
+      if (filters.internship_type && norm(s.internship_type) !== norm(filters.internship_type)) return false;
+      if (filters.duration_label) {
+        const effDur = s.duration_label || (s.duration_months ? `${s.duration_months} Months` : '');
+        if (norm(effDur) !== norm(filters.duration_label)) return false;
+      }
+      if (filters.status && norm(s.status) !== norm(filters.status)) return false;
+      if (filters.course && norm(s.course) !== norm(filters.course)) return false;
       if (filters.college) {
         const stuCollege = String(s.college || '').trim() || 'Unspecified College';
-        if (stuCollege.toLowerCase() !== filters.college.toLowerCase()) return false;
+        if (stuCollege.toLowerCase() !== filters.college.trim().toLowerCase()) return false;
       }
       if (combinedSearch) {
         const haystack = [
@@ -578,19 +588,16 @@ export function AdminStudentsView({ globalSearch }) {
     });
   }, [students, filters, combinedSearch]);
 
-  const hasActiveStudentFilters = Object.values(filters).some(Boolean) || Boolean(searchText);
+  const hasActiveStudentFilters = Object.values(filters).some(Boolean) || Boolean(searchText) || Boolean(globalSearch);
 
-  const stuPag = usePagination(filteredStudents, 10);
-
-  useEffect(() => {
-    stuPag.setPage(1);
-  }, [combinedSearch, filters]);
+  const filterResetKey = `${combinedSearch}|${JSON.stringify(filters)}`;
+  const stuPag = usePagination(filteredStudents, 10, filterResetKey);
 
   if (loading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-5">
-      <div className="kairo-card p-4 space-y-3">
+      <div className="kairo-card p-4 space-y-3 relative z-20">
         <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
           <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -659,7 +666,10 @@ export function AdminStudentsView({ globalSearch }) {
               onChange={(val) => setFilters({ ...filters, course: val })}
               options={[
                 { value: '', label: 'All Courses' },
-                ...distinctCourses.map((c) => ({ value: c, label: c })),
+                ...courseStats.map((c) => ({
+                  value: c.name,
+                  label: c.count > 0 ? `${c.name} (${c.count})` : c.name,
+                })),
               ]}
             />
           </div>
@@ -702,6 +712,9 @@ export function AdminStudentsView({ globalSearch }) {
               ]}
             />
           </div>
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#EFF6FF] text-[#0062E6] border border-blue-600/15 text-xs font-bold">
+            Showing {filteredStudents.length} of {students.length}
+          </span>
           {hasActiveStudentFilters && (
             <button
               type="button"
@@ -2460,7 +2473,7 @@ export function AdminDomainsAndMentorsView() {
   );
 }
 
-export function AdminLettersView() {
+export function AdminLettersView({ globalSearch = '' }) {
   const [students, setStudents] = useState([]);
   const [register, setRegister] = useState([]);
   const [batches, setBatches] = useState([]);
@@ -2470,6 +2483,9 @@ export function AdminLettersView() {
   const [bulkType, setBulkType] = useState('offer');
   const [filterBatch, setFilterBatch] = useState('');
   const [filterDomain, setFilterDomain] = useState('');
+  const [stuStatusFilter, setStuStatusFilter] = useState('');
+  const [stuSearch, setStuSearch] = useState('');
+  const [regSearch, setRegSearch] = useState('');
   const [regFilterType, setRegFilterType] = useState('');
   const [singleAssignModal, setSingleAssignModal] = useState(null);
   const [singleLetterType, setSingleLetterType] = useState('offer');
@@ -2650,8 +2666,45 @@ export function AdminLettersView() {
     }
   };
 
-  const stuPag = usePagination(students, 10);
-  const regPag = usePagination(register, 10);
+  const effectiveStuSearch = (stuSearch || globalSearch || '').trim().toLowerCase();
+  const effectiveStuDigits = effectiveStuSearch.replace(/\D/g, '');
+  const filteredLetterStudents = useMemo(() => {
+    return students.filter((s) => {
+      if (stuStatusFilter && s.status !== stuStatusFilter) return false;
+      if (!effectiveStuSearch) return true;
+      const hay = [
+        s.name,
+        s.email,
+        s.mobile,
+        s.college,
+        s.domain_name,
+        s.batch_name,
+        s.letters?.offer?.ref_no,
+        s.letters?.joining?.ref_no,
+        s.letters?.completion?.ref_no,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(effectiveStuSearch) || (effectiveStuDigits && String(s.mobile || '').includes(effectiveStuDigits));
+    });
+  }, [students, stuStatusFilter, effectiveStuSearch, effectiveStuDigits]);
+
+  const effectiveRegSearch = (regSearch || globalSearch || '').trim().toLowerCase();
+  const effectiveRegDigits = effectiveRegSearch.replace(/\D/g, '');
+  const filteredRegister = useMemo(() => {
+    if (!effectiveRegSearch) return register;
+    return register.filter((l) => {
+      const hay = [l.ref_no, l.type, l.student_name, l.student_email, l.student_mobile, l.domain_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(effectiveRegSearch) || (effectiveRegDigits && String(l.student_mobile || '').includes(effectiveRegDigits));
+    });
+  }, [register, effectiveRegSearch, effectiveRegDigits]);
+
+  const stuPag = usePagination(filteredLetterStudents, 10, `${filterBatch}|${filterDomain}|${stuStatusFilter}|${effectiveStuSearch}`);
+  const regPag = usePagination(filteredRegister, 10, `${regFilterType}|${effectiveRegSearch}`);
 
   if (loading) return <LoadingSpinner />;
 
@@ -2726,6 +2779,26 @@ export function AdminLettersView() {
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-3 w-full sm:w-auto">
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search student name, mobile, college..."
+                className="kairo-input pl-9 pr-8 w-full"
+                value={stuSearch}
+                onChange={(e) => setStuSearch(e.target.value)}
+              />
+              {stuSearch && (
+                <button
+                  type="button"
+                  onClick={() => setStuSearch('')}
+                  aria-label="Clear student search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             <select
               className="kairo-input w-full sm:w-auto"
               value={filterBatch}
@@ -2749,6 +2822,17 @@ export function AdminLettersView() {
                   {d.name}
                 </option>
               ))}
+            </select>
+            <select
+              className="kairo-input w-full sm:w-auto"
+              value={stuStatusFilter}
+              onChange={(e) => setStuStatusFilter(e.target.value)}
+            >
+              <option value="">All Statuses</option>
+              <option value="approved">Approved</option>
+              <option value="active">Active</option>
+              <option value="completed">Completed</option>
+              <option value="pending">Pending</option>
             </select>
           </div>
           <div className="inline-flex rounded-xl bg-[#F4F8FD] p-1 border border-blue-600/10">
@@ -2833,9 +2917,12 @@ export function AdminLettersView() {
                 <th className="py-2.5 pr-3">
                   <input
                     type="checkbox"
-                    checked={selectedIds.length > 0 && selectedIds.length === students.length}
+                    checked={
+                      filteredLetterStudents.length > 0 &&
+                      filteredLetterStudents.every((s) => selectedIds.includes(s.id))
+                    }
                     onChange={(e) =>
-                      setSelectedIds(e.target.checked ? students.map((s) => s.id) : [])
+                      setSelectedIds(e.target.checked ? filteredLetterStudents.map((s) => s.id) : [])
                     }
                   />
                 </th>
@@ -3079,7 +3166,27 @@ export function AdminLettersView() {
             </h3>
             <p className="text-xs text-[#475D7D]">Audit-ready serial registry; re-downloads preserve original Ref No.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-[#475D7D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search Ref No., student, domain..."
+                className="kairo-input pl-9 pr-8 w-full"
+                value={regSearch}
+                onChange={(e) => setRegSearch(e.target.value)}
+              />
+              {regSearch && (
+                <button
+                  type="button"
+                  onClick={() => setRegSearch('')}
+                  aria-label="Clear register search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#475D7D] hover:text-[#07152E]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             <select
               className="kairo-input w-full sm:w-auto"
               value={regFilterType}
@@ -3253,7 +3360,7 @@ export function AdminReportsView() {
   const [preview, setPreview] = useState({ columns: [], rows: [], title: '' });
   const [loading, setLoading] = useState(false);
 
-  const repPag = usePagination(preview.rows || [], 12);
+  const repPag = usePagination(preview.rows || [], 12, `${preview.title}|${preview.rows?.length || 0}`);
 
   useEffect(() => {
     Promise.all([

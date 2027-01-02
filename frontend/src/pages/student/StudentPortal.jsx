@@ -399,7 +399,7 @@ function StudentTasksView({ search }) {
       (t.description || '').toLowerCase().includes(search.toLowerCase())
   );
 
-  const taskPag = usePagination(filtered, 6);
+  const taskPag = usePagination(filtered, 6, search);
 
   if (loading) return <LoadingSpinner />;
 

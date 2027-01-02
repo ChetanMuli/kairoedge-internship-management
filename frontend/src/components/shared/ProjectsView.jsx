@@ -145,8 +145,8 @@ export default function ProjectsView({ role = 'admin', globalSearch = '' }) {
       )
     : teams;
 
-  const projPag = usePagination(filteredProjects, 6);
-  const teamPag = usePagination(filteredTeams, 6);
+  const projPag = usePagination(filteredProjects, 6, `${q}|${filterBatch}|${filterStatus}`);
+  const teamPag = usePagination(filteredTeams, 6, `${q}|${filterBatch}`);
 
   // Team Modal helpers
   const openCreateTeam = (preBatchId = '') => {

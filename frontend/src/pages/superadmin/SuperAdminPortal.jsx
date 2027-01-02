@@ -964,7 +964,7 @@ function AuditLogsView({ globalSearch }) {
       .finally(() => setLoading(false));
   }, [roleFilter, globalSearch]);
 
-  const auditPag = usePagination(logs, 15);
+  const auditPag = usePagination(logs, 15, `${roleFilter}|${globalSearch}`);
 
   if (loading) return <LoadingSpinner />;
 
@@ -1183,7 +1183,7 @@ export default function SuperAdminPortal() {
         <Route path="tasks" element={<TasksAndVerifyView />} />
         <Route path="attendance" element={<LiveAttendanceView />} />
         <Route path="domains" element={<AdminDomainsAndMentorsView />} />
-        <Route path="letters" element={<AdminLettersView />} />
+        <Route path="letters" element={<AdminLettersView globalSearch={globalSearch} />} />
         <Route path="fees" element={<FeesManagementView globalSearch={globalSearch} />} />
         <Route path="birthdays" element={<BirthdaysView role="super_admin" globalSearch={globalSearch} />} />
         <Route path="reports" element={<AdminReportsView />} />

@@ -79,7 +79,7 @@ export default function AdminPortal() {
         <Route path="tasks" element={<TasksAndVerifyView />} />
         <Route path="attendance" element={<LiveAttendanceView />} />
         <Route path="domains" element={<AdminDomainsAndMentorsView />} />
-        <Route path="letters" element={<AdminLettersView />} />
+        <Route path="letters" element={<AdminLettersView globalSearch={globalSearch} />} />
         <Route path="fees" element={<FeesManagementView globalSearch={globalSearch} />} />
         <Route path="birthdays" element={<BirthdaysView role="admin" globalSearch={globalSearch} />} />
         <Route path="reports" element={<AdminReportsView />} />

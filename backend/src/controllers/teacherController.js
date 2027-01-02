@@ -180,8 +180,8 @@ async function getTeacherBatchesAndStudents(req, res) {
       params.push(Number(batch_id));
     }
     if (domain_id) {
-      sql += ' AND sp.domain_id = ?';
-      params.push(Number(domain_id));
+      sql += ' AND (sp.domain_id = ? OR sp.preferred_domain_id = ? OR b.domain_id = ?)';
+      params.push(Number(domain_id), Number(domain_id), Number(domain_id));
     }
     if (search && search.trim()) {
       sql += ' AND (u.name LIKE ? OR u.email LIKE ? OR u.mobile LIKE ? OR sp.college LIKE ?)';

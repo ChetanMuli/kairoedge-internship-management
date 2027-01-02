@@ -50,7 +50,7 @@ export default function CollegesView({ readOnly = false }) {
     load();
   }, [cityFilter, search]);
 
-  const clgPag = usePagination(colleges, 12);
+  const clgPag = usePagination(colleges, 12, `${cityFilter}|${search}`);
 
   const citiesAvailable = Array.from(new Set(['Pune', 'Ahilyanagar', ...colleges.map((c) => c.city).filter(Boolean)]));
 
