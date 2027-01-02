@@ -71,6 +71,7 @@ export default function StudentDetailModal({
       name: s.name || '',
       email: s.email || '',
       mobile: s.mobile || '',
+      dob: s.dob || '',
       status: s.status || 'approved',
       college: s.college || '',
       course: s.course || 'B.Tech',
@@ -206,6 +207,11 @@ export default function StudentDetailModal({
                     <span className="inline-flex items-center gap-1">
                       <Phone className="w-3.5 h-3.5 text-[#0062E6]" /> {data.student.mobile}
                     </span>
+                    {data.student.dob && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-600/15 font-semibold text-[#07152E]">
+                        DOB: {data.student.dob}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -330,6 +336,15 @@ export default function StudentDetailModal({
                     className="kairo-input bg-white"
                     value={editForm.mobile || ''}
                     onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value.replace(/\D/g, '') })}
+                  />
+                </div>
+                <div>
+                  <label className="kairo-label">Date of Birth</label>
+                  <input
+                    type="date"
+                    className="kairo-input bg-white"
+                    value={editForm.dob || ''}
+                    onChange={(e) => setEditForm({ ...editForm, dob: e.target.value })}
                   />
                 </div>
                 <div className="sm:col-span-2">

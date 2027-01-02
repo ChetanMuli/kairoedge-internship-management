@@ -5,6 +5,7 @@ import {
   BookOpen,
   Briefcase,
   Building2,
+  Cake,
   CalendarCheck,
   CheckCircle2,
   ClipboardList,
@@ -58,6 +59,29 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
 
   return (
     <div className="space-y-6">
+      {!user?.dob && (
+        <div className="rounded-2xl p-4 bg-gradient-to-r from-[#EFF6FF] via-cyan-50/80 to-white border border-blue-600/20 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#0062E6] text-white flex items-center justify-center shrink-0">
+              <Cake className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-[#07152E]">Add Your Birth Date to Your Profile</p>
+              <p className="text-xs text-[#475D7D]">
+                Update your Date of Birth under My Profile so your KairoEdge mentors &amp; team can wish you on your birthday.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate?.('profile')}
+            className="kairo-btn-primary text-xs shrink-0"
+          >
+            Add Birth Date →
+          </button>
+        </div>
+      )}
+
       {/* Live Attendance Check-In Banner (only visible when teacher opens a window) */}
       {openSessions.length > 0 && (
         <div
@@ -192,6 +216,20 @@ function StudentOverview({ data, onMarkPresent, onRefresh, onNavigate }) {
               <div>
                 <p className="text-[#475D7D] font-medium">End Date</p>
                 <p className="font-bold text-[#07152E] mt-0.5">{prof.end_date || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[#475D7D] font-medium">Date of Birth</p>
+                {user?.dob ? (
+                  <p className="font-bold text-[#07152E] mt-0.5">{user.dob}</p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.('profile')}
+                    className="text-xs font-bold text-[#0062E6] hover:underline mt-0.5"
+                  >
+                    + Add Birth Date
+                  </button>
+                )}
               </div>
             </div>
           </div>

@@ -212,7 +212,7 @@ async function getStudentDetail(req, res) {
   try {
     const studentId = Number(req.params.id);
     const rows = await query(
-      `SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url, u.created_at,
+      `SELECT u.id, u.name, u.email, u.mobile, u.status, u.avatar_url, DATE_FORMAT(u.dob, '%Y-%m-%d') AS dob, u.created_at,
               sp.*, d.name AS domain_name, pd.name AS preferred_domain_name,
               b.name AS batch_name, rb.name AS requested_batch_name,
               t.name AS mentor_name, t.email AS mentor_email, t.mobile AS mentor_mobile
@@ -411,6 +411,7 @@ async function updateStudent(req, res) {
       start_date,
       end_date,
       new_password,
+      dob,
     } = req.body;
 
     if (status && !['pending', 'approved', 'active', 'completed', 'rejected', 'disabled'].includes(status)) {
@@ -457,16 +458,34 @@ async function updateStudent(req, res) {
       : null;
     const collegeIdName = files.college_id?.[0]?.originalname || null;
 
+    const hasDobField = dob !== undefined;
+    const cleanDob =
+      dob === undefined || dob === null || String(dob).trim() === ''
+        ? null
+        : /^\d{4}-\d{2}-\d{2}$/.test(String(dob).trim())
+        ? String(dob).trim()
+        : null;
+
     await query(
       `UPDATE users
        SET name = COALESCE(?, name),
            email = COALESCE(?, email),
            mobile = COALESCE(?, mobile),
            status = COALESCE(?, status),
+           dob = ${hasDobField ? '?' : 'dob'},
            avatar_url = COALESCE(?, avatar_url),
            password_hash = COALESCE(?, password_hash)
        WHERE id = ? AND role = 'student'`,
-      [name ? name.trim() : null, cleanEmail, cleanMobile, status || null, passportPath, nextPasswordHash, studentId]
+      [
+        name ? name.trim() : null,
+        cleanEmail,
+        cleanMobile,
+        status || null,
+        ...(hasDobField ? [cleanDob] : []),
+        passportPath,
+        nextPasswordHash,
+        studentId,
+      ]
     );
 
     const hasBatchField = batch_id !== undefined;

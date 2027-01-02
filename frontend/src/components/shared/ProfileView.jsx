@@ -29,6 +29,7 @@ export default function ProfileView() {
   const [form, setForm] = useState({
     name: '',
     mobile: '',
+    dob: '',
     designation: '',
     department: '',
     bio: '',
@@ -46,6 +47,7 @@ export default function ProfileView() {
       setForm({
         name: user.name || '',
         mobile: user.mobile || '',
+        dob: user.dob || '',
         designation: user.designation || '',
         department: user.department || '',
         bio: user.bio || '',
@@ -73,6 +75,7 @@ export default function ProfileView() {
       const fd = new FormData();
       fd.append('name', form.name);
       fd.append('mobile', form.mobile);
+      fd.append('dob', form.dob || '');
       fd.append('designation', form.designation);
       fd.append('department', form.department);
       fd.append('bio', form.bio);
@@ -236,6 +239,20 @@ export default function ProfileView() {
                 value={form.mobile}
                 onChange={(e) => setForm({ ...form, mobile: e.target.value.replace(/\D/g, '') })}
               />
+            </div>
+            <div>
+              <label className="kairo-label">Date of Birth (Birthday)</label>
+              <input
+                type="date"
+                className="kairo-input"
+                value={form.dob}
+                onChange={(e) => setForm({ ...form, dob: e.target.value })}
+              />
+              {!form.dob && (
+                <p className="text-[11px] text-[#0062E6] font-semibold mt-1">
+                  Please add your Birth Date so our team can celebrate &amp; wish you on your birthday!
+                </p>
+              )}
             </div>
             <div>
               <label className="kairo-label">Designation / Title</label>

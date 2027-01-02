@@ -4,6 +4,7 @@ import {
   Award,
   Briefcase,
   Building2,
+  Cake,
   CalendarCheck,
   ClipboardList,
   FileEdit,
@@ -24,6 +25,7 @@ import {
 import api from '../../api/client';
 import toast from 'react-hot-toast';
 import DashboardLayout from '../../components/layout/DashboardLayout';
+import BirthdaysView from '../../components/shared/BirthdaysView';
 import CollegesView from '../../components/shared/CollegesView';
 import ProfileView from '../../components/shared/ProfileView';
 import ProjectsView from '../../components/shared/ProjectsView';
@@ -58,6 +60,7 @@ const NAV_ITEMS = [
   { path: '/superadmin/domains', label: 'Domains & Mentors', icon: Layers },
   { path: '/superadmin/letters', label: 'Letters & Register', icon: Award },
   { path: '/superadmin/fees', label: 'Fees & Receipts', icon: IndianRupee },
+  { path: '/superadmin/birthdays', label: 'Birthdays', icon: Cake },
   { path: '/superadmin/reports', label: 'Reports Center', icon: FileSpreadsheet },
   { path: '/superadmin/announcements', label: 'Announcements', icon: Megaphone },
   { path: '/superadmin/support', label: 'Support Inbox', icon: LifeBuoy },
@@ -1182,6 +1185,7 @@ export default function SuperAdminPortal() {
         <Route path="domains" element={<AdminDomainsAndMentorsView />} />
         <Route path="letters" element={<AdminLettersView />} />
         <Route path="fees" element={<FeesManagementView globalSearch={globalSearch} />} />
+        <Route path="birthdays" element={<BirthdaysView role="super_admin" globalSearch={globalSearch} />} />
         <Route path="reports" element={<AdminReportsView />} />
         <Route path="announcements" element={<AnnouncementsSection />} />
         <Route path="support" element={<SupportQueriesSection />} />

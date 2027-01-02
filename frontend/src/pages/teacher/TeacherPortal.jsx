@@ -4,6 +4,7 @@ import {
   Archive,
   Award,
   Briefcase,
+  Cake,
   CalendarCheck,
   ClipboardList,
   Download,
@@ -27,6 +28,7 @@ import toast from 'react-hot-toast';
 import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import BatchWorkspaceModal from '../../components/shared/BatchWorkspaceModal';
+import BirthdaysView from '../../components/shared/BirthdaysView';
 import LetterPreviewModal from '../../components/shared/LetterPreviewModal';
 import ProfileView from '../../components/shared/ProfileView';
 import ProjectsView from '../../components/shared/ProjectsView';
@@ -1467,6 +1469,7 @@ export default function TeacherPortal() {
     { path: '/teacher/attendance', label: 'Live Attendance', icon: CalendarCheck },
     ...(perms.can_assign_letters ? [{ path: '/teacher/letters', label: 'Assign Letters', icon: Award }] : []),
     ...(perms.can_manage_fees ? [{ path: '/teacher/fees', label: 'Fees & Receipts', icon: IndianRupee }] : []),
+    { path: '/teacher/birthdays', label: 'Birthdays', icon: Cake },
     { path: '/teacher/reports', label: 'Exports', icon: FileSpreadsheet },
     { path: '/teacher/announcements', label: 'Announcements', icon: Megaphone },
     { path: '/teacher/support', label: 'Support / Query', icon: LifeBuoy },
@@ -1505,6 +1508,7 @@ export default function TeacherPortal() {
               )
             }
           />
+          <Route path="birthdays" element={<BirthdaysView role="teacher" globalSearch={globalSearch} />} />
           <Route path="reports" element={<TeacherReportsView />} />
           <Route path="announcements" element={<AnnouncementsSection />} />
           <Route path="support" element={<SupportQueriesSection />} />

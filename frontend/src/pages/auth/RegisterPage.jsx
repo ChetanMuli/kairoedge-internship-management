@@ -134,6 +134,7 @@ export default function RegisterPage() {
     name: '',
     email: '',
     mobile: '',
+    dob: '',
     course: 'B.Tech',
     year: 'Final Year',
     requested_batch_id: '',
@@ -295,6 +296,7 @@ export default function RegisterPage() {
       fd.append('name', regForm.name.trim());
       fd.append('email', regForm.email.trim());
       fd.append('mobile', regForm.mobile.trim());
+      if (regForm.dob) fd.append('dob', regForm.dob);
       fd.append('college', finalCollege);
       fd.append('course', regForm.course);
       fd.append('year', regForm.year);
@@ -485,7 +487,7 @@ export default function RegisterPage() {
                     2. Personal &amp; Contact Information
                   </h2>
 
-                  <div className="grid sm:grid-cols-3 gap-4">
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div>
                       <label className="kairo-label">Full Name *</label>
                       <input
@@ -537,6 +539,15 @@ export default function RegisterPage() {
                           }}
                         />
                       </div>
+                    </div>
+                    <div>
+                      <label className="kairo-label">Date of Birth (Optional)</label>
+                      <input
+                        type="date"
+                        className="kairo-input"
+                        value={regForm.dob}
+                        onChange={(e) => setRegForm({ ...regForm, dob: e.target.value })}
+                      />
                     </div>
                   </div>
                 </div>

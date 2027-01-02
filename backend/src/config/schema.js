@@ -10,6 +10,7 @@ const CREATE_STATEMENTS = [
     password_hash VARCHAR(255) NOT NULL,
     status ENUM('pending','approved','active','completed','rejected','disabled') NOT NULL DEFAULT 'pending',
     avatar_url VARCHAR(255) NULL,
+    dob DATE NULL DEFAULT NULL,
     designation VARCHAR(150) NULL,
     department VARCHAR(150) NULL,
     bio TEXT NULL,
@@ -156,6 +157,19 @@ const CREATE_STATEMENTS = [
     CONSTRAINT fk_att_rec_session FOREIGN KEY (session_id) REFERENCES attendance_sessions(id) ON DELETE CASCADE,
     CONSTRAINT fk_att_rec_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_att_rec_marker FOREIGN KEY (marked_by) REFERENCES users(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS birthday_wishes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    wish_year INT NOT NULL,
+    channel ENUM('whatsapp','portal') NOT NULL DEFAULT 'whatsapp',
+    message_text TEXT NULL,
+    wished_by INT NOT NULL,
+    wished_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_bday_wish (student_id, wish_year, channel),
+    CONSTRAINT fk_bw_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_bw_sender FOREIGN KEY (wished_by) REFERENCES users(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
   `CREATE TABLE IF NOT EXISTS demos (
@@ -449,6 +463,7 @@ const MIGRATIONS = [
   ['attendance_records', 'mode', "ALTER TABLE attendance_records ADD COLUMN mode ENUM('Online','Offline') NOT NULL DEFAULT 'Offline'"],
   ['attendance_records', 'reason', 'ALTER TABLE attendance_records ADD COLUMN reason VARCHAR(500) NULL'],
   ['attendance_sessions', 'slot_label', "ALTER TABLE attendance_sessions ADD COLUMN slot_label VARCHAR(40) NOT NULL DEFAULT 'Slot 1'"],
+  ['users', 'dob', 'ALTER TABLE users ADD COLUMN dob DATE NULL DEFAULT NULL'],
 ];
 
 const INDEX_MIGRATIONS = [

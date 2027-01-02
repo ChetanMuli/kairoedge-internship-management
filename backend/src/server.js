@@ -21,6 +21,7 @@ const recycleBinRoutes = require('./routes/recycleBinRoutes');
 const projectRoutes = require('./routes/projectRoutes');
 const collegeRoutes = require('./routes/collegeRoutes');
 const feeRoutes = require('./routes/feeRoutes');
+const birthdayRoutes = require('./routes/birthdayRoutes');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -58,6 +59,7 @@ app.use('/api/recycle-bin', recycleBinRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/colleges', collegeRoutes);
 app.use('/api/fees', feeRoutes);
+app.use('/api/birthdays', birthdayRoutes);
 app.use('/api', documentRoutes);
 app.use('/api', supportRoutes);
 

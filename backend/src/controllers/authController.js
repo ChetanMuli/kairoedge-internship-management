@@ -110,6 +110,7 @@ async function registerStudent(req, res) {
       preferred_domain_id,
       requested_batch_id,
       password,
+      dob,
     } = req.body;
 
     if (!name || !name.trim()) return res.status(400).json({ error: 'Full Name is required' });
@@ -211,12 +212,13 @@ async function registerStudent(req, res) {
 
     const hash = await bcrypt.hash(cleanPassword, 10);
     const approxMonths = durationLabelToMonths(finalDurationLabel);
+    const cleanDob = dob && /^\d{4}-\d{2}-\d{2}$/.test(String(dob).trim()) ? String(dob).trim() : null;
 
     await conn.beginTransaction();
     const [userRes] = await conn.query(
-      `INSERT INTO users (role, name, email, mobile, password_hash, status, avatar_url)
-       VALUES ('student', ?, ?, ?, ?, 'pending', ?)`,
-      [cleanName, cleanEmail, cleanMobile, hash, passportPath]
+      `INSERT INTO users (role, name, email, mobile, password_hash, status, avatar_url, dob)
+       VALUES ('student', ?, ?, ?, ?, 'pending', ?, ?)`,
+      [cleanName, cleanEmail, cleanMobile, hash, passportPath, cleanDob]
     );
     const userId = userRes.insertId;
 
@@ -387,7 +389,7 @@ async function login(req, res) {
 
 async function buildUserPayload(userId) {
   const users = await query(
-    'SELECT id, role, name, email, mobile, status, avatar_url, designation, department, bio, permissions, created_at FROM users WHERE id = ?',
+    "SELECT id, role, name, email, mobile, status, avatar_url, DATE_FORMAT(dob, '%Y-%m-%d') AS dob, designation, department, bio, permissions, created_at FROM users WHERE id = ?",
     [userId]
   );
   if (!users.length) return null;
@@ -437,8 +439,18 @@ async function getMe(req, res) {
 
 async function updateMyProfile(req, res) {
   try {
-    const { name, mobile, designation, department, bio, college, course, year } = req.body;
+    const { name, mobile, dob, designation, department, bio, college, course, year } = req.body;
     const files = req.files || {};
+    const hasDobField = dob !== undefined;
+    const cleanDob =
+      dob === undefined || dob === null || String(dob).trim() === ''
+        ? null
+        : /^\d{4}-\d{2}-\d{2}$/.test(String(dob).trim())
+        ? String(dob).trim()
+        : null;
+    if (hasDobField && dob && !cleanDob) {
+      return res.status(400).json({ error: 'Invalid Date of Birth format (expected YYYY-MM-DD)' });
+    }
 
     const avatarPath = files.avatar?.[0] ? `/uploads/avatars/${files.avatar[0].filename}` : null;
     const aadhaarPath = files.aadhaar?.[0] ? `/uploads/student_docs/${files.aadhaar[0].filename}` : null;
@@ -461,6 +473,7 @@ async function updateMyProfile(req, res) {
         `UPDATE users
          SET name = COALESCE(?, name),
              mobile = ?,
+             dob = ${hasDobField ? '?' : 'dob'},
              designation = COALESCE(?, designation),
              department = COALESCE(?, department),
              bio = COALESCE(?, bio),
@@ -469,6 +482,7 @@ async function updateMyProfile(req, res) {
         [
           name?.trim() || null,
           cleanMobile,
+          ...(hasDobField ? [cleanDob] : []),
           designation ?? null,
           department ?? null,
           bio ?? null,
@@ -480,6 +494,7 @@ async function updateMyProfile(req, res) {
       await query(
         `UPDATE users
          SET name = COALESCE(?, name),
+             dob = ${hasDobField ? '?' : 'dob'},
              designation = COALESCE(?, designation),
              department = COALESCE(?, department),
              bio = COALESCE(?, bio),
@@ -487,6 +502,7 @@ async function updateMyProfile(req, res) {
          WHERE id = ?`,
         [
           name?.trim() || null,
+          ...(hasDobField ? [cleanDob] : []),
           designation ?? null,
           department ?? null,
           bio ?? null,
