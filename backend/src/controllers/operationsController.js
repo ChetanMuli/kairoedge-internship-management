@@ -122,9 +122,11 @@ async function listOpsContext(req, res) {
 async function listTasks(req, res) {
   try {
     let sql = `
-      SELECT t.*, b.name AS batch_name, d.name AS domain_name,
+      SELECT t.*, DATE_FORMAT(t.deadline, '%Y-%m-%d %H:%i') AS deadline,
+             b.name AS batch_name, d.name AS domain_name,
              s.name AS student_name, c.name AS creator_name,
              CASE
+               WHEN t.is_assigned = 0 THEN 0
                WHEN t.student_id IS NOT NULL THEN 1
                WHEN t.batch_id IS NOT NULL THEN (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.batch_id = t.batch_id AND su.deleted_at IS NULL AND su.status IN ('approved','active','completed'))
                WHEN t.domain_id IS NOT NULL THEN (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.domain_id = t.domain_id AND su.deleted_at IS NULL AND su.status IN ('approved','active','completed'))
@@ -153,15 +155,46 @@ async function listTasks(req, res) {
   }
 }
 
+async function notifyTaskTargets({ student_id, batch_id, domain_id, title, deadline, actorName }) {
+  let targets = [];
+  if (student_id) {
+    targets = [{ user_id: Number(student_id) }];
+  } else if (batch_id) {
+    targets = await query(
+      "SELECT sp.user_id FROM student_profiles sp JOIN users u ON u.id = sp.user_id WHERE sp.batch_id = ? AND u.deleted_at IS NULL AND u.status IN ('approved','active','completed')",
+      [Number(batch_id)]
+    );
+  } else if (domain_id) {
+    targets = await query(
+      "SELECT sp.user_id FROM student_profiles sp JOIN users u ON u.id = sp.user_id WHERE sp.domain_id = ? AND u.deleted_at IS NULL AND u.status IN ('approved','active','completed')",
+      [Number(domain_id)]
+    );
+  }
+  for (const st of targets) {
+    await createNotification({
+      userId: st.user_id,
+      title: 'New Task Assigned',
+      message: `${actorName} assigned "${title}".${deadline ? ` Deadline: ${deadline}` : ''}`,
+      type: 'task',
+    });
+  }
+  return targets.length;
+}
+
 async function createTask(req, res) {
   try {
     await assertTeacherPerm(req.user, 'can_manage_tasks');
-    const { title, description, batch_id, domain_id, student_id, deadline, max_marks } = req.body;
-    if (!title?.trim() || !deadline) {
-      return res.status(400).json({ error: 'Task title and deadline are required' });
+    const { title, description, batch_id, domain_id, student_id, deadline, max_marks, assign_now } = req.body;
+    const isAssignNow = assign_now !== false && assign_now !== 'false' && assign_now !== '0' && assign_now !== 0;
+
+    if (!title?.trim()) {
+      return res.status(400).json({ error: 'Task title is required' });
     }
-    if (!batch_id && !domain_id && !student_id) {
-      return res.status(400).json({ error: 'Assign task to a batch, domain, or specific student' });
+    if (isAssignNow && !deadline) {
+      return res.status(400).json({ error: 'Deadline is required when assigning a task immediately' });
+    }
+    if (isAssignNow && !batch_id && !domain_id && !student_id) {
+      return res.status(400).json({ error: 'Select a batch, domain, or student to assign the task' });
     }
 
     if (req.user.role === 'teacher' && batch_id) {
@@ -173,11 +206,11 @@ async function createTask(req, res) {
     const file = req.file;
     const attachmentPath = file ? `/uploads/tasks/${file.filename}` : null;
     const attachmentName = file ? file.originalname : null;
-    const formattedDeadline = deadline.replace('T', ' ').slice(0, 19);
+    const formattedDeadline = deadline ? String(deadline).replace('T', ' ').slice(0, 19) : null;
 
     const result = await query(
-      `INSERT INTO tasks (batch_id, domain_id, student_id, created_by, title, description, attachment_path, attachment_name, deadline, max_marks)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (batch_id, domain_id, student_id, created_by, title, description, attachment_path, attachment_name, deadline, max_marks, is_assigned, assigned_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         batch_id ? Number(batch_id) : null,
         domain_id ? Number(domain_id) : null,
@@ -189,39 +222,136 @@ async function createTask(req, res) {
         attachmentName,
         formattedDeadline,
         Number(max_marks || 100),
+        isAssignNow ? 1 : 0,
+        isAssignNow ? new Date() : null,
       ]
     );
 
-    let targets = [];
-    if (student_id) {
-      targets = [{ user_id: Number(student_id) }];
-    } else if (batch_id) {
-      targets = await query('SELECT user_id FROM student_profiles WHERE batch_id = ?', [Number(batch_id)]);
-    } else if (domain_id) {
-      targets = await query('SELECT user_id FROM student_profiles WHERE domain_id = ?', [Number(domain_id)]);
-    }
-
-    for (const st of targets) {
-      await createNotification({
-        userId: st.user_id,
-        title: 'New Task Assigned',
-        message: `${req.user.name} assigned "${title.trim()}". Deadline: ${formattedDeadline}`,
-        type: 'task',
+    if (isAssignNow) {
+      await notifyTaskTargets({
+        student_id,
+        batch_id,
+        domain_id,
+        title: title.trim(),
+        deadline: formattedDeadline,
+        actorName: req.user.name,
       });
     }
 
     await logAudit({
       user: req.user,
-      action: 'TASK_CREATED',
+      action: isAssignNow ? 'TASK_CREATED' : 'TASK_DRAFT_SAVED',
       entityType: 'task',
       entityId: result.insertId,
-      details: { title: title.trim(), batch_id, domain_id, student_id },
+      details: { title: title.trim(), batch_id, domain_id, student_id, is_assigned: isAssignNow ? 1 : 0 },
       req,
     });
 
-    res.status(201).json({ id: result.insertId, message: 'Task assigned successfully' });
+    res.status(201).json({
+      id: result.insertId,
+      is_assigned: isAssignNow ? 1 : 0,
+      message: isAssignNow
+        ? 'Task assigned to students successfully'
+        : 'Task PDF saved as Draft (students cannot see it until you click Assign)',
+    });
   } catch (err) {
     console.error('createTask error:', err);
+    res.status(err.statusCode || 500).json({ error: err.message || 'Failed to save task' });
+  }
+}
+
+async function assignTask(req, res) {
+  try {
+    await assertTeacherPerm(req.user, 'can_manage_tasks');
+    const taskId = Number(req.params.taskId);
+    const rows = await query('SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL', [taskId]);
+    if (!rows.length) return res.status(404).json({ error: 'Task not found' });
+    const existing = rows[0];
+
+    const wantAssigned =
+      req.body.is_assigned === undefined
+        ? true
+        : Boolean(req.body.is_assigned && req.body.is_assigned !== '0' && req.body.is_assigned !== 'false');
+
+    if (!wantAssigned) {
+      await query('UPDATE tasks SET is_assigned = 0, assigned_at = NULL WHERE id = ?', [taskId]);
+      await logAudit({
+        user: req.user,
+        action: 'TASK_UNASSIGNED',
+        entityType: 'task',
+        entityId: taskId,
+        details: { title: existing.title },
+        req,
+      });
+      return res.json({ message: 'Task moved to Draft (hidden from students)', is_assigned: 0 });
+    }
+
+    let nextBatchId = existing.batch_id;
+    let nextDomainId = existing.domain_id;
+    let nextStudentId = existing.student_id;
+
+    if (req.body.targetType === 'batch') {
+      nextBatchId = req.body.batch_id ? Number(req.body.batch_id) : null;
+      nextDomainId = null;
+      nextStudentId = null;
+    } else if (req.body.targetType === 'domain') {
+      nextBatchId = null;
+      nextDomainId = req.body.domain_id ? Number(req.body.domain_id) : null;
+      nextStudentId = null;
+    } else if (req.body.targetType === 'student') {
+      nextBatchId = null;
+      nextDomainId = null;
+      nextStudentId = req.body.student_id ? Number(req.body.student_id) : null;
+    } else {
+      if (req.body.batch_id !== undefined) nextBatchId = req.body.batch_id ? Number(req.body.batch_id) : null;
+      if (req.body.domain_id !== undefined) nextDomainId = req.body.domain_id ? Number(req.body.domain_id) : null;
+      if (req.body.student_id !== undefined) nextStudentId = req.body.student_id ? Number(req.body.student_id) : null;
+    }
+
+    if (!nextBatchId && !nextDomainId && !nextStudentId) {
+      return res.status(400).json({ error: 'Please select an internship batch, domain, or student to assign this task' });
+    }
+    if (req.user.role === 'teacher' && nextBatchId) {
+      if (!(await teacherOwnsBatch(req.user.id, nextBatchId))) {
+        return res.status(403).json({ error: 'You can only assign tasks to your assigned internships' });
+      }
+    }
+
+    const formattedDeadline = req.body.deadline
+      ? String(req.body.deadline).replace('T', ' ').slice(0, 19)
+      : existing.deadline;
+    if (!formattedDeadline) {
+      return res.status(400).json({ error: 'Please set a deadline before assigning the task to students' });
+    }
+
+    await query(
+      `UPDATE tasks
+       SET batch_id = ?, domain_id = ?, student_id = ?, deadline = ?, is_assigned = 1, assigned_at = NOW()
+       WHERE id = ?`,
+      [nextBatchId, nextDomainId, nextStudentId, formattedDeadline, taskId]
+    );
+
+    const notified = await notifyTaskTargets({
+      student_id: nextStudentId,
+      batch_id: nextBatchId,
+      domain_id: nextDomainId,
+      title: existing.title,
+      deadline: String(formattedDeadline).slice(0, 16),
+      actorName: req.user.name,
+    });
+
+    await logAudit({
+      user: req.user,
+      action: 'TASK_ASSIGNED',
+      entityType: 'task',
+      entityId: taskId,
+      details: { title: existing.title, batch_id: nextBatchId, domain_id: nextDomainId, student_id: nextStudentId, notified },
+      req,
+    });
+
+    res.json({ message: `Task assigned to ${notified} student(s)!`, is_assigned: 1 });
+  } catch (err) {
+    console.error('assignTask error:', err);
     res.status(err.statusCode || 500).json({ error: err.message || 'Failed to assign task' });
   }
 }
@@ -630,13 +760,27 @@ async function getSessionRoster(req, res) {
 
     const roster = await query(
       `SELECT u.id AS student_id, u.name, u.email, u.mobile,
+              (
+                SELECT COALESCE(NULLIF(TRIM(s2.slot_label), ''), 'Slot 1')
+                FROM attendance_records ar2
+                JOIN attendance_sessions s2 ON s2.id = ar2.session_id
+                WHERE ar2.student_id = u.id AND s2.batch_id = s.batch_id AND s2.session_date = s.session_date AND s2.id != s.id AND ar2.status = 'Present'
+                LIMIT 1
+              ) AS other_slot_label,
               COALESCE(
                 ar.status,
-                IF(s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to,
-                  'Waiting',
-                  IF(s.session_date >= CURDATE() AND (SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(s2.slot_label), ''), 'Slot 1')) FROM attendance_sessions s2 WHERE s2.batch_id = s.batch_id AND s2.session_date = s.session_date) < 2,
-                    'Pending',
-                    'Absent'
+                IF(EXISTS (
+                  SELECT 1 FROM attendance_records ar2
+                  JOIN attendance_sessions s2 ON s2.id = ar2.session_id
+                  WHERE ar2.student_id = u.id AND s2.batch_id = s.batch_id AND s2.session_date = s.session_date AND s2.id != s.id AND ar2.status = 'Present'
+                ),
+                  'OtherSlot',
+                  IF(s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to,
+                    'Waiting',
+                    IF(s.session_date >= CURDATE() AND (SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(s2.slot_label), ''), 'Slot 1')) FROM attendance_sessions s2 WHERE s2.batch_id = s.batch_id AND s2.session_date = s.session_date) < 2,
+                      'Pending',
+                      'Absent'
+                    )
                   )
                 )
               ) AS status,
@@ -891,6 +1035,7 @@ module.exports = {
   listOpsContext,
   listTasks,
   createTask,
+  assignTask,
   deleteTask,
   getTaskSubmissions,
   listPendingVerifications,

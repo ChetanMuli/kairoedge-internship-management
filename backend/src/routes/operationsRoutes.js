@@ -12,6 +12,7 @@ router.get('/context', ctrl.listOpsContext);
 // Tasks & Verification
 router.get('/tasks', ctrl.listTasks);
 router.post('/tasks', taskUpload.single('attachment'), ctrl.createTask);
+router.put('/tasks/:taskId/assign', ctrl.assignTask);
 router.delete('/tasks/:taskId', ctrl.deleteTask);
 router.get('/tasks/:taskId/submissions', ctrl.getTaskSubmissions);
 router.get('/submissions', ctrl.listPendingVerifications);

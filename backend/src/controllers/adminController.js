@@ -242,12 +242,37 @@ async function getStudentDetail(req, res) {
     const student = rows[0];
 
     const attendanceRows = await query(
-      `SELECT s.session_date, s.topic, COALESCE(ar.status, IF(s.open_to <= NOW(), 'Absent', 'Open')) AS status
+      `SELECT DATE_FORMAT(s.session_date, '%Y-%m-%d') AS session_date,
+              s.topic,
+              COALESCE(NULLIF(TRIM(s.slot_label), ''), 'Slot 1') AS slot_label,
+              ar.mode AS attendance_mode,
+              ar.reason AS absence_reason,
+              (
+                SELECT COALESCE(NULLIF(TRIM(s2.slot_label), ''), 'Slot 1')
+                FROM attendance_records ar2
+                JOIN attendance_sessions s2 ON s2.id = ar2.session_id
+                WHERE ar2.student_id = ? AND s2.batch_id = s.batch_id AND s2.session_date = s.session_date AND s2.id != s.id AND ar2.status = 'Present'
+                LIMIT 1
+              ) AS other_slot_label,
+              CASE
+                WHEN ar.status IS NOT NULL THEN ar.status
+                WHEN EXISTS (
+                  SELECT 1 FROM attendance_records ar2
+                  JOIN attendance_sessions s2 ON s2.id = ar2.session_id
+                  WHERE ar2.student_id = ? AND s2.batch_id = s.batch_id AND s2.session_date = s.session_date AND ar2.status = 'Present'
+                ) THEN 'OtherSlot'
+                WHEN s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to THEN 'Open'
+                WHEN s.session_date >= CURDATE() AND (
+                  SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(s3.slot_label), ''), 'Slot 1'))
+                  FROM attendance_sessions s3 WHERE s3.batch_id = s.batch_id AND s3.session_date = s.session_date
+                ) < 2 THEN 'Pending'
+                ELSE 'Absent'
+              END AS status
        FROM attendance_sessions s
        LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = ?
        WHERE s.batch_id = ?
-       ORDER BY s.session_date DESC LIMIT 20`,
-      [studentId, student.batch_id || -1]
+       ORDER BY s.session_date DESC, s.id DESC LIMIT 30`,
+      [studentId, studentId, studentId, student.batch_id || -1]
     );
 
     const submissions = await query(
@@ -293,6 +318,7 @@ async function getStudentDetail(req, res) {
       letters,
       activeDomains,
       batches,
+      canAssignLetters: true,
       canViewFees: true,
       feeSummary: feeData?.student || null,
       feePayments: feeData?.payments || [],

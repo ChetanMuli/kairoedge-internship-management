@@ -50,6 +50,7 @@ export default function StudentDetailModal({
   const [newPwd, setNewPwd] = useState('');
   const [showNewPwd, setShowNewPwd] = useState(false);
   const [savingPwd, setSavingPwd] = useState(false);
+  const [assigningType, setAssigningType] = useState('');
   const [letterPreview, setLetterPreview] = useState({
     open: false,
     title: '',
@@ -782,138 +783,179 @@ export default function StudentDetailModal({
           )}
 
           {/* Issued Letters & Certificates Full View */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <h4 className="text-sm font-display font-bold text-[#07152E] flex items-center gap-2">
-                <Award className="w-4 h-4 text-[#0062E6]" />
-                Issued Letters &amp; Certificates ({data.letters.length})
-              </h4>
-              {mode === 'admin' && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-[#475D7D] mr-1">Quick Assign:</span>
-                  {['offer', 'joining', 'completion'].map((lType) => (
-                    <button
-                      key={lType}
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const res = await api.post('/letters/assign', {
-                            student_id: data.student.id,
-                            type: lType,
-                          });
-                          toast.success(res.data.message);
-                          if (res.data.skipped?.length) {
-                            toast.error(res.data.skipped[0].reason);
-                          }
-                          loadDetail();
-                          onUpdated?.();
-                        } catch (err) {
-                          toast.error(err.response?.data?.error || 'Could not assign letter');
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#0062E6] text-white text-[11px] font-bold uppercase hover:bg-[#0052CC]"
-                    >
-                      + {lType}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+          {(() => {
+            const canManageLetters = mode === 'admin' || Boolean(data.canAssignLetters);
+            const handleQuickAssign = async (lType) => {
+              const existing = (data.letters || []).find((x) => x.type === lType);
+              setAssigningType(lType);
+              try {
+                if (existing) {
+                  await api.put(`/letters/${existing.id}/assignment`, { assigned_to_student: true });
+                  toast.success(`${LETTER_LABELS[lType] || lType} assigned & made visible to student`);
+                } else {
+                  const res = await api.post('/letters/assign', {
+                    student_id: data.student.id,
+                    type: lType,
+                  });
+                  toast.success(res.data.message || `${LETTER_LABELS[lType] || lType} assigned!`);
+                  if (res.data.skipped?.length) {
+                    toast.error(res.data.skipped[0].reason);
+                  }
+                }
+                await loadDetail();
+                onUpdated?.();
+              } catch (err) {
+                toast.error(err.response?.data?.error || 'Could not assign letter');
+              } finally {
+                setAssigningType('');
+              }
+            };
 
-            {data.letters.length === 0 ? (
-              <p className="text-xs text-[#475D7D]">No letters issued for this student yet.</p>
-            ) : (
-              <div className="space-y-2">
-                {data.letters.map((l) => {
-                  const isAssigned = Number(l.assigned_to_student) === 1;
-                  return (
-                    <div
-                      key={l.id}
-                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 p-3 rounded-xl bg-white border border-blue-600/10 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#0062E6] font-bold text-[10px] uppercase">
-                            {LETTER_LABELS[l.type] || l.type}
-                          </span>
-                          <span className="font-mono font-bold text-[#07152E]">{l.ref_no}</span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              isAssigned
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+            return (
+              <div className="p-4 sm:p-5 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <h4 className="text-sm font-display font-bold text-[#07152E] flex items-center gap-2">
+                    <Award className="w-4 h-4 text-[#0062E6]" />
+                    Issued Letters &amp; Certificates ({data.letters.length})
+                  </h4>
+                  {canManageLetters && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-[#475D7D] mr-1">Quick Assign:</span>
+                      {['offer', 'joining', 'completion'].map((lType) => {
+                        const existing = (data.letters || []).find((x) => x.type === lType);
+                        const isVisible = existing && Number(existing.assigned_to_student) === 1;
+                        const busy = assigningType === lType;
+                        if (isVisible) {
+                          return (
+                            <span
+                              key={lType}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold uppercase"
+                              title="Already issued & visible to student"
+                            >
+                              ✓ {lType}
+                            </span>
+                          );
+                        }
+                        return (
+                          <button
+                            key={lType}
+                            type="button"
+                            disabled={Boolean(assigningType)}
+                            onClick={() => handleQuickAssign(lType)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase disabled:opacity-60 ${
+                              existing
+                                ? 'bg-amber-500 text-white hover:bg-amber-600'
+                                : 'bg-[#0062E6] text-white hover:bg-[#0052CC]'
                             }`}
                           >
-                            {isAssigned ? 'Visible to Student' : 'Hidden from Student'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#475D7D] mt-1">
-                          Issued: {l.generated_at ? String(l.generated_at).slice(0, 10) : '—'}
-                          {l.generated_by_name ? ` · By ${l.generated_by_name}` : ''}
-                          {Number(l.download_count || 0) > 0 ? ` · ${l.download_count} download(s)` : ''}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openLetterPreview(l.type, l.ref_no)}
-                          className="text-[#07152E] font-bold hover:text-[#0062E6] inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 hover:bg-[#F4F8FD]"
-                        >
-                          <Eye className="w-3 h-3" /> View
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadFile(`/letters/${data.student.id}/${l.type}?format=pdf`, `${l.ref_no}.pdf`)
-                          }
-                          className="text-[#0062E6] font-bold hover:underline inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EFF6FF]"
-                        >
-                          <Download className="w-3 h-3" /> PDF
-                        </button>
-                        {mode === 'admin' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await api.put(`/letters/${l.id}/assignment`, { assigned: !isAssigned });
-                                  toast.success(isAssigned ? 'Hidden from student portal' : 'Visible in student portal');
-                                  loadDetail();
-                                  onUpdated?.();
-                                } catch (err) {
-                                  toast.error(err.response?.data?.error || 'Could not update visibility');
-                                }
-                              }}
-                              className="text-[#475D7D] font-semibold hover:text-[#07152E] px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
-                            >
-                              {isAssigned ? 'Hide' : 'Assign'}
-                            </button>
-                            <button
-                              type="button"
-                              title="Remove letter to Recycle Bin"
-                              onClick={async () => {
-                                try {
-                                  await api.delete(`/letters/${l.id}`);
-                                  toast.success('Letter moved to Recycle Bin');
-                                  loadDetail();
-                                  onUpdated?.();
-                                } catch (err) {
-                                  toast.error(err.response?.data?.error || 'Could not remove letter');
-                                }
-                              }}
-                              className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
+                            {busy ? 'Assigning...' : existing ? `Assign ${lType}` : `+ ${lType}`}
+                          </button>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  )}
+                </div>
+
+                {data.letters.length === 0 ? (
+                  <p className="text-xs text-[#475D7D]">No letters issued for this student yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {data.letters.map((l) => {
+                      const isAssigned = Number(l.assigned_to_student) === 1;
+                      return (
+                        <div
+                          key={l.id}
+                          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 p-3 rounded-xl bg-white border border-blue-600/10 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#0062E6] font-bold text-[10px] uppercase">
+                                {LETTER_LABELS[l.type] || l.type}
+                              </span>
+                              <span className="font-mono font-bold text-[#07152E]">{l.ref_no}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  isAssigned
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                }`}
+                              >
+                                {isAssigned ? 'Visible to Student' : 'Hidden from Student'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#475D7D] mt-1">
+                              Issued: {l.generated_at ? String(l.generated_at).slice(0, 10) : '—'}
+                              {l.generated_by_name ? ` · By ${l.generated_by_name}` : ''}
+                              {Number(l.download_count || 0) > 0 ? ` · ${l.download_count} download(s)` : ''}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openLetterPreview(l.type, l.ref_no)}
+                              className="text-[#07152E] font-bold hover:text-[#0062E6] inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 hover:bg-[#F4F8FD]"
+                            >
+                              <Eye className="w-3 h-3" /> View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadFile(`/letters/${data.student.id}/${l.type}?format=pdf`, `${l.ref_no}.pdf`)
+                              }
+                              className="text-[#0062E6] font-bold hover:underline inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EFF6FF]"
+                            >
+                              <Download className="w-3 h-3" /> PDF
+                            </button>
+                            {canManageLetters && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await api.put(`/letters/${l.id}/assignment`, {
+                                        assigned_to_student: !isAssigned,
+                                      });
+                                      toast.success(
+                                        isAssigned ? 'Hidden from student portal' : 'Assigned & visible in student portal'
+                                      );
+                                      loadDetail();
+                                      onUpdated?.();
+                                    } catch (err) {
+                                      toast.error(err.response?.data?.error || 'Could not update visibility');
+                                    }
+                                  }}
+                                  className="text-[#475D7D] font-semibold hover:text-[#07152E] px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                                >
+                                  {isAssigned ? 'Hide' : 'Assign'}
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Remove letter to Recycle Bin"
+                                  onClick={async () => {
+                                    try {
+                                      await api.delete(`/letters/${l.id}`);
+                                      toast.success('Letter moved to Recycle Bin');
+                                      loadDetail();
+                                      onUpdated?.();
+                                    } catch (err) {
+                                      toast.error(err.response?.data?.error || 'Could not remove letter');
+                                    }
+                                  }}
+                                  className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            );
+          })()}
 
           {/* 2-Column Operational Summary */}
           <div className="grid md:grid-cols-2 gap-4">
@@ -921,14 +963,34 @@ export default function StudentDetailModal({
               <p className="text-xs font-bold text-[#07152E] flex items-center gap-1.5 mb-2">
                 <CalendarCheck className="w-4 h-4 text-[#0062E6]" /> Recent Attendance ({data.attendanceRows.length})
               </p>
-              <div className="space-y-1.5 max-h-40 overflow-y-auto text-xs">
+              <div className="space-y-1.5 max-h-48 overflow-y-auto text-xs pr-1">
                 {data.attendanceRows.length === 0 ? (
                   <p className="text-[#475D7D]">No sessions yet.</p>
                 ) : (
                   data.attendanceRows.map((a, i) => (
-                    <div key={i} className="flex justify-between">
-                      <span className="text-[#475D7D]">{a.session_date}</span>
-                      <StatusBadge status={a.status} />
+                    <div key={i} className="flex items-center justify-between gap-2 py-1 border-b border-blue-600/5 last:border-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[#07152E] font-medium whitespace-nowrap">
+                          {String(a.session_date || '').slice(0, 10)}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0062E6] border border-blue-200 text-[10px] font-bold shrink-0">
+                          {a.slot_label || 'Slot 1'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {a.status === 'Present' && a.attendance_mode && (
+                          <span className="text-[10px] font-semibold text-[#475D7D]">
+                            {a.attendance_mode}
+                          </span>
+                        )}
+                        {a.status === 'OtherSlot' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">
+                            Present ({a.other_slot_label || 'Other Slot'})
+                          </span>
+                        ) : (
+                          <StatusBadge status={a.status} />
+                        )}
+                      </div>
                     </div>
                   ))
                 )}

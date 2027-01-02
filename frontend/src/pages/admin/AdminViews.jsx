@@ -3657,7 +3657,7 @@ export function AdminReportsView() {
                   onChange={(val) => setFilters({ ...filters, att_mode: val })}
                   options={[
                     { value: 'student-wise', label: 'Student-Wise Summary' },
-                    { value: 'daily', label: 'Daily Attendance Register' },
+                    { value: 'daily', label: 'Daily Attendance (1 Row / Date)' },
                     { value: 'weekly', label: 'Weekly Attendance Report' },
                     { value: 'monthly', label: 'Monthly Attendance Report' },
                     { value: 'college-wise', label: 'College-Wise Summary' },

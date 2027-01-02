@@ -97,8 +97,10 @@ const CREATE_STATEMENTS = [
     description TEXT NULL,
     attachment_path VARCHAR(255) NULL,
     attachment_name VARCHAR(255) NULL,
-    deadline DATETIME NOT NULL,
+    deadline DATETIME NULL,
     max_marks INT NOT NULL DEFAULT 100,
+    is_assigned TINYINT(1) NOT NULL DEFAULT 1,
+    assigned_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_tasks_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE,
     CONSTRAINT fk_tasks_domain FOREIGN KEY (domain_id) REFERENCES domains(id) ON DELETE SET NULL,
@@ -466,6 +468,8 @@ const MIGRATIONS = [
   ['letters', 'assigned_to_student', 'ALTER TABLE letters ADD COLUMN assigned_to_student TINYINT(1) NOT NULL DEFAULT 1'],
   ['announcements', 'internship_type', "ALTER TABLE announcements ADD COLUMN internship_type VARCHAR(60) NULL DEFAULT 'all'"],
   ['tasks', 'student_id', 'ALTER TABLE tasks ADD COLUMN student_id INT NULL'],
+  ['tasks', 'is_assigned', 'ALTER TABLE tasks ADD COLUMN is_assigned TINYINT(1) NOT NULL DEFAULT 1'],
+  ['tasks', 'assigned_at', 'ALTER TABLE tasks ADD COLUMN assigned_at DATETIME NULL'],
   ['attendance_sessions', 'is_active', 'ALTER TABLE attendance_sessions ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1'],
   ['task_submissions', 'screenshots_json', 'ALTER TABLE task_submissions ADD COLUMN screenshots_json TEXT NULL'],
   ['users', 'deleted_at', 'ALTER TABLE users ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL'],
@@ -512,6 +516,7 @@ async function initSchema() {
       await pool.query(alterSql);
     }
   }
+  await pool.query('ALTER TABLE tasks MODIFY COLUMN deadline DATETIME NULL').catch(() => {});
   for (const [table, idxName, createIdxSql] of INDEX_MIGRATIONS) {
     const [idxs] = await pool.query(`SHOW INDEX FROM \`${table}\` WHERE Key_name = ?`, [idxName]);
     if (!idxs.length) {

@@ -534,7 +534,7 @@ async function fetchAttendanceReportData(req) {
       { label: 'Mobile', key: 'student_mobile', width: 12 },
       { label: 'College', key: 'college', width: 24 },
       { label: 'Internship', key: 'batch_name', width: 18 },
-      { label: 'Sessions', key: 'total', width: 9, align: 'right' },
+      { label: 'Total Days', key: 'total', width: 10, align: 'right' },
       { label: 'Present', key: 'present', width: 9, align: 'right' },
       { label: 'Online', key: 'online', width: 8, align: 'right' },
       { label: 'Offline', key: 'offline', width: 8, align: 'right' },
@@ -585,7 +585,7 @@ async function fetchAttendanceReportData(req) {
       { label: 'Mobile', key: 'student_mobile', width: 12 },
       { label: 'College', key: 'college', width: 24 },
       { label: 'Internship', key: 'batch_name', width: 18 },
-      { label: 'Sessions', key: 'total', width: 9, align: 'right' },
+      { label: 'Total Days', key: 'total', width: 10, align: 'right' },
       { label: 'Present', key: 'present', width: 9, align: 'right' },
       { label: 'Online', key: 'online', width: 8, align: 'right' },
       { label: 'Offline', key: 'offline', width: 8, align: 'right' },
@@ -637,7 +637,7 @@ async function fetchAttendanceReportData(req) {
     const columns = [
       { label: 'College Name', key: 'college', width: 34 },
       { label: 'Students', key: 'student_count', width: 10, align: 'right' },
-      { label: 'Session Logs', key: 'total', width: 12, align: 'right' },
+      { label: 'Total Days', key: 'total', width: 12, align: 'right' },
       { label: 'Present', key: 'present', width: 10, align: 'right' },
       { label: 'Online', key: 'online', width: 9, align: 'right' },
       { label: 'Offline', key: 'offline', width: 9, align: 'right' },
@@ -688,7 +688,7 @@ async function fetchAttendanceReportData(req) {
     { label: 'Mobile', key: 'student_mobile', width: 12 },
     { label: 'College', key: 'college', width: 22 },
     { label: 'Internship', key: 'batch_name', width: 16 },
-    { label: 'Sessions', key: 'total', width: 8, align: 'right' },
+    { label: 'Total Days', key: 'total', width: 9, align: 'right' },
     { label: 'Present', key: 'present', width: 8, align: 'right' },
     { label: 'Online', key: 'online', width: 8, align: 'right' },
     { label: 'Offline', key: 'offline', width: 8, align: 'right' },
@@ -730,7 +730,7 @@ async function fetchTaskReportData(req) {
     LEFT JOIN domains d ON d.id = COALESCE(t.domain_id, sp.domain_id)
     LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
     LEFT JOIN task_submissions ts ON ts.task_id = t.id AND ts.student_id = u.id
-    WHERE t.deleted_at IS NULL AND u.role = 'student' AND u.status IN ('approved','active','completed')
+    WHERE t.deleted_at IS NULL AND t.is_assigned = 1 AND u.role = 'student' AND u.status IN ('approved','active','completed')
   `;
   const params = [];
 

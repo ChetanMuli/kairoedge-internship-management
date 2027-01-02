@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileArchive,
   FileText,
   Globe,
@@ -20,6 +21,7 @@ import {
   Radio,
   RefreshCw,
   Search,
+  Send,
   Trash2,
   Users,
   X,
@@ -52,6 +54,17 @@ export function TasksAndVerifyView() {
     deadline: '',
     max_marks: 100,
     attachment: null,
+    assign_now: false,
+  });
+  const [assignModal, setAssignModal] = useState({
+    open: false,
+    task: null,
+    targetType: 'batch',
+    batch_id: '',
+    domain_id: '',
+    student_id: '',
+    deadline: '',
+    saving: false,
   });
 
   const [taskSubsModal, setTaskSubsModal] = useState(null);
@@ -111,12 +124,13 @@ export function TasksAndVerifyView() {
       if (form.targetType === 'batch' && form.batch_id) fd.append('batch_id', form.batch_id);
       if (form.targetType === 'domain' && form.domain_id) fd.append('domain_id', form.domain_id);
       if (form.targetType === 'student' && form.student_id) fd.append('student_id', form.student_id);
-      fd.append('deadline', form.deadline);
+      if (form.deadline) fd.append('deadline', form.deadline);
       fd.append('max_marks', String(form.max_marks));
+      fd.append('assign_now', form.assign_now ? '1' : '0');
       if (form.attachment) fd.append('attachment', form.attachment);
 
-      await api.post('/ops/tasks', fd);
-      toast.success('Task assigned successfully!');
+      const res = await api.post('/ops/tasks', fd);
+      toast.success(res.data?.message || (form.assign_now ? 'Task assigned!' : 'Task PDF saved as Draft!'));
       setCreateOpen(false);
       setForm({
         title: '',
@@ -128,10 +142,68 @@ export function TasksAndVerifyView() {
         deadline: '',
         max_marks: 100,
         attachment: null,
+        assign_now: false,
+      });
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to save task');
+    }
+  };
+
+  const openAssignDraftModal = (t) => {
+    const inferredType = t.student_id ? 'student' : t.domain_id && !t.batch_id ? 'domain' : 'batch';
+    const rawDeadline = t.deadline ? String(t.deadline).replace(' ', 'T').slice(0, 16) : '';
+    setAssignModal({
+      open: true,
+      task: t,
+      targetType: inferredType,
+      batch_id: t.batch_id ? String(t.batch_id) : '',
+      domain_id: t.domain_id ? String(t.domain_id) : '',
+      student_id: t.student_id ? String(t.student_id) : '',
+      deadline: rawDeadline,
+      saving: false,
+    });
+  };
+
+  const handleAssignDraftSubmit = async (e) => {
+    e.preventDefault();
+    if (!assignModal.task) return;
+    setAssignModal((p) => ({ ...p, saving: true }));
+    try {
+      const payload = {
+        is_assigned: true,
+        targetType: assignModal.targetType,
+        batch_id: assignModal.targetType === 'batch' ? assignModal.batch_id || null : null,
+        domain_id: assignModal.targetType === 'domain' ? assignModal.domain_id || null : null,
+        student_id: assignModal.targetType === 'student' ? assignModal.student_id || null : null,
+        deadline: assignModal.deadline || null,
+      };
+      const res = await api.put(`/ops/tasks/${assignModal.task.id}/assign`, payload);
+      toast.success(res.data?.message || 'Task assigned to students!');
+      setAssignModal({
+        open: false,
+        task: null,
+        targetType: 'batch',
+        batch_id: '',
+        domain_id: '',
+        student_id: '',
+        deadline: '',
+        saving: false,
       });
       loadAll();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to assign task');
+      setAssignModal((p) => ({ ...p, saving: false }));
+    }
+  };
+
+  const handleUnassignToDraft = async (taskId) => {
+    try {
+      const res = await api.put(`/ops/tasks/${taskId}/assign`, { is_assigned: false });
+      toast.success(res.data?.message || 'Moved back to Draft');
+      loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not update task status');
     }
   };
 
@@ -175,8 +247,11 @@ export function TasksAndVerifyView() {
   const qLower = taskFilters.search.trim().toLowerCase();
 
   const filteredTasks = tasks.filter((t) => {
+    const isDraft = Number(t.is_assigned) === 0;
     if (taskFilters.batch_id && String(t.batch_id || '') !== String(taskFilters.batch_id)) return false;
     if (taskFilters.domain_id && String(t.domain_id || '') !== String(taskFilters.domain_id)) return false;
+    if (taskFilters.status === 'Draft' && !isDraft) return false;
+    if (taskFilters.status === 'AssignedLive' && isDraft) return false;
     if (taskFilters.status === 'Submitted' && Number(t.submission_count || 0) <= Number(t.reviewed_count || 0)) return false;
     if (taskFilters.status === 'Reviewed' && Number(t.reviewed_count || 0) === 0) return false;
     if (qLower) {
@@ -210,9 +285,11 @@ export function TasksAndVerifyView() {
   if (loading) return <LoadingSpinner />;
 
   const unverifiedCount = queue.filter((q) => q.status === 'Submitted').length;
-  const totalAssignedTargets = tasks.reduce((sum, t) => sum + Number(t.assigned_count || 0), 0);
-  const totalSubmittedCount = tasks.reduce((sum, t) => sum + Number(t.submission_count || 0), 0);
-  const totalVerifiedCount = tasks.reduce((sum, t) => sum + Number(t.reviewed_count || 0), 0);
+  const assignedTasksList = tasks.filter((t) => Number(t.is_assigned) !== 0);
+  const draftTasksCount = tasks.filter((t) => Number(t.is_assigned) === 0).length;
+  const totalAssignedTargets = assignedTasksList.reduce((sum, t) => sum + Number(t.assigned_count || 0), 0);
+  const totalSubmittedCount = assignedTasksList.reduce((sum, t) => sum + Number(t.submission_count || 0), 0);
+  const totalVerifiedCount = assignedTasksList.reduce((sum, t) => sum + Number(t.reviewed_count || 0), 0);
   const totalPendingCount = Math.max(0, totalAssignedTargets - totalSubmittedCount);
 
   return (
@@ -220,8 +297,15 @@ export function TasksAndVerifyView() {
       {/* Task Completion Counts Overview */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="kairo-card p-4 border-l-4 border-l-[#0062E6]">
-          <p className="text-[11px] font-bold uppercase text-[#475D7D]">Tasks Assigned</p>
-          <p className="text-2xl font-display font-extrabold text-[#07152E] mt-1">{tasks.length}</p>
+          <p className="text-[11px] font-bold uppercase text-[#475D7D]">Tasks Live / Drafts</p>
+          <p className="text-2xl font-display font-extrabold text-[#07152E] mt-1">
+            {assignedTasksList.length}{' '}
+            {draftTasksCount > 0 && (
+              <span className="text-xs font-bold text-amber-600 align-middle">
+                (+{draftTasksCount} Draft)
+              </span>
+            )}
+          </p>
         </div>
         <div className="kairo-card p-4 border-l-4 border-l-[#0EC5F3]">
           <p className="text-[11px] font-bold uppercase text-[#475D7D]">Completed / Submitted</p>
@@ -247,7 +331,7 @@ export function TasksAndVerifyView() {
                 tab === 'tasks' ? 'bg-[#0062E6] text-white shadow' : 'bg-[#F4F8FD] text-[#475D7D]'
               }`}
             >
-              <ClipboardList className="w-4 h-4" /> Assigned Tasks ({filteredTasks.length})
+              <ClipboardList className="w-4 h-4" /> Tasks &amp; Draft PDFs ({filteredTasks.length})
             </button>
             <button
               type="button"
@@ -266,7 +350,7 @@ export function TasksAndVerifyView() {
           </div>
 
           <button type="button" onClick={() => setCreateOpen(true)} className="kairo-btn-primary text-xs">
-            <Plus className="w-4 h-4" /> Assign New Task
+            <Plus className="w-4 h-4" /> Add Task / Upload PDF
           </button>
         </div>
 
@@ -311,7 +395,9 @@ export function TasksAndVerifyView() {
             value={taskFilters.status}
             onChange={(e) => setTaskFilters({ ...taskFilters, status: e.target.value })}
           >
-            <option value="">All Verification Status</option>
+            <option value="">All Tasks (Assigned + Drafts)</option>
+            <option value="Draft">Draft PDFs Only (Not Assigned)</option>
+            <option value="AssignedLive">Assigned Live Only</option>
             <option value="Submitted">Awaiting Verification</option>
             <option value="Reviewed">Verified</option>
           </select>
@@ -324,41 +410,60 @@ export function TasksAndVerifyView() {
             <EmptyState
               icon={ClipboardList}
               title="No matching tasks found"
-              description="Try clearing filters or click 'Assign New Task' to upload a task PDF for an internship."
+              description="Try clearing filters or click 'Add Task / Upload PDF' to save task PDFs and assign them when ready."
             />
           </div>
         ) : (
           <div className="space-y-4">
             <div className="grid md:grid-cols-2 gap-4">
               {tasksPag.pagedItems.map((t) => {
+                const isDraft = Number(t.is_assigned) === 0;
                 const assigned = Number(t.assigned_count || 0);
                 const submitted = Number(t.submission_count || 0);
                 const verified = Number(t.reviewed_count || 0);
                 const pending = Math.max(0, assigned - submitted);
                 return (
-                  <div key={t.id} className="kairo-card p-5 flex flex-col justify-between gap-4">
+                  <div
+                    key={t.id}
+                    className={`kairo-card p-5 flex flex-col justify-between gap-4 ${
+                      isDraft ? 'border-amber-300/70 bg-amber-50/20' : ''
+                    }`}
+                  >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-[11px] font-bold uppercase text-[#0062E6] bg-[#E8F2FC] px-2.5 py-0.5 rounded-full">
-                          {t.student_name
-                            ? `Student: ${t.student_name}`
-                            : t.batch_name
-                            ? `Internship: ${t.batch_name}`
-                            : `Domain: ${t.domain_name}`}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-bold uppercase text-[#0062E6] bg-[#E8F2FC] px-2.5 py-0.5 rounded-full">
+                            {t.student_name
+                              ? `Student: ${t.student_name}`
+                              : t.batch_name
+                              ? `Internship: ${t.batch_name}`
+                              : t.domain_name
+                              ? `Domain: ${t.domain_name}`
+                              : 'General Draft PDF'}
+                          </span>
+                          <span
+                            className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${
+                              isDraft
+                                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}
+                          >
+                            {isDraft ? 'Draft · Hidden from Students' : 'Assigned Live'}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleDeleteTask(t.id)}
-                          className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg"
+                          className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg shrink-0"
                           title="Move Task to Recycle Bin"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                       <h3 className="text-base font-display font-bold text-[#07152E] mt-2">{t.title}</h3>
-                      <p className="text-xs text-[#475D7D] mt-1">{t.description}</p>
+                      {t.description && <p className="text-xs text-[#475D7D] mt-1">{t.description}</p>}
                       <p className="text-xs text-[#475D7D] mt-2">
-                        Deadline: <strong>{t.deadline}</strong>
+                        Deadline: <strong>{t.deadline || 'Set when assigning'}</strong>
                         {t.creator_name && <> • By {t.creator_name}</>}
                       </p>
                       {t.attachment_path && (
@@ -375,27 +480,54 @@ export function TasksAndVerifyView() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-blue-600/10">
-                      <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[#07152E]">
-                          Assigned: {assigned}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6]">
-                          Done: {submitted}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
-                          Verified: {verified}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">
-                          Pending: {pending}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openTaskSubmissions(t)}
-                        className="kairo-btn-secondary text-xs py-1.5 px-3"
-                      >
-                        Check &amp; Verify
-                      </button>
+                      {isDraft ? (
+                        <>
+                          <span className="text-[11px] font-semibold text-amber-800">
+                            Saved in PDF library · Not visible to students yet
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openAssignDraftModal(t)}
+                            className="kairo-btn-primary text-xs py-1.5 px-3.5"
+                          >
+                            <Send className="w-3.5 h-3.5" /> Assign to Students
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[#07152E]">
+                              Assigned: {assigned}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#0062E6]">
+                              Done: {submitted}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                              Verified: {verified}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">
+                              Pending: {pending}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleUnassignToDraft(t.id)}
+                              title="Hide from students (move back to Draft)"
+                              className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-[#475D7D] hover:text-[#07152E] hover:bg-slate-50 text-[11px] font-bold inline-flex items-center gap-1"
+                            >
+                              <EyeOff className="w-3 h-3" /> Unassign
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openTaskSubmissions(t)}
+                              className="kairo-btn-secondary text-xs py-1.5 px-3"
+                            >
+                              Check &amp; Verify
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -488,15 +620,54 @@ export function TasksAndVerifyView() {
         </div>
       )}
 
-      {/* Assign Task Modal */}
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Assign New Task">
+      {/* Add / Draft / Assign Task Modal */}
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Add Task PDF (Save Draft or Assign Now)"
+      >
         <form onSubmit={handleCreate} className="space-y-4">
+          <div className="p-3 rounded-xl bg-[#F4F8FD] border border-blue-600/15 space-y-2">
+            <label className="kairo-label mb-0">When should students see this task?</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, assign_now: false })}
+                className={`py-2 px-3 rounded-xl text-xs font-bold border text-left transition-all ${
+                  !form.assign_now
+                    ? 'bg-amber-500 text-white border-amber-500 shadow'
+                    : 'bg-white text-[#475D7D] border-blue-600/15'
+                }`}
+              >
+                Save as Draft PDF
+                <span className="block text-[10px] font-normal opacity-90">
+                  Hidden from students until you click Assign
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, assign_now: true })}
+                className={`py-2 px-3 rounded-xl text-xs font-bold border text-left transition-all ${
+                  form.assign_now
+                    ? 'bg-[#0062E6] text-white border-[#0062E6] shadow'
+                    : 'bg-white text-[#475D7D] border-blue-600/15'
+                }`}
+              >
+                Assign Immediately
+                <span className="block text-[10px] font-normal opacity-90">
+                  Published &amp; notified to students right away
+                </span>
+              </button>
+            </div>
+          </div>
+
           <div>
             <label className="kairo-label">Task Title *</label>
             <input
               type="text"
               required
               className="kairo-input"
+              placeholder="e.g. Week 2 REST API Assignment"
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
             />
@@ -504,7 +675,7 @@ export function TasksAndVerifyView() {
           <div>
             <label className="kairo-label">Instructions / Description</label>
             <textarea
-              rows={3}
+              rows={2}
               className="kairo-input"
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
@@ -512,7 +683,9 @@ export function TasksAndVerifyView() {
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 space-y-3">
-            <label className="kairo-label mb-0">Assign Target *</label>
+            <label className="kairo-label mb-0">
+              Target Audience {form.assign_now ? '*' : '(Optional for Draft)'}
+            </label>
             <div className="grid grid-cols-3 gap-2">
               {[
                 ['batch', 'Batch'],
@@ -536,12 +709,12 @@ export function TasksAndVerifyView() {
 
             {form.targetType === 'batch' && (
               <select
-                required
+                required={form.assign_now}
                 className="kairo-input"
                 value={form.batch_id}
                 onChange={(e) => setForm({ ...form, batch_id: e.target.value })}
               >
-                <option value="">— Select Batch —</option>
+                <option value="">— Select Batch {form.assign_now ? '' : '(Optional)'} —</option>
                 {ctx.batches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name} ({b.domain_name})
@@ -551,12 +724,12 @@ export function TasksAndVerifyView() {
             )}
             {form.targetType === 'domain' && (
               <select
-                required
+                required={form.assign_now}
                 className="kairo-input"
                 value={form.domain_id}
                 onChange={(e) => setForm({ ...form, domain_id: e.target.value })}
               >
-                <option value="">— Select Domain —</option>
+                <option value="">— Select Domain {form.assign_now ? '' : '(Optional)'} —</option>
                 {ctx.domains.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -566,12 +739,12 @@ export function TasksAndVerifyView() {
             )}
             {form.targetType === 'student' && (
               <select
-                required
+                required={form.assign_now}
                 className="kairo-input"
                 value={form.student_id}
                 onChange={(e) => setForm({ ...form, student_id: e.target.value })}
               >
-                <option value="">— Select Student —</option>
+                <option value="">— Select Student {form.assign_now ? '' : '(Optional)'} —</option>
                 {ctx.students.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} ({s.batch_name || 'No Batch'})
@@ -582,10 +755,12 @@ export function TasksAndVerifyView() {
           </div>
 
           <div>
-            <label className="kairo-label">Deadline *</label>
+            <label className="kairo-label">
+              Deadline {form.assign_now ? '*' : '(Optional for Draft — can set when assigning)'}
+            </label>
             <input
               type="datetime-local"
-              required
+              required={form.assign_now}
               className="kairo-input"
               value={form.deadline}
               onChange={(e) => setForm({ ...form, deadline: e.target.value })}
@@ -605,7 +780,122 @@ export function TasksAndVerifyView() {
               Cancel
             </button>
             <button type="submit" className="kairo-btn-primary">
-              Assign Task
+              {form.assign_now ? 'Assign Task Now' : 'Save Draft PDF'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Assign Saved Draft Task Modal */}
+      <Modal
+        open={assignModal.open}
+        onClose={() =>
+          setAssignModal({
+            open: false,
+            task: null,
+            targetType: 'batch',
+            batch_id: '',
+            domain_id: '',
+            student_id: '',
+            deadline: '',
+            saving: false,
+          })
+        }
+        title={`Assign Task to Students: ${assignModal.task?.title || ''}`}
+      >
+        <form onSubmit={handleAssignDraftSubmit} className="space-y-4">
+          <p className="text-xs text-[#475D7D]">
+            Select target internship/domain/student and submission deadline. Students will receive this task and its PDF immediately once assigned.
+          </p>
+          <div className="p-3.5 rounded-xl bg-[#F4F8FD] border border-blue-600/10 space-y-3">
+            <label className="kairo-label mb-0">Assign Target *</label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                ['batch', 'Batch'],
+                ['domain', 'Domain'],
+                ['student', 'Single Student'],
+              ].map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setAssignModal((p) => ({ ...p, targetType: k }))}
+                  className={`py-2 rounded-xl text-xs font-bold ${
+                    assignModal.targetType === k
+                      ? 'bg-[#0062E6] text-white'
+                      : 'bg-white text-[#475D7D] border border-blue-600/15'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            {assignModal.targetType === 'batch' && (
+              <select
+                required
+                className="kairo-input"
+                value={assignModal.batch_id}
+                onChange={(e) => setAssignModal((p) => ({ ...p, batch_id: e.target.value }))}
+              >
+                <option value="">— Select Batch —</option>
+                {ctx.batches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.domain_name})
+                  </option>
+                ))}
+              </select>
+            )}
+            {assignModal.targetType === 'domain' && (
+              <select
+                required
+                className="kairo-input"
+                value={assignModal.domain_id}
+                onChange={(e) => setAssignModal((p) => ({ ...p, domain_id: e.target.value }))}
+              >
+                <option value="">— Select Domain —</option>
+                {ctx.domains.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {assignModal.targetType === 'student' && (
+              <select
+                required
+                className="kairo-input"
+                value={assignModal.student_id}
+                onChange={(e) => setAssignModal((p) => ({ ...p, student_id: e.target.value }))}
+              >
+                <option value="">— Select Student —</option>
+                {ctx.students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.batch_name || 'No Batch'})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <div>
+            <label className="kairo-label">Submission Deadline *</label>
+            <input
+              type="datetime-local"
+              required
+              className="kairo-input"
+              value={assignModal.deadline}
+              onChange={(e) => setAssignModal((p) => ({ ...p, deadline: e.target.value }))}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setAssignModal((p) => ({ ...p, open: false }))}
+              className="kairo-btn-secondary"
+            >
+              Cancel
+            </button>
+            <button type="submit" disabled={assignModal.saving} className="kairo-btn-primary">
+              <Send className="w-3.5 h-3.5" />
+              {assignModal.saving ? 'Assigning...' : 'Assign Task to Students'}
             </button>
           </div>
         </form>

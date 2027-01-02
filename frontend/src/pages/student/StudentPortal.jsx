@@ -746,7 +746,14 @@ function StudentAttendanceView() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-bold text-sm text-[#07152E] leading-snug">{s.topic || 'Daily Session'}</p>
-                      <p className="text-xs text-[#475D7D] mt-0.5">{s.session_date} • {s.open_from?.slice(11, 16)} – {s.open_to?.slice(11, 16)}</p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <p className="text-xs text-[#475D7D]">{s.session_date} • {s.open_from?.slice(11, 16)} – {s.open_to?.slice(11, 16)}</p>
+                        {(s.slot_label || s.slots_summary) && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0062E6] border border-blue-200 text-[10px] font-bold">
+                            {s.effective_status === 'Present' ? (s.slot_label || 'Slot 1') : (s.slots_summary || s.slot_label)}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <StatusBadge status={s.effective_status} />
                   </div>
@@ -811,7 +818,16 @@ function StudentAttendanceView() {
                 <tbody className="divide-y divide-slate-100">
                   {sessPag.pagedItems.map((s) => (
                     <tr key={s.id} className="hover:bg-[#F4F8FD]/60">
-                      <td className="py-3 pr-4 font-semibold text-[#07152E] whitespace-nowrap">{s.session_date}</td>
+                      <td className="py-3 pr-4 font-semibold text-[#07152E] whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span>{s.session_date}</span>
+                          {(s.slot_label || s.slots_summary) && (
+                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0062E6] border border-blue-200 text-[10px] font-bold">
+                              {s.effective_status === 'Present' ? (s.slot_label || 'Slot 1') : (s.slots_summary || s.slot_label)}
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-3 pr-4 text-[#475D7D]">{s.topic || 'Daily Session'}</td>
                       <td className="py-3 pr-4 text-xs font-mono text-[#475D7D]">
                         {s.open_from?.slice(11, 16)} - {s.open_to?.slice(11, 16)}

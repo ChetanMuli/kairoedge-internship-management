@@ -193,8 +193,9 @@ async function getStudentTasksQuery(studentId, batchId, domainId) {
      LEFT JOIN domains d ON d.id = t.domain_id
      LEFT JOIN users u ON u.id = t.created_by
      LEFT JOIN task_submissions ts ON ts.task_id = t.id AND ts.student_id = ?
-     WHERE t.deleted_at IS NULL AND (t.student_id = ? OR t.batch_id = ? OR (t.batch_id IS NULL AND t.student_id IS NULL AND t.domain_id = ?))
-     ORDER BY t.deadline ASC`,
+     WHERE t.deleted_at IS NULL AND t.is_assigned = 1
+       AND (t.student_id = ? OR t.batch_id = ? OR (t.batch_id IS NULL AND t.student_id IS NULL AND t.domain_id = ?))
+     ORDER BY COALESCE(t.deadline, t.created_at) ASC`,
     [studentId, studentId, batchId || -1, domainId || -1]
   );
 

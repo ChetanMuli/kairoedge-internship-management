@@ -222,7 +222,10 @@ async function assignLettersBulk(req, res) {
 async function toggleLetterAssignment(req, res) {
   try {
     const letterId = Number(req.params.id);
-    const { assigned_to_student } = req.body;
+    const rawFlag =
+      req.body.assigned_to_student !== undefined
+        ? req.body.assigned_to_student
+        : req.body.assigned;
     if (req.user.role === 'teacher') {
       await assertTeacherCanAssign(req.user);
       const owned = await query(
@@ -238,9 +241,12 @@ async function toggleLetterAssignment(req, res) {
         return res.status(403).json({ error: 'You can only manage letters for your own batch students' });
       }
     }
-    const nextVal = assigned_to_student ? 1 : 0;
+    const nextVal = rawFlag ? 1 : 0;
     await query('UPDATE letters SET assigned_to_student = ? WHERE id = ?', [nextVal, letterId]);
-    res.json({ message: nextVal ? 'Letter released to student' : 'Letter hidden from student download' });
+    res.json({
+      message: nextVal ? 'Letter released to student' : 'Letter hidden from student download',
+      assigned_to_student: nextVal,
+    });
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update letter access' });
   }

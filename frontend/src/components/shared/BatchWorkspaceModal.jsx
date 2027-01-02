@@ -395,9 +395,14 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
                   <div className="p-4 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="text-[11px] font-bold uppercase text-[#0062E6]">
-                          Taught on {selectedDateStr}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-[11px] font-bold uppercase text-[#0062E6]">
+                            Taught on {selectedDateStr}
+                          </p>
+                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#0062E6] text-[10px] font-bold">
+                            {rosterSession.slot_label || 'Slot 1'}
+                          </span>
+                        </div>
                         <h5 className="text-base font-display font-bold text-[#07152E]">
                           {rosterSession.topic}
                         </h5>
@@ -406,17 +411,34 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
                           {rosterSession.open_to?.slice(11, 16)}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleLive(rosterSession)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold ${
-                          rosterSession.is_currently_live
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-white border border-blue-600/15 text-[#07152E]'
-                        }`}
-                      >
-                        {rosterSession.is_currently_live ? 'ON (Turn OFF)' : 'Re-open 10m'}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(sessionsByDate[selectedDateStr] || []).length > 1 &&
+                          (sessionsByDate[selectedDateStr] || []).map((ds) => (
+                            <button
+                              key={ds.id}
+                              type="button"
+                              onClick={() => inspectDaySession(selectedDateStr, ds)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                                ds.id === rosterSession.id
+                                  ? 'bg-[#0062E6] text-white border-[#0062E6]'
+                                  : 'bg-white text-[#07152E] border-blue-600/15'
+                              }`}
+                            >
+                              {ds.slot_label || 'Slot 1'}
+                            </button>
+                          ))}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleLive(rosterSession)}
+                          className={`px-3 py-1.5 rounded-full text-xs font-bold ${
+                            rosterSession.is_currently_live
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white border border-blue-600/15 text-[#07152E]'
+                          }`}
+                        >
+                          {rosterSession.is_currently_live ? 'ON (Turn OFF)' : 'Re-open 10m'}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="relative">
@@ -457,7 +479,14 @@ export default function BatchWorkspaceModal({ batchId, mode = 'admin', onClose, 
                           key={r.student_id}
                           className="p-2.5 rounded-xl bg-white border border-blue-600/10 flex items-center justify-between gap-2"
                         >
-                          <span className="text-xs font-bold text-[#07152E] truncate">{r.name}</span>
+                          <div className="min-w-0">
+                            <span className="text-xs font-bold text-[#07152E] truncate block">{r.name}</span>
+                            {r.status === 'OtherSlot' && (
+                              <span className="text-[10px] font-bold text-sky-700">
+                                Present in {r.other_slot_label || 'Other Slot'}
+                              </span>
+                            )}
+                          </div>
                           <div className="flex gap-1">
                             {['Present', 'Absent', 'Leave'].map((st) => (
                               <button
