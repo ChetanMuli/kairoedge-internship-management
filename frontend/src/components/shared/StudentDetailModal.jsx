@@ -51,6 +51,7 @@ export default function StudentDetailModal({
   const [showNewPwd, setShowNewPwd] = useState(false);
   const [savingPwd, setSavingPwd] = useState(false);
   const [assigningType, setAssigningType] = useState('');
+  const [letterAlert, setLetterAlert] = useState(null);
   const [letterPreview, setLetterPreview] = useState({
     open: false,
     title: '',
@@ -141,7 +142,7 @@ export default function StudentDetailModal({
     setLoading(true);
     try {
       const url = mode === 'teacher' ? `/teacher/students/${studentId}` : `/admin/students/${studentId}`;
-      const res = await api.get(url);
+      const res = await api.get(url, { params: { _t: Date.now() } });
       setData(res.data);
       if (res.data?.student) hydrateEditForm(res.data.student);
     } catch {
@@ -153,6 +154,7 @@ export default function StudentDetailModal({
   };
 
   useEffect(() => {
+    setLetterAlert(null);
     setEditing(Boolean(initialEdit));
     loadDetail();
   }, [studentId, initialEdit]);
@@ -787,24 +789,34 @@ export default function StudentDetailModal({
             const handleQuickAssign = async (lType) => {
               const existing = (data.letters || []).find((x) => x.type === lType);
               setAssigningType(lType);
+              setLetterAlert(null);
               try {
                 if (existing) {
-                  await api.put(`/letters/${existing.id}/assignment`, { assigned_to_student: true });
-                  toast.success(`${LETTER_LABELS[lType] || lType} assigned & made visible to student`);
+                  const res = await api.put(`/letters/${existing.id}/assignment`, { assigned_to_student: true });
+                  const okMsg = res.data?.message || `${LETTER_LABELS[lType] || lType} assigned & made visible to student`;
+                  setLetterAlert({ type: 'success', text: okMsg });
+                  toast.success(okMsg);
                 } else {
                   const res = await api.post('/letters/assign', {
                     student_id: data.student.id,
                     type: lType,
                   });
-                  toast.success(res.data.message || `${LETTER_LABELS[lType] || lType} assigned!`);
-                  if (res.data.skipped?.length) {
-                    toast.error(res.data.skipped[0].reason);
+                  if (res.data?.skipped?.length && Number(res.data?.assignedCount || 0) === 0) {
+                    const skipErr = res.data.skipped[0].reason || 'Could not assign letter';
+                    setLetterAlert({ type: 'error', text: skipErr });
+                    toast.error(skipErr);
+                  } else {
+                    const okMsg = res.data?.message || `${LETTER_LABELS[lType] || lType} assigned!`;
+                    setLetterAlert({ type: 'success', text: okMsg });
+                    toast.success(okMsg);
                   }
                 }
                 await loadDetail();
                 onUpdated?.();
               } catch (err) {
-                toast.error(err.response?.data?.error || 'Could not assign letter');
+                const errMsg = err.response?.data?.error || err.message || 'Could not assign letter';
+                setLetterAlert({ type: 'error', text: errMsg });
+                toast.error(errMsg);
               } finally {
                 setAssigningType('');
               }
@@ -854,6 +866,18 @@ export default function StudentDetailModal({
                     </div>
                   )}
                 </div>
+
+                {letterAlert && (
+                  <div
+                    className={`px-3 py-2 rounded-xl text-xs font-semibold border ${
+                      letterAlert.type === 'error'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    {letterAlert.text}
+                  </div>
+                )}
 
                 {data.letters.length === 0 ? (
                   <p className="text-xs text-[#475D7D]">No letters issued for this student yet.</p>
@@ -910,20 +934,24 @@ export default function StudentDetailModal({
                                 <button
                                   type="button"
                                   onClick={async () => {
+                                    setLetterAlert(null);
                                     try {
                                       const res = await api.put(`/letters/${l.id}/assignment`, {
                                         assigned_to_student: !isAssigned,
                                       });
-                                      toast.success(
+                                      const msg =
                                         res.data?.message ||
-                                          (isAssigned
-                                            ? 'Hidden from student portal'
-                                            : 'Assigned & visible in student portal')
-                                      );
+                                        (isAssigned
+                                          ? 'Hidden from student portal'
+                                          : 'Assigned & visible in student portal');
+                                      setLetterAlert({ type: 'success', text: msg });
+                                      toast.success(msg);
                                       await loadDetail();
                                       onUpdated?.();
                                     } catch (err) {
-                                      toast.error(err.response?.data?.error || 'Could not update visibility');
+                                      const errMsg = err.response?.data?.error || 'Could not update visibility';
+                                      setLetterAlert({ type: 'error', text: errMsg });
+                                      toast.error(errMsg);
                                     }
                                   }}
                                   className="text-[#475D7D] font-semibold hover:text-[#07152E] px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
@@ -939,13 +967,18 @@ export default function StudentDetailModal({
                                         ? `Remove Completion Certificate (${l.ref_no})? This will move it to Recycle Bin and revert the student back to Approved if the batch is still active.`
                                         : `Move ${LETTER_LABELS[l.type] || l.type} (${l.ref_no}) to Recycle Bin?`;
                                     if (!window.confirm(confirmMsg)) return;
+                                    setLetterAlert(null);
                                     try {
                                       const res = await api.delete(`/letters/${l.id}`);
-                                      toast.success(res.data?.message || 'Letter moved to Recycle Bin');
+                                      const msg = res.data?.message || 'Letter moved to Recycle Bin';
+                                      setLetterAlert({ type: 'success', text: msg });
+                                      toast.success(msg);
                                       await loadDetail();
                                       onUpdated?.();
                                     } catch (err) {
-                                      toast.error(err.response?.data?.error || 'Could not remove letter');
+                                      const errMsg = err.response?.data?.error || 'Could not remove letter';
+                                      setLetterAlert({ type: 'error', text: errMsg });
+                                      toast.error(errMsg);
                                     }
                                   }}
                                   className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"

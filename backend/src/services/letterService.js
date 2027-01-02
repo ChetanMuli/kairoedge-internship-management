@@ -152,12 +152,12 @@ async function ensureLetterRecord({ studentId, type, generatedBy, assignToStuden
         await conn.query(
           `UPDATE letters
            SET assigned_to_student = 1,
+               generated_at = IF(?, NOW(), generated_at),
+               generated_by = IF(?, ?, generated_by),
                deleted_at = NULL,
-               generated_at = IF(deleted_at IS NOT NULL, NOW(), generated_at),
-               generated_by = IF(deleted_at IS NOT NULL, ?, generated_by),
                download_count = download_count + ?
            WHERE id = ?`,
-          [generatedBy, incrementDownload ? 1 : 0, existing[0].id]
+          [wasDeleted ? 1 : 0, wasDeleted ? 1 : 0, generatedBy, incrementDownload ? 1 : 0, existing[0].id]
         );
       } else if (incrementDownload) {
         await conn.query('UPDATE letters SET download_count = download_count + 1 WHERE id = ?', [
@@ -177,15 +177,27 @@ async function ensureLetterRecord({ studentId, type, generatedBy, assignToStuden
         'SELECT COALESCE(MAX(serial_seq), 0) AS maxSeq FROM letters WHERE type = ?',
         [type]
       );
-      const nextSeq = Number(maxSeq) + 1;
+      let nextSeq = Number(maxSeq) + 1;
       const year = new Date().getFullYear();
       const prefix = PREFIX_MAP[type];
-      const paddedSeq = String(nextSeq).padStart(4, '0');
       const format = settings.ref_format || '{PREFIX}/{YEAR}/{SEQ}';
-      const refNo = format
-        .replace('{PREFIX}', prefix)
-        .replace('{YEAR}', String(year))
-        .replace('{SEQ}', paddedSeq);
+      let refNo = '';
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const paddedSeq = String(nextSeq).padStart(4, '0');
+        const candidate = format
+          .replace('{PREFIX}', prefix)
+          .replace('{YEAR}', String(year))
+          .replace('{SEQ}', paddedSeq);
+        const [dup] = await conn.query('SELECT id FROM letters WHERE ref_no = ? LIMIT 1', [candidate]);
+        if (!dup.length) {
+          refNo = candidate;
+          break;
+        }
+        nextSeq += 1;
+      }
+      if (!refNo) {
+        refNo = `${prefix}/${year}/${Date.now().toString().slice(-6)}`;
+      }
 
       const [ins] = await conn.query(
         `INSERT INTO letters (student_id, type, ref_no, serial_seq, assigned_to_student, generated_by, download_count)
