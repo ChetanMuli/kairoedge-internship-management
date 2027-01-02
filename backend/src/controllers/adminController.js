@@ -21,8 +21,8 @@ async function getAdminDashboard(req, res) {
       await query(`
         SELECT
           COUNT(*) AS totalStudents,
-          SUM(u.status = 'active') AS activeStudents,
-          SUM(u.status = 'approved') AS approvedStudents,
+          SUM(u.status IN ('approved', 'active')) AS activeStudents,
+          SUM(u.status IN ('approved', 'active')) AS approvedStudents,
           SUM(u.status = 'completed') AS completedStudents,
           SUM(u.status = 'pending') AS pendingApprovals,
           SUM(sp.batch_id IS NOT NULL) AS batchAssignedStudents
@@ -369,7 +369,7 @@ async function approveStudent(req, res) {
       endDate = computeEndDate(startDate, durationLabel);
     }
 
-    const nextStatus = status && ['approved', 'active'].includes(status) ? status : 'approved';
+    const nextStatus = 'approved';
 
     await conn.beginTransaction();
     await conn.query('UPDATE users SET status = ? WHERE id = ?', [nextStatus, studentId]);

@@ -115,9 +115,7 @@ async function ensureLetterRecord({ studentId, type, generatedBy, assignToStuden
 
     let letterRecord;
     if (existing.length) {
-      if (type === 'joining' && student.status === 'approved') {
-        await conn.query("UPDATE users SET status = 'active' WHERE id = ?", [studentId]);
-      } else if (type === 'completion' && student.status !== 'completed') {
+      if (type === 'completion' && student.status !== 'completed') {
         await conn.query("UPDATE users SET status = 'completed' WHERE id = ?", [studentId]);
       }
       const wasDeleted = Boolean(existing[0].deleted_at);
@@ -166,9 +164,7 @@ async function ensureLetterRecord({ studentId, type, generatedBy, assignToStuden
         [studentId, type, refNo, nextSeq, assignToStudent ? 1 : 0, generatedBy, incrementDownload ? 1 : 0]
       );
 
-      if (type === 'joining' && student.status === 'approved') {
-        await conn.query("UPDATE users SET status = 'active' WHERE id = ?", [studentId]);
-      } else if (type === 'completion' && student.status !== 'completed') {
+      if (type === 'completion' && student.status !== 'completed') {
         await conn.query("UPDATE users SET status = 'completed' WHERE id = ?", [studentId]);
       }
 

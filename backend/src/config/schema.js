@@ -517,6 +517,7 @@ async function initSchema() {
     }
   }
   await pool.query('ALTER TABLE tasks MODIFY COLUMN deadline DATETIME NULL').catch(() => {});
+  await pool.query("UPDATE users SET status = 'approved' WHERE role = 'student' AND status = 'active'").catch(() => {});
   for (const [table, idxName, createIdxSql] of INDEX_MIGRATIONS) {
     const [idxs] = await pool.query(`SHOW INDEX FROM \`${table}\` WHERE Key_name = ?`, [idxName]);
     if (!idxs.length) {

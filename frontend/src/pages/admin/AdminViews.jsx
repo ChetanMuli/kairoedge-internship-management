@@ -563,7 +563,10 @@ export function AdminStudentsView({ globalSearch }) {
         const effDur = s.duration_label || (s.duration_months ? `${s.duration_months} Months` : '');
         if (norm(effDur) !== norm(filters.duration_label)) return false;
       }
-      if (filters.status && norm(s.status) !== norm(filters.status)) return false;
+      if (filters.status) {
+        const effSt = norm(s.status) === 'active' ? 'approved' : norm(s.status);
+        if (effSt !== norm(filters.status)) return false;
+      }
       if (filters.course && norm(s.course) !== norm(filters.course)) return false;
       if (filters.college) {
         const stuCollege = String(s.college || '').trim() || 'Unspecified College';
@@ -709,7 +712,6 @@ export function AdminStudentsView({ globalSearch }) {
                 { value: '', label: 'All Statuses' },
                 { value: 'pending', label: 'Pending' },
                 { value: 'approved', label: 'Approved' },
-                { value: 'active', label: 'Active' },
                 { value: 'completed', label: 'Completed' },
                 { value: 'disabled', label: 'Disabled' },
                 { value: 'rejected', label: 'Rejected' },
@@ -748,8 +750,7 @@ export function AdminStudentsView({ globalSearch }) {
             {[
               { key: '', label: 'All Students', count: students.length, cls: 'bg-[#EFF6FF] text-[#0062E6] border-blue-200' },
               { key: 'pending', label: 'Pending', count: students.filter((x) => x.status === 'pending').length, cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-              { key: 'approved', label: 'Approved', count: students.filter((x) => x.status === 'approved').length, cls: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
-              { key: 'active', label: 'Active', count: students.filter((x) => x.status === 'active').length, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+              { key: 'approved', label: 'Approved', count: students.filter((x) => x.status === 'approved' || x.status === 'active').length, cls: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
               { key: 'completed', label: 'Completed', count: students.filter((x) => x.status === 'completed').length, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
               { key: 'disabled', label: 'Disabled', count: students.filter((x) => x.status === 'disabled').length, cls: 'bg-slate-100 text-slate-600 border-slate-200' },
             ].map((pill) => (

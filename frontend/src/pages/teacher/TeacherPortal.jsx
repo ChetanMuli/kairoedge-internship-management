@@ -869,7 +869,6 @@ function TeacherStudentsOnlyView({ globalSearch }) {
               options={[
                 { value: '', label: 'All Statuses' },
                 { value: 'approved', label: 'Approved' },
-                { value: 'active', label: 'Active' },
                 { value: 'completed', label: 'Completed' },
                 { value: 'disabled', label: 'Disabled' },
               ]}
@@ -1167,7 +1166,6 @@ function TeacherLettersView({ globalSearch = '' }) {
             >
               <option value="">All Statuses</option>
               <option value="approved">Approved</option>
-              <option value="active">Active</option>
               <option value="completed">Completed</option>
               <option value="pending">Pending</option>
             </select>

@@ -411,12 +411,11 @@ export default function StudentDetailModal({
                   <label className="kairo-label">Status</label>
                   <select
                     className="kairo-input bg-white"
-                    value={editForm.status || 'approved'}
+                    value={editForm.status === 'active' ? 'approved' : editForm.status || 'approved'}
                     onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
                   >
                     <option value="pending">Pending</option>
                     <option value="approved">Approved</option>
-                    <option value="active">Active</option>
                     <option value="completed">Completed</option>
                     <option value="rejected">Rejected</option>
                     <option value="disabled">Disabled</option>

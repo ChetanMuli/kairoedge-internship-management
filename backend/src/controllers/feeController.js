@@ -122,7 +122,18 @@ async function getFeeSummary(req, res) {
     const [batches, stuRows, payRows, groupRows] = await Promise.all([
       query(
         `SELECT b.id, b.name, b.type, b.duration_label, b.duration_months, b.original_fee, b.default_fee, b.status,
-                (SELECT COUNT(*) FROM student_profiles sp JOIN users u ON u.id = sp.user_id WHERE sp.batch_id = b.id AND u.deleted_at IS NULL) AS student_count
+                (
+                  SELECT COUNT(DISTINCT u.id)
+                  FROM student_profiles sp
+                  JOIN users u ON u.id = sp.user_id
+                  WHERE COALESCE(sp.batch_id, sp.requested_batch_id) = b.id
+                    AND u.role = 'student'
+                    AND u.deleted_at IS NULL
+                    AND (
+                      u.status IN ('approved','active','completed','disabled')
+                      OR EXISTS (SELECT 1 FROM fee_payments fp WHERE fp.student_id = u.id AND fp.deleted_at IS NULL)
+                    )
+                ) AS student_count
          FROM batches b
          WHERE b.deleted_at IS NULL${teacherBatchFilter}
          ORDER BY b.created_at DESC`,
@@ -145,7 +156,12 @@ async function getFeeSummary(req, res) {
          LEFT JOIN domains pd ON pd.id = sp.preferred_domain_id
          LEFT JOIN batches b ON b.id = sp.batch_id
          LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
-         WHERE u.role = 'student' AND u.deleted_at IS NULL${isTeacher ? ` AND b.id IS NOT NULL AND ${teacherBatchClause('b')}` : ''}
+         WHERE u.role = 'student'
+           AND u.deleted_at IS NULL
+           AND (
+             u.status IN ('approved','active','completed','disabled')
+             OR EXISTS (SELECT 1 FROM fee_payments fp WHERE fp.student_id = u.id AND fp.deleted_at IS NULL)
+           )${isTeacher ? ` AND b.id IS NOT NULL AND ${teacherBatchClause('b')}` : ''}
          ORDER BY u.created_at DESC`,
         teacherBatchParams
       ),
