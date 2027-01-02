@@ -10,6 +10,7 @@ const {
   syncExpiredBatches,
   syncTeacherBatches,
   getTeacherBatchesMap,
+  syncUserBirthday,
 } = require('../utils/helpers');
 
 async function getAdminDashboard(req, res) {
@@ -543,6 +544,15 @@ async function updateStudent(req, res) {
         studentId,
       ]
     );
+
+    if (hasDobField) {
+      await syncUserBirthday(query, {
+        studentId,
+        dob: cleanDob,
+        whatsappMobile: cleanMobile,
+        updatedBy: req.user.id,
+      });
+    }
 
     await logAudit({
       user: req.user,

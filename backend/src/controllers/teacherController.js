@@ -6,6 +6,7 @@ const {
   durationLabelToMonths,
   parseTeacherPermissions,
   syncExpiredBatches,
+  syncUserBirthday,
 } = require('../utils/helpers');
 
 async function getTeacherPerms(userId) {
@@ -577,6 +578,15 @@ async function updateTeacherStudent(req, res) {
         studentId,
       ]
     );
+
+    if (hasDobField) {
+      await syncUserBirthday(query, {
+        studentId,
+        dob: cleanDob,
+        whatsappMobile: cleanMobile,
+        updatedBy: req.user.id,
+      });
+    }
 
     await logAudit({
       user: req.user,

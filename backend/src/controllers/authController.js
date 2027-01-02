@@ -8,6 +8,7 @@ const {
   durationLabelToMonths,
   parseTeacherPermissions,
   syncExpiredBatches,
+  syncUserBirthday,
 } = require('../utils/helpers');
 
 const VALID_YEARS = ['FY', 'SY', 'TY', 'Final Year', 'Passed out'];
@@ -248,6 +249,15 @@ async function registerStudent(req, res) {
       ]
     );
     await conn.commit();
+
+    if (cleanDob) {
+      await syncUserBirthday(query, {
+        studentId: userId,
+        dob: cleanDob,
+        whatsappMobile: cleanMobile,
+        updatedBy: userId,
+      }).catch(() => {});
+    }
 
     res.status(201).json({
       message: 'Registration submitted successfully! Your application is pending Admin approval.',
@@ -545,6 +555,15 @@ async function updateMyProfile(req, res) {
           req.user.id,
         ]
       );
+    }
+
+    if (hasDobField) {
+      await syncUserBirthday(query, {
+        studentId: req.user.id,
+        dob: cleanDob,
+        whatsappMobile: mobile ? String(mobile).replace(/\D/g, '') : null,
+        updatedBy: req.user.id,
+      });
     }
 
     await logAudit({

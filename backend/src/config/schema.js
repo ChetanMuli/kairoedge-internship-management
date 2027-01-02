@@ -159,6 +159,21 @@ const CREATE_STATEMENTS = [
     CONSTRAINT fk_att_rec_marker FOREIGN KEY (marked_by) REFERENCES users(id) ON DELETE SET NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
+  `CREATE TABLE IF NOT EXISTS birthdays (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL UNIQUE,
+    dob DATE NOT NULL,
+    birth_month TINYINT NOT NULL,
+    birth_day TINYINT NOT NULL,
+    whatsapp_mobile VARCHAR(20) NULL,
+    updated_by INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_bdy_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_bdy_updater FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_bdy_month_day (birth_month, birth_day)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
   `CREATE TABLE IF NOT EXISTS birthday_wishes (
     id INT AUTO_INCREMENT PRIMARY KEY,
     student_id INT NOT NULL,

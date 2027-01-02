@@ -64,6 +64,12 @@ async function seedDatabase() {
   await pool.query(
     'INSERT IGNORE INTO batch_teachers (batch_id, teacher_id) SELECT id, teacher_id FROM batches WHERE teacher_id IS NOT NULL'
   );
+  await pool.query(
+    `INSERT IGNORE INTO birthdays (student_id, dob, birth_month, birth_day, whatsapp_mobile)
+     SELECT id, dob, MONTH(dob), DAY(dob), mobile
+     FROM users
+     WHERE dob IS NOT NULL AND deleted_at IS NULL`
+  );
 
   // Backfill Pune & Ahilyanagar Colleges directory if empty
   const [[{ clgCount }]] = await pool.query('SELECT COUNT(*) AS clgCount FROM colleges');

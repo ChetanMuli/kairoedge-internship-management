@@ -134,6 +134,30 @@ async function getTeacherBatchesMap(queryFn, teacherIds) {
   return batchMap;
 }
 
+/**
+ * Sync a user's Date of Birth into the dedicated birthdays directory table.
+ */
+async function syncUserBirthday(queryFn, { studentId, dob, whatsappMobile = null, updatedBy = null }) {
+  if (!studentId) return;
+  const cleanDob = dob && /^\d{4}-\d{2}-\d{2}$/.test(String(dob).trim()) ? String(dob).trim() : null;
+  if (!cleanDob) {
+    await queryFn('DELETE FROM birthdays WHERE student_id = ?', [Number(studentId)]);
+    return;
+  }
+  const [, monthStr, dayStr] = cleanDob.split('-');
+  await queryFn(
+    `INSERT INTO birthdays (student_id, dob, birth_month, birth_day, whatsapp_mobile, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       dob = VALUES(dob),
+       birth_month = VALUES(birth_month),
+       birth_day = VALUES(birth_day),
+       whatsapp_mobile = COALESCE(VALUES(whatsapp_mobile), whatsapp_mobile),
+       updated_by = COALESCE(VALUES(updated_by), updated_by)`,
+    [Number(studentId), cleanDob, Number(monthStr), Number(dayStr), whatsappMobile || null, updatedBy || null]
+  );
+}
+
 module.exports = {
   DURATION_OPTIONS,
   durationLabelToMonths,
@@ -146,6 +170,7 @@ module.exports = {
   teacherBatchClause,
   syncTeacherBatches,
   getTeacherBatchesMap,
+  syncUserBirthday,
   async syncExpiredBatches(queryFn, force = false) {
     const now = Date.now();
     if (!force && now - lastExpiredSyncMs < 60000) return;

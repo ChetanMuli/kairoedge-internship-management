@@ -178,11 +178,7 @@ export default function BirthdaysView({ role = 'admin', globalSearch = '' }) {
     if (!dobModal.student) return;
     setDobModal((p) => ({ ...p, saving: true }));
     try {
-      const endpoint =
-        role === 'teacher'
-          ? `/teacher/students/${dobModal.student.id}`
-          : `/admin/students/${dobModal.student.id}`;
-      await api.put(endpoint, { dob: dobModal.dob });
+      await api.put(`/birthdays/${dobModal.student.id}`, { dob: dobModal.dob });
       toast.success(`Birth date updated for ${dobModal.student.name}`);
       setDobModal({ open: false, student: null, dob: '', saving: false });
       loadBirthdays();

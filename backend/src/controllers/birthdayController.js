@@ -1,6 +1,6 @@
 const { query } = require('../config/db');
 const { logAudit, createNotification } = require('../utils/audit');
-const { teacherBatchClause } = require('../utils/helpers');
+const { teacherBatchClause, syncUserBirthday } = require('../utils/helpers');
 
 function computeNextBirthdayStats(dobStr, todayStr) {
   if (!dobStr || !/^\d{4}-\d{2}-\d{2}$/.test(dobStr)) {
@@ -97,8 +97,9 @@ async function listBirthdays(req, res) {
     const companyName = settingsRows[0]?.company_name || 'KairoEdge Technologies Private Limited';
 
     let sql = `
-      SELECT u.id, u.name, u.email, u.mobile, u.role, u.status, u.avatar_url,
-             DATE_FORMAT(u.dob, '%Y-%m-%d') AS dob,
+      SELECT u.id, u.name, u.email, COALESCE(NULLIF(TRIM(bdy.whatsapp_mobile), ''), u.mobile) AS mobile,
+             u.role, u.status, u.avatar_url,
+             COALESCE(DATE_FORMAT(bdy.dob, '%Y-%m-%d'), DATE_FORMAT(u.dob, '%Y-%m-%d')) AS dob,
              sp.college, sp.course, sp.year, sp.batch_id, sp.domain_id,
              COALESCE(b.name, rb.name, 'Unassigned') AS batch_name,
              COALESCE(d.name, pd.name, 'N/A') AS domain_name,
@@ -109,6 +110,7 @@ async function listBirthdays(req, res) {
              w2.name AS portal_wished_by_name
       FROM users u
       JOIN student_profiles sp ON sp.user_id = u.id
+      LEFT JOIN birthdays bdy ON bdy.student_id = u.id
       LEFT JOIN batches b ON b.id = sp.batch_id
       LEFT JOIN batches rb ON rb.id = sp.requested_batch_id
       LEFT JOIN domains d ON d.id = sp.domain_id
@@ -280,7 +282,65 @@ async function sendBirthdayWish(req, res) {
   }
 }
 
+async function upsertStudentBirthday(req, res) {
+  try {
+    const studentId = Number(req.params.studentId);
+    const { dob } = req.body || {};
+    const cleanDob =
+      dob === undefined || dob === null || String(dob).trim() === ''
+        ? null
+        : /^\d{4}-\d{2}-\d{2}$/.test(String(dob).trim())
+        ? String(dob).trim()
+        : null;
+    if (dob && !cleanDob) {
+      return res.status(400).json({ error: 'Invalid Date of Birth format (expected YYYY-MM-DD)' });
+    }
+
+    const rows = await query(
+      `SELECT u.id, u.name, u.mobile, sp.batch_id
+       FROM users u
+       JOIN student_profiles sp ON sp.user_id = u.id
+       WHERE u.id = ? AND u.role = 'student' AND u.deleted_at IS NULL`,
+      [studentId]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Student not found' });
+
+    if (req.user.role === 'teacher') {
+      const own = await query(
+        `SELECT id FROM batches b WHERE id = ? AND ${teacherBatchClause('b')}`,
+        [rows[0].batch_id || -1, req.user.id, req.user.id]
+      );
+      if (!own.length) {
+        return res.status(403).json({ error: 'Student does not belong to your assigned internships' });
+      }
+    }
+
+    await query('UPDATE users SET dob = ? WHERE id = ?', [cleanDob, studentId]);
+    await syncUserBirthday(query, {
+      studentId,
+      dob: cleanDob,
+      whatsappMobile: rows[0].mobile,
+      updatedBy: req.user.id,
+    });
+
+    await logAudit({
+      user: req.user,
+      action: 'BIRTHDAY_UPDATED',
+      entityType: 'user',
+      entityId: studentId,
+      details: { dob: cleanDob, studentName: rows[0].name },
+      req,
+    });
+
+    res.json({ message: `Birth date saved for ${rows[0].name}`, dob: cleanDob });
+  } catch (err) {
+    console.error('upsertStudentBirthday error:', err);
+    res.status(500).json({ error: 'Failed to update birth date' });
+  }
+}
+
 module.exports = {
   listBirthdays,
+  upsertStudentBirthday,
   sendBirthdayWish,
 };
