@@ -5,6 +5,7 @@ const { sanitizeFilename, parseTeacherPermissions } = require('../utils/helpers'
 const {
   TITLE_MAP,
   ensureLetterRecord,
+  syncStudentCompletionStatus,
   generateLetterPDFBuffer,
   generateLetterDOCXBuffer,
   getStudentLetterContext,
@@ -226,6 +227,11 @@ async function toggleLetterAssignment(req, res) {
       req.body.assigned_to_student !== undefined
         ? req.body.assigned_to_student
         : req.body.assigned;
+    const rows = await query('SELECT id, student_id, type FROM letters WHERE id = ? AND deleted_at IS NULL', [letterId]);
+    if (!rows.length) {
+      return res.status(404).json({ error: 'Letter not found' });
+    }
+    const letter = rows[0];
     if (req.user.role === 'teacher') {
       await assertTeacherCanAssign(req.user);
       const owned = await query(
@@ -243,9 +249,18 @@ async function toggleLetterAssignment(req, res) {
     }
     const nextVal = rawFlag ? 1 : 0;
     await query('UPDATE letters SET assigned_to_student = ? WHERE id = ?', [nextVal, letterId]);
+    let syncedStatus = null;
+    if (letter.type === 'completion') {
+      syncedStatus = await syncStudentCompletionStatus(letter.student_id);
+    }
     res.json({
-      message: nextVal ? 'Letter released to student' : 'Letter hidden from student download',
+      message: nextVal
+        ? 'Letter released to student'
+        : letter.type === 'completion' && syncedStatus === 'approved'
+        ? 'Completion letter hidden and student status reverted to Approved'
+        : 'Letter hidden from student download',
       assigned_to_student: nextVal,
+      student_status: syncedStatus,
     });
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update letter access' });
@@ -518,19 +533,27 @@ async function softDeleteLetter(req, res) {
     }
 
     await query('UPDATE letters SET deleted_at = NOW(), assigned_to_student = 0 WHERE id = ?', [id]);
+    let syncedStatus = null;
+    if (rows[0].type === 'completion') {
+      syncedStatus = await syncStudentCompletionStatus(rows[0].student_id);
+    }
     await logAudit({
       user: req.user,
       action: 'LETTER_MOVED_TO_RECYCLE_BIN',
       entityType: 'letter',
       entityId: id,
-      details: rows[0],
+      details: { ...rows[0], syncedStatus },
       req,
     });
     res.json({
-      message: `${rows[0].type.toUpperCase()} letter (${rows[0].ref_no}) removed and moved to Recycle Bin`,
+      message:
+        rows[0].type === 'completion' && syncedStatus === 'approved'
+          ? `Completion letter (${rows[0].ref_no}) removed and student reverted back to Approved`
+          : `${rows[0].type.toUpperCase()} letter (${rows[0].ref_no}) removed and moved to Recycle Bin`,
       id,
       student_id: rows[0].student_id,
       type: rows[0].type,
+      student_status: syncedStatus,
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete letter' });

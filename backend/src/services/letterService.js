@@ -77,6 +77,35 @@ async function getStudentLetterContext(studentId) {
   return { ...student, attendance };
 }
 
+async function syncStudentCompletionStatus(studentId) {
+  const rows = await query(
+    `SELECT u.id, u.status, b.status AS batch_status,
+            EXISTS (
+              SELECT 1 FROM letters l
+              WHERE l.student_id = u.id AND l.type = 'completion' AND l.deleted_at IS NULL AND l.assigned_to_student = 1
+            ) AS has_active_completion
+     FROM users u
+     LEFT JOIN student_profiles sp ON sp.user_id = u.id
+     LEFT JOIN batches b ON b.id = sp.batch_id
+     WHERE u.id = ? AND u.role = 'student' AND u.deleted_at IS NULL`,
+    [studentId]
+  );
+  if (!rows.length) return null;
+  const stu = rows[0];
+  if (stu.has_active_completion) {
+    if (stu.status !== 'completed') {
+      await query("UPDATE users SET status = 'completed' WHERE id = ?", [studentId]);
+      return 'completed';
+    }
+    return stu.status;
+  }
+  if (stu.status === 'completed' && stu.batch_status !== 'completed') {
+    await query("UPDATE users SET status = 'approved' WHERE id = ?", [studentId]);
+    return 'approved';
+  }
+  return stu.status;
+}
+
 async function ensureLetterRecord({ studentId, type, generatedBy, assignToStudent = true, incrementDownload = true }) {
   const conn = await getPool().getConnection();
   try {
@@ -115,7 +144,7 @@ async function ensureLetterRecord({ studentId, type, generatedBy, assignToStuden
 
     let letterRecord;
     if (existing.length) {
-      if (type === 'completion' && student.status !== 'completed') {
+      if (type === 'completion' && assignToStudent && student.status !== 'completed') {
         await conn.query("UPDATE users SET status = 'completed' WHERE id = ?", [studentId]);
       }
       const wasDeleted = Boolean(existing[0].deleted_at);
@@ -164,7 +193,7 @@ async function ensureLetterRecord({ studentId, type, generatedBy, assignToStuden
         [studentId, type, refNo, nextSeq, assignToStudent ? 1 : 0, generatedBy, incrementDownload ? 1 : 0]
       );
 
-      if (type === 'completion' && student.status !== 'completed') {
+      if (type === 'completion' && assignToStudent && student.status !== 'completed') {
         await conn.query("UPDATE users SET status = 'completed' WHERE id = ?", [studentId]);
       }
 
@@ -955,6 +984,7 @@ async function generateLetterDOCXBuffer({ student, letterRecord, settings, templ
 module.exports = {
   TITLE_MAP,
   ensureLetterRecord,
+  syncStudentCompletionStatus,
   generateLetterPDFBuffer,
   generateLetterDOCXBuffer,
   getStudentLetterContext,

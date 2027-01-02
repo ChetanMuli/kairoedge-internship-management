@@ -911,13 +911,16 @@ export default function StudentDetailModal({
                                   type="button"
                                   onClick={async () => {
                                     try {
-                                      await api.put(`/letters/${l.id}/assignment`, {
+                                      const res = await api.put(`/letters/${l.id}/assignment`, {
                                         assigned_to_student: !isAssigned,
                                       });
                                       toast.success(
-                                        isAssigned ? 'Hidden from student portal' : 'Assigned & visible in student portal'
+                                        res.data?.message ||
+                                          (isAssigned
+                                            ? 'Hidden from student portal'
+                                            : 'Assigned & visible in student portal')
                                       );
-                                      loadDetail();
+                                      await loadDetail();
                                       onUpdated?.();
                                     } catch (err) {
                                       toast.error(err.response?.data?.error || 'Could not update visibility');
@@ -931,10 +934,15 @@ export default function StudentDetailModal({
                                   type="button"
                                   title="Remove letter to Recycle Bin"
                                   onClick={async () => {
+                                    const confirmMsg =
+                                      l.type === 'completion'
+                                        ? `Remove Completion Certificate (${l.ref_no})? This will move it to Recycle Bin and revert the student back to Approved if the batch is still active.`
+                                        : `Move ${LETTER_LABELS[l.type] || l.type} (${l.ref_no}) to Recycle Bin?`;
+                                    if (!window.confirm(confirmMsg)) return;
                                     try {
-                                      await api.delete(`/letters/${l.id}`);
-                                      toast.success('Letter moved to Recycle Bin');
-                                      loadDetail();
+                                      const res = await api.delete(`/letters/${l.id}`);
+                                      toast.success(res.data?.message || 'Letter moved to Recycle Bin');
+                                      await loadDetail();
                                       onUpdated?.();
                                     } catch (err) {
                                       toast.error(err.response?.data?.error || 'Could not remove letter');

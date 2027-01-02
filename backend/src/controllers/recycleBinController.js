@@ -1,5 +1,6 @@
 const { query } = require('../config/db');
 const { logAudit } = require('../utils/audit');
+const { syncStudentCompletionStatus } = require('../services/letterService');
 
 const ENTITY_TABLES = {
   student: 'users',
@@ -146,6 +147,12 @@ async function restoreItem(req, res) {
     await assertPermission(req, entity, itemId);
     const table = ENTITY_TABLES[entity];
     await query(`UPDATE ${table} SET deleted_at = NULL WHERE id = ?`, [itemId]);
+    if (entity === 'letter') {
+      const lRows = await query('SELECT student_id, type FROM letters WHERE id = ?', [itemId]);
+      if (lRows[0]?.type === 'completion') {
+        await syncStudentCompletionStatus(lRows[0].student_id);
+      }
+    }
 
     await logAudit({
       user: req.user,
@@ -167,12 +174,20 @@ async function permanentDeleteItem(req, res) {
     await assertPermission(req, entity, itemId);
     const table = ENTITY_TABLES[entity];
 
+    let deletedLetter = null;
+    if (entity === 'letter') {
+      const lRows = await query('SELECT student_id, type FROM letters WHERE id = ?', [itemId]);
+      deletedLetter = lRows[0] || null;
+    }
     if (entity === 'domain') {
       await query('UPDATE student_profiles SET domain_id = NULL WHERE domain_id = ?', [itemId]);
       await query('UPDATE student_profiles SET preferred_domain_id = NULL WHERE preferred_domain_id = ?', [itemId]);
       await query('DELETE FROM batches WHERE domain_id = ?', [itemId]);
     }
     await query(`DELETE FROM ${table} WHERE id = ?`, [itemId]);
+    if (deletedLetter?.type === 'completion') {
+      await syncStudentCompletionStatus(deletedLetter.student_id);
+    }
 
     await logAudit({
       user: req.user,
@@ -195,8 +210,14 @@ async function emptyRecycleBin(req, res) {
       await query('DELETE FROM projects WHERE deleted_at IS NOT NULL AND created_by = ?', [req.user.id]);
       await query('DELETE FROM batches WHERE deleted_at IS NOT NULL AND teacher_id = ?', [req.user.id]);
     } else {
+      const deletedCompletionLetters = await query(
+        "SELECT DISTINCT student_id FROM letters WHERE deleted_at IS NOT NULL AND type = 'completion'"
+      );
       for (const table of ['support_queries', 'letters', 'announcements', 'projects', 'tasks', 'batches', 'users']) {
         await query(`DELETE FROM ${table} WHERE deleted_at IS NOT NULL`);
+      }
+      for (const row of deletedCompletionLetters) {
+        await syncStudentCompletionStatus(row.student_id);
       }
       const deletedDomains = await query('SELECT id FROM domains WHERE deleted_at IS NOT NULL');
       for (const d of deletedDomains) {

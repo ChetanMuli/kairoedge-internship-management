@@ -518,6 +518,26 @@ async function initSchema() {
   }
   await pool.query('ALTER TABLE tasks MODIFY COLUMN deadline DATETIME NULL').catch(() => {});
   await pool.query("UPDATE users SET status = 'approved' WHERE role = 'student' AND status = 'active'").catch(() => {});
+  await pool
+    .query(
+      `UPDATE users u
+       LEFT JOIN student_profiles sp ON sp.user_id = u.id
+       LEFT JOIN batches b ON b.id = sp.batch_id
+       SET u.status = 'approved'
+       WHERE u.role = 'student'
+         AND u.status = 'completed'
+         AND u.deleted_at IS NULL
+         AND EXISTS (
+           SELECT 1 FROM letters l
+           WHERE l.student_id = u.id AND l.type = 'completion' AND l.deleted_at IS NOT NULL
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM letters l
+           WHERE l.student_id = u.id AND l.type = 'completion' AND l.deleted_at IS NULL AND l.assigned_to_student = 1
+         )
+         AND (b.id IS NULL OR b.status != 'completed')`
+    )
+    .catch(() => {});
   for (const [table, idxName, createIdxSql] of INDEX_MIGRATIONS) {
     const [idxs] = await pool.query(`SHOW INDEX FROM \`${table}\` WHERE Key_name = ?`, [idxName]);
     if (!idxs.length) {
