@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const { query, getPool } = require('../config/db');
 const { logAudit, createNotification } = require('../utils/audit');
 const { delCache } = require('../utils/cache');
+const { fetchStudentWithFeeData } = require('./feeController');
 const {
   computeEndDate,
   durationLabelToMonths,
@@ -20,22 +21,27 @@ async function getAdminDashboard(req, res) {
       await query(`
         SELECT
           COUNT(*) AS totalStudents,
-          SUM(status = 'active') AS activeStudents,
-          SUM(status = 'approved') AS approvedStudents,
-          SUM(status = 'completed') AS completedStudents,
-          SUM(status = 'pending') AS pendingApprovals
-        FROM users WHERE role = 'student' AND deleted_at IS NULL
+          SUM(u.status = 'active') AS activeStudents,
+          SUM(u.status = 'approved') AS approvedStudents,
+          SUM(u.status = 'completed') AS completedStudents,
+          SUM(u.status = 'pending') AS pendingApprovals,
+          SUM(sp.batch_id IS NOT NULL) AS batchAssignedStudents
+        FROM users u
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        WHERE u.role = 'student' AND u.deleted_at IS NULL
       `),
     ];
 
     const [[attToday]] = [
       await query(`
         SELECT
-          COUNT(DISTINCT sp.user_id) AS expectedCount,
+          COUNT(DISTINCT su.id) AS expectedCount,
           COUNT(DISTINCT CASE WHEN ar.status = 'Present' THEN ar.student_id END) AS presentCount
         FROM attendance_sessions s
+        JOIN batches b ON b.id = s.batch_id AND b.deleted_at IS NULL
         JOIN student_profiles sp ON sp.batch_id = s.batch_id
-        LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = sp.user_id
+        JOIN users su ON su.id = sp.user_id AND su.role = 'student' AND su.deleted_at IS NULL
+        LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = su.id
         WHERE s.session_date = CURDATE()
       `),
     ];
@@ -45,22 +51,25 @@ async function getAdminDashboard(req, res) {
         : 0;
 
     const domainStats = await query(`
-      SELECT d.id, d.name, COUNT(sp.id) AS student_count
+      SELECT d.id, d.name, COUNT(DISTINCT su.id) AS student_count
       FROM domains d
-      LEFT JOIN student_profiles sp ON sp.domain_id = d.id
+      LEFT JOIN student_profiles sp ON COALESCE(sp.domain_id, sp.preferred_domain_id) = d.id
+      LEFT JOIN users su ON su.id = sp.user_id AND su.role = 'student' AND su.deleted_at IS NULL
       WHERE d.active = 1 AND d.deleted_at IS NULL
       GROUP BY d.id, d.name
       ORDER BY student_count DESC, d.name ASC
-      LIMIT 8
+      LIMIT 12
     `);
 
     const attendanceTrend = await query(`
       SELECT s.session_date AS date,
              COUNT(DISTINCT CASE WHEN ar.status = 'Present' THEN ar.student_id END) AS present,
-             COUNT(DISTINCT sp.user_id) AS total
+             COUNT(DISTINCT su.id) AS total
       FROM attendance_sessions s
+      JOIN batches b ON b.id = s.batch_id AND b.deleted_at IS NULL
       JOIN student_profiles sp ON sp.batch_id = s.batch_id
-      LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = sp.user_id
+      JOIN users su ON su.id = sp.user_id AND su.role = 'student' AND su.deleted_at IS NULL
+      LEFT JOIN attendance_records ar ON ar.session_id = s.id AND ar.student_id = su.id
       GROUP BY s.session_date
       ORDER BY s.session_date DESC
       LIMIT 7
@@ -69,11 +78,12 @@ async function getAdminDashboard(req, res) {
     const topBatches = await query(`
       SELECT b.id, b.name, b.type, b.duration_months, b.duration_label, b.status, b.registration_open,
              d.name AS domain_name, u.name AS teacher_name,
-             COUNT(sp.id) AS student_count
+             COUNT(DISTINCT su.id) AS student_count
       FROM batches b
       LEFT JOIN domains d ON d.id = b.domain_id
       LEFT JOIN users u ON u.id = b.teacher_id
       LEFT JOIN student_profiles sp ON sp.batch_id = b.id
+      LEFT JOIN users su ON su.id = sp.user_id AND su.role = 'student' AND su.deleted_at IS NULL
       WHERE b.deleted_at IS NULL
       GROUP BY b.id
       ORDER BY student_count DESC, b.created_at DESC
@@ -107,6 +117,7 @@ async function getAdminDashboard(req, res) {
         approvedStudents: Number(counts.approvedStudents || 0),
         completedStudents: Number(counts.completedStudents || 0),
         pendingApprovals: Number(counts.pendingApprovals || 0),
+        batchAssignedStudents: Number(counts.batchAssignedStudents || 0),
         todayAttendancePct,
         totalLetters: Number(letterCount.totalLetters || 0),
         activeBatches: Number(batchCount.activeBatches || 0),
@@ -272,8 +283,20 @@ async function getStudentDetail(req, res) {
     const batches = await query(
       'SELECT id, name, type, duration_label, duration_months, start_date, end_date, domain_id FROM batches WHERE deleted_at IS NULL ORDER BY start_date DESC, name ASC'
     );
+    const feeData = await fetchStudentWithFeeData(studentId);
 
-    res.json({ student, attendanceRows, submissions, demos, letters, activeDomains, batches });
+    res.json({
+      student,
+      attendanceRows,
+      submissions,
+      demos,
+      letters,
+      activeDomains,
+      batches,
+      canViewFees: true,
+      feeSummary: feeData?.student || null,
+      feePayments: feeData?.payments || [],
+    });
   } catch (err) {
     console.error('getStudentDetail error:', err);
     res.status(500).json({ error: 'Failed to load student details' });
@@ -575,7 +598,7 @@ async function listDomains(req, res) {
     const activeOnly = req.query.active_only === '1' || req.query.active_only === 'true';
     const domains = await query(`
       SELECT d.*,
-             (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.domain_id = d.id AND su.deleted_at IS NULL) AS student_count,
+             (SELECT COUNT(DISTINCT su.id) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE COALESCE(sp.domain_id, sp.preferred_domain_id) = d.id AND su.role = 'student' AND su.deleted_at IS NULL) AS student_count,
              (SELECT COUNT(*) FROM batches b WHERE b.domain_id = d.id AND b.deleted_at IS NULL) AS batch_count
       FROM domains d
       WHERE d.deleted_at IS NULL ${activeOnly ? 'AND d.active = 1' : ''}
@@ -741,7 +764,7 @@ async function listBatches(req, res) {
     await syncExpiredBatches(query);
     const raw = await query(`
       SELECT b.*, d.name AS domain_name, u.name AS teacher_name, u.email AS teacher_email,
-             (SELECT COUNT(*) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.batch_id = b.id AND su.deleted_at IS NULL) AS student_count,
+             (SELECT COUNT(DISTINCT su.id) FROM student_profiles sp JOIN users su ON su.id = sp.user_id WHERE sp.batch_id = b.id AND su.role = 'student' AND su.deleted_at IS NULL) AS student_count,
              (SELECT id FROM attendance_sessions s WHERE s.batch_id = b.id AND s.is_active = 1 AND NOW() BETWEEN s.open_from AND s.open_to ORDER BY s.created_at DESC LIMIT 1) AS live_session_id
       FROM batches b
       LEFT JOIN domains d ON d.id = b.domain_id

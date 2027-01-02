@@ -1039,6 +1039,7 @@ async function downloadStudentStatement(req, res) {
 }
 
 module.exports = {
+  fetchStudentWithFeeData,
   getFeeSummary,
   getMyFees,
   setBatchDefaultFee,

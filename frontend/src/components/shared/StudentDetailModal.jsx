@@ -10,10 +10,13 @@ import {
   EyeOff,
   FileBadge2,
   GraduationCap,
+  IndianRupee,
   KeyRound,
   Mail,
   Phone,
+  Receipt,
   Save,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -21,6 +24,13 @@ import api, { downloadFile, fetchPdfBlobUrl } from '../../api/client';
 import { COURSE_OPTIONS } from '../../data/courses';
 import LetterPreviewModal from './LetterPreviewModal';
 import { LoadingSpinner, Modal, StatusBadge } from '../ui/Components';
+
+const formatInr = (val) => `₹${Number(val || 0).toLocaleString('en-IN')}`;
+const LETTER_LABELS = {
+  offer: 'Offer Letter',
+  joining: 'Joining Letter',
+  completion: 'Completion Certificate',
+};
 
 export default function StudentDetailModal({
   studentId,
@@ -40,19 +50,33 @@ export default function StudentDetailModal({
   const [newPwd, setNewPwd] = useState('');
   const [showNewPwd, setShowNewPwd] = useState(false);
   const [savingPwd, setSavingPwd] = useState(false);
-  const [letterPreview, setLetterPreview] = useState({ open: false, title: '', subtitle: '', url: '', loading: false, error: '', studentId: null, type: '' });
+  const [letterPreview, setLetterPreview] = useState({
+    open: false,
+    title: '',
+    subtitle: '',
+    url: '',
+    loading: false,
+    error: '',
+    studentId: null,
+    type: '',
+    downloadEndpoint: '',
+    downloadFilename: '',
+    isFeePdf: false,
+  });
 
   const openLetterPreview = async (lType, refNo) => {
-    const labelMap = { offer: 'Offer Letter', joining: 'Joining Letter', completion: 'Completion Certificate' };
     setLetterPreview({
       open: true,
-      title: `${labelMap[lType] || 'Official Letter'} — ${refNo}`,
+      title: `${LETTER_LABELS[lType] || 'Official Letter'} — ${refNo}`,
       subtitle: `${data?.student?.name || ''} • ${data?.student?.domain_name || ''}`,
       url: '',
       loading: true,
       error: '',
       studentId: data.student.id,
       type: lType,
+      downloadEndpoint: `/letters/${data.student.id}/${lType}?format=pdf`,
+      downloadFilename: `${lType}_${refNo}.pdf`,
+      isFeePdf: false,
     });
     try {
       const url = await fetchPdfBlobUrl(`/letters/${data.student.id}/${lType}?format=pdf&preview=1`);
@@ -62,6 +86,32 @@ export default function StudentDetailModal({
         ...p,
         loading: false,
         error: err.response?.data?.error || 'Could not load letter preview',
+      }));
+    }
+  };
+
+  const openFeePdfPreview = async ({ title, endpoint, filename }) => {
+    setLetterPreview({
+      open: true,
+      title,
+      subtitle: `${data?.student?.name || ''} • ${data?.student?.batch_name || ''}`,
+      url: '',
+      loading: true,
+      error: '',
+      studentId: data?.student?.id || null,
+      type: '',
+      downloadEndpoint: `${endpoint}?format=pdf`,
+      downloadFilename: filename,
+      isFeePdf: true,
+    });
+    try {
+      const url = await fetchPdfBlobUrl(`${endpoint}?format=pdf&preview=1`);
+      setLetterPreview((p) => ({ ...p, url, loading: false }));
+    } catch (err) {
+      setLetterPreview((p) => ({
+        ...p,
+        loading: false,
+        error: err.response?.data?.error || 'Could not load PDF preview',
       }));
     }
   };
@@ -581,8 +631,292 @@ export default function StudentDetailModal({
             </div>
           </div>
 
-          {/* 3-Column Operational Summary */}
-          <div className="grid md:grid-cols-3 gap-4">
+          {/* Complete Fees & Payment Receipts Section */}
+          {data.canViewFees && data.feeSummary && (
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-sm font-display font-bold text-[#07152E] flex items-center gap-1.5">
+                      <IndianRupee className="w-4 h-4 text-[#0062E6]" />
+                      Fees &amp; Payment Receipts ({data.feePayments?.length || 0})
+                    </h4>
+                    <StatusBadge status={data.feeSummary.fee_status} />
+                    {data.feeSummary.fee_group_name && (
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">
+                        Group: {data.feeSummary.fee_group_name}
+                      </span>
+                    )}
+                  </div>
+                  {data.feeSummary.fee_note && (
+                    <p className="text-xs text-[#475D7D] mt-1">Note: {data.feeSummary.fee_note}</p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openFeePdfPreview({
+                        title: `Fee Statement — ${data.student.name}`,
+                        endpoint: `/fees/students/${data.student.id}/statement`,
+                        filename: `${(data.student.name || 'Student').replace(/\s+/g, '_')}_Fee_Statement.pdf`,
+                      })
+                    }
+                    className="kairo-btn-secondary text-xs py-1.5 px-3"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> View Statement
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadFile(
+                        `/fees/students/${data.student.id}/statement?format=pdf`,
+                        `${(data.student.name || 'Student').replace(/\s+/g, '_')}_Fee_Statement.pdf`
+                      )
+                    }
+                    className="kairo-btn-primary text-xs py-1.5 px-3"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Statement PDF
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="p-3 rounded-xl bg-white border border-blue-600/10">
+                  <p className="text-[10px] font-bold uppercase text-[#475D7D]">Payable Fee</p>
+                  <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                    <span className="text-sm font-display font-bold text-[#07152E]">
+                      {data.feeSummary.is_free ? 'Free (₹0)' : formatInr(data.feeSummary.total_fee)}
+                    </span>
+                    {data.feeSummary.discount_amount > 0 && (
+                      <span className="text-[11px] text-slate-400 line-through">
+                        {formatInr(data.feeSummary.original_fee)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-emerald-500/20">
+                  <p className="text-[10px] font-bold uppercase text-[#475D7D]">Total Paid</p>
+                  <p className="text-sm font-display font-bold text-emerald-700 mt-0.5">
+                    {formatInr(data.feeSummary.paid_amount)}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-rose-500/20">
+                  <p className="text-[10px] font-bold uppercase text-[#475D7D]">Remaining Balance</p>
+                  <p className="text-sm font-display font-bold text-rose-600 mt-0.5">
+                    {formatInr(data.feeSummary.remaining_amount)}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-blue-600/10">
+                  <p className="text-[10px] font-bold uppercase text-[#475D7D]">Installments / Last Paid</p>
+                  <p className="text-xs font-semibold text-[#07152E] mt-1">
+                    {data.feeSummary.installment_count || 0} receipt
+                    {data.feeSummary.installment_count === 1 ? '' : 's'}
+                    {data.feeSummary.last_payment_date ? ` · ${data.feeSummary.last_payment_date}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              {data.feePayments?.length > 0 ? (
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  {data.feePayments.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3 rounded-xl bg-white border border-blue-600/10 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[#0062E6] inline-flex items-center gap-1">
+                            <Receipt className="w-3.5 h-3.5 shrink-0" /> {p.receipt_no}
+                          </span>
+                          <span className="font-display font-bold text-emerald-700">
+                            {formatInr(p.amount)}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[#07152E] font-semibold text-[10px]">
+                            {p.payment_mode}
+                          </span>
+                          <span className="text-[11px] text-[#475D7D]">{p.payment_date}</span>
+                        </div>
+                        {(p.transaction_ref || p.notes) && (
+                          <p className="text-[11px] text-[#475D7D] mt-0.5 truncate">
+                            {p.transaction_ref ? `Ref: ${p.transaction_ref}` : ''}
+                            {p.transaction_ref && p.notes ? ' · ' : ''}
+                            {p.notes || ''}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openFeePdfPreview({
+                              title: `Fee Receipt — ${p.receipt_no}`,
+                              endpoint: `/fees/payments/${p.id}/receipt`,
+                              filename: `${(data.student.name || 'Student').replace(/\s+/g, '_')}_${String(p.receipt_no || 'Receipt').replace(/[^\w-]+/g, '_')}.pdf`,
+                            })
+                          }
+                          className="text-[#07152E] font-bold hover:text-[#0062E6] inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 hover:bg-[#F4F8FD]"
+                        >
+                          <Eye className="w-3 h-3" /> View
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadFile(
+                              `/fees/payments/${p.id}/receipt?format=pdf`,
+                              `${(data.student.name || 'Student').replace(/\s+/g, '_')}_${String(p.receipt_no || 'Receipt').replace(/[^\w-]+/g, '_')}.pdf`
+                            )
+                          }
+                          className="text-[#0062E6] font-bold hover:underline inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EFF6FF]"
+                        >
+                          <Download className="w-3 h-3" /> Receipt PDF
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-[#475D7D]">No fee payments recorded for this student yet.</p>
+              )}
+            </div>
+          )}
+
+          {/* Issued Letters & Certificates Full View */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#F4F8FD] border border-blue-600/15 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <h4 className="text-sm font-display font-bold text-[#07152E] flex items-center gap-2">
+                <Award className="w-4 h-4 text-[#0062E6]" />
+                Issued Letters &amp; Certificates ({data.letters.length})
+              </h4>
+              {mode === 'admin' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-[#475D7D] mr-1">Quick Assign:</span>
+                  {['offer', 'joining', 'completion'].map((lType) => (
+                    <button
+                      key={lType}
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await api.post('/letters/assign', {
+                            student_id: data.student.id,
+                            type: lType,
+                          });
+                          toast.success(res.data.message);
+                          if (res.data.skipped?.length) {
+                            toast.error(res.data.skipped[0].reason);
+                          }
+                          loadDetail();
+                          onUpdated?.();
+                        } catch (err) {
+                          toast.error(err.response?.data?.error || 'Could not assign letter');
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#0062E6] text-white text-[11px] font-bold uppercase hover:bg-[#0052CC]"
+                    >
+                      + {lType}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {data.letters.length === 0 ? (
+              <p className="text-xs text-[#475D7D]">No letters issued for this student yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {data.letters.map((l) => {
+                  const isAssigned = Number(l.assigned_to_student) === 1;
+                  return (
+                    <div
+                      key={l.id}
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 p-3 rounded-xl bg-white border border-blue-600/10 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#0062E6] font-bold text-[10px] uppercase">
+                            {LETTER_LABELS[l.type] || l.type}
+                          </span>
+                          <span className="font-mono font-bold text-[#07152E]">{l.ref_no}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              isAssigned
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            }`}
+                          >
+                            {isAssigned ? 'Visible to Student' : 'Hidden from Student'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#475D7D] mt-1">
+                          Issued: {l.generated_at ? String(l.generated_at).slice(0, 10) : '—'}
+                          {l.generated_by_name ? ` · By ${l.generated_by_name}` : ''}
+                          {Number(l.download_count || 0) > 0 ? ` · ${l.download_count} download(s)` : ''}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openLetterPreview(l.type, l.ref_no)}
+                          className="text-[#07152E] font-bold hover:text-[#0062E6] inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 hover:bg-[#F4F8FD]"
+                        >
+                          <Eye className="w-3 h-3" /> View
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadFile(`/letters/${data.student.id}/${l.type}?format=pdf`, `${l.ref_no}.pdf`)
+                          }
+                          className="text-[#0062E6] font-bold hover:underline inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EFF6FF]"
+                        >
+                          <Download className="w-3 h-3" /> PDF
+                        </button>
+                        {mode === 'admin' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await api.put(`/letters/${l.id}/assignment`, { assigned: !isAssigned });
+                                  toast.success(isAssigned ? 'Hidden from student portal' : 'Visible in student portal');
+                                  loadDetail();
+                                  onUpdated?.();
+                                } catch (err) {
+                                  toast.error(err.response?.data?.error || 'Could not update visibility');
+                                }
+                              }}
+                              className="text-[#475D7D] font-semibold hover:text-[#07152E] px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                            >
+                              {isAssigned ? 'Hide' : 'Assign'}
+                            </button>
+                            <button
+                              type="button"
+                              title="Remove letter to Recycle Bin"
+                              onClick={async () => {
+                                try {
+                                  await api.delete(`/letters/${l.id}`);
+                                  toast.success('Letter moved to Recycle Bin');
+                                  loadDetail();
+                                  onUpdated?.();
+                                } catch (err) {
+                                  toast.error(err.response?.data?.error || 'Could not remove letter');
+                                }
+                              }}
+                              className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 2-Column Operational Summary */}
+          <div className="grid md:grid-cols-2 gap-4">
             <div className="p-4 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
               <p className="text-xs font-bold text-[#07152E] flex items-center gap-1.5 mb-2">
                 <CalendarCheck className="w-4 h-4 text-[#0062E6]" /> Recent Attendance ({data.attendanceRows.length})
@@ -618,75 +952,6 @@ export default function StudentDetailModal({
                 )}
               </div>
             </div>
-
-            <div className="p-4 rounded-xl bg-[#F4F8FD] border border-blue-600/10">
-              <p className="text-xs font-bold text-[#07152E] flex items-center gap-1.5 mb-2">
-                <Award className="w-4 h-4 text-[#0062E6]" /> Official Letters ({data.letters.length})
-              </p>
-              <div className="space-y-2 text-xs">
-                {data.letters.length === 0 ? (
-                  <p className="text-[#475D7D]">No letters generated yet.</p>
-                ) : (
-                  data.letters.map((l) => (
-                    <div key={l.id} className="flex items-center justify-between gap-2 py-1.5 border-b border-blue-600/10 last:border-0">
-                      <span className="font-mono font-bold text-[#0062E6] flex items-center gap-1 truncate">
-                        <Award className="w-3.5 h-3.5 shrink-0" /> {l.ref_no} ({l.type})
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openLetterPreview(l.type, l.ref_no)}
-                          className="text-[#07152E] font-bold hover:text-[#0062E6] inline-flex items-center gap-1"
-                        >
-                          <Eye className="w-3 h-3" /> View
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadFile(`/letters/${data.student.id}/${l.type}?format=pdf`, `${l.ref_no}.pdf`)
-                          }
-                          className="text-[#0062E6] font-bold hover:underline inline-flex items-center gap-1"
-                        >
-                          <Download className="w-3 h-3" /> PDF
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-              {mode === 'admin' && (
-                <div className="mt-3 pt-2.5 border-t border-blue-600/10">
-                  <p className="text-[11px] font-bold text-[#475D7D] mb-1.5">Quick Assign Letter:</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {['offer', 'joining', 'completion'].map((lType) => (
-                      <button
-                        key={lType}
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            const res = await api.post('/letters/assign', {
-                              student_id: data.student.id,
-                              type: lType,
-                            });
-                            toast.success(res.data.message);
-                            if (res.data.skipped?.length) {
-                              toast.error(res.data.skipped[0].reason);
-                            }
-                            loadDetail();
-                            onUpdated?.();
-                          } catch (err) {
-                            toast.error(err.response?.data?.error || 'Could not assign letter');
-                          }
-                        }}
-                        className="px-2 py-1 rounded-lg bg-[#0062E6] text-white text-[10px] font-bold uppercase hover:bg-[#0052CC]"
-                      >
-                        + {lType}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
 
           <div className="flex justify-end pt-2 border-t border-blue-600/10">
@@ -707,15 +972,18 @@ export default function StudentDetailModal({
         onClose={() => setLetterPreview((p) => ({ ...p, open: false, url: '' }))}
         onDownload={() =>
           downloadFile(
-            `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf`,
-            `${letterPreview.title || 'KairoEdge_Letter'}.pdf`
+            letterPreview.downloadEndpoint || `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf`,
+            letterPreview.downloadFilename || `${letterPreview.title || 'KairoEdge_Document'}.pdf`
           )
         }
-        onDownloadManual={() =>
-          downloadFile(
-            `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf&manual=1`,
-            `${letterPreview.title || 'KairoEdge_Letter'}_Manual.pdf`
-          )
+        onDownloadManual={
+          letterPreview.isFeePdf
+            ? null
+            : () =>
+                downloadFile(
+                  `/letters/${letterPreview.studentId}/${letterPreview.type}?format=pdf&manual=1`,
+                  `${letterPreview.title || 'KairoEdge_Letter'}_Manual.pdf`
+                )
         }
       />
     </Modal>

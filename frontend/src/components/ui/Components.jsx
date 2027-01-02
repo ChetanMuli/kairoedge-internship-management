@@ -90,7 +90,7 @@ export function PastelMetricTile({ icon: Icon, value, label, sublabel, tone = 'b
         {Icon && <Icon className="w-4 h-4 sm:w-5 sm:h-5" />}
       </div>
       <div className="text-lg sm:text-2xl font-display font-bold text-[#07152E] leading-tight truncate">{value}</div>
-      <div className="text-xs sm:text-sm font-semibold text-[#07152E]/85 mt-0.5 truncate">{label}</div>
+      <div className="text-xs sm:text-sm font-semibold text-[#07152E]/85 mt-0.5 leading-snug">{label}</div>
       {sublabel && <div className={`text-[11px] sm:text-xs font-medium mt-1 leading-snug line-clamp-2 ${t.accent}`}>{sublabel}</div>}
     </div>
   );

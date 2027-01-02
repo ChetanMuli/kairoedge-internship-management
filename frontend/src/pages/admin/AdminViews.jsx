@@ -115,22 +115,22 @@ export function AdminOverview({ onNavigate }) {
               icon={Users}
               value={cards.totalStudents}
               label="Total Students"
-              sublabel={`${cards.approvedStudents} approved`}
+              sublabel={`${cards.batchAssignedStudents ?? (cards.approvedStudents + cards.activeStudents)} in batches`}
               tone="blue"
               onClick={() => onNavigate?.('students')}
             />
             <PastelMetricTile
               icon={UserCheck}
-              value={cards.activeStudents}
-              label="Active Interns"
-              sublabel={`${cards.activeBatches} live batches`}
+              value={cards.activeBatches}
+              label="Active Internships"
+              sublabel={`${cards.batchAssignedStudents ?? (cards.approvedStudents + cards.activeStudents)} enrolled interns`}
               tone="cyan"
               onClick={() => onNavigate?.('batches')}
             />
             <PastelMetricTile
               icon={Award}
               value={cards.completedStudents}
-              label="Completed"
+              label="Completed Interns"
               sublabel={`${cards.totalLetters} letters issued`}
               tone="emerald"
               onClick={() => onNavigate?.('letters')}
@@ -139,7 +139,7 @@ export function AdminOverview({ onNavigate }) {
               icon={CheckCircle2}
               value={cards.pendingApprovals}
               label="Pending Approvals"
-              sublabel="Needs review"
+              sublabel={cards.pendingApprovals > 0 ? 'Needs review' : 'All caught up'}
               tone="amber"
               onClick={() => onNavigate?.('students')}
             />
@@ -199,12 +199,16 @@ export function AdminOverview({ onNavigate }) {
             <span className="text-xs font-bold text-[#0062E6]">Manage Domains →</span>
           </div>
           <p className="text-xs text-[#475D7D] mb-4">
-            Active distribution across KairoEdge technology &amp; engineering tracks
+            Distribution across {domainStats.length} active tracks · Total{' '}
+            <strong className="text-[#07152E]">
+              {domainStats.reduce((s, d) => s + Number(d.student_count || 0), 0)}
+            </strong>{' '}
+            students
           </p>
           {(() => {
             const chartData = [...domainStats]
               .sort((a, b) => Number(b.student_count || 0) - Number(a.student_count || 0))
-              .slice(0, 7);
+              .slice(0, 12);
             const totalChartInterns = chartData.reduce((s, d) => s + Number(d.student_count || 0), 0);
             if (!chartData.length) {
               return (

@@ -1,6 +1,7 @@
 const { query } = require('../config/db');
 const { logAudit, createNotification } = require('../utils/audit');
 const { delCache } = require('../utils/cache');
+const { fetchStudentWithFeeData } = require('./feeController');
 const {
   computeEndDate,
   durationLabelToMonths,
@@ -53,6 +54,7 @@ async function getTeacherDashboard(req, res) {
           `SELECT COUNT(*) AS cnt
            FROM task_submissions ts
            JOIN tasks t ON t.id = ts.task_id
+           JOIN users su ON su.id = ts.student_id AND su.deleted_at IS NULL
            WHERE (t.created_by = ? OR t.batch_id IN (${placeholders})) AND ts.status = 'Submitted'`,
           [teacherId, ...batchIds]
         ),
@@ -86,7 +88,8 @@ async function getTeacherDashboard(req, res) {
        JOIN tasks t ON t.id = ts.task_id
        JOIN users u ON u.id = ts.student_id
        LEFT JOIN batches b ON b.id = t.batch_id
-       WHERE (t.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
+       WHERE u.deleted_at IS NULL
+         AND (t.created_by = ? OR b.teacher_id = ? OR EXISTS (SELECT 1 FROM batch_teachers bt WHERE bt.batch_id = b.id AND bt.teacher_id = ?))
        ORDER BY ts.submitted_at DESC LIMIT 8`,
       [teacherId, teacherId, teacherId]
     );
@@ -423,8 +426,22 @@ async function getTeacherStudentDetail(req, res) {
        ORDER BY start_date DESC, name ASC`,
       [req.user.id, req.user.id]
     );
+    const perms = await getTeacherPerms(req.user.id);
+    const canViewFees = Boolean(perms.can_manage_fees);
+    const feeData = canViewFees ? await fetchStudentWithFeeData(studentId) : null;
 
-    res.json({ student, attendanceRows, submissions, demos, letters, activeDomains, batches });
+    res.json({
+      student,
+      attendanceRows,
+      submissions,
+      demos,
+      letters,
+      activeDomains,
+      batches,
+      canViewFees,
+      feeSummary: feeData?.student || null,
+      feePayments: feeData?.payments || [],
+    });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load student details' });
   }
